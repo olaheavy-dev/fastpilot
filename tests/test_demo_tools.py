@@ -23,6 +23,7 @@ from tools.demo.walkthrough import (
     check_actions,
     context_options,
     grey_padded_times,
+    is_grey_strip,
     hold_for,
     load_durations,
     parse_args,
@@ -376,10 +377,34 @@ def test_video_is_the_viewport_size_at_scale_one():
     assert "--force-device-scale-factor=1" in LAUNCH_ARGS
 
 
-def test_pad_check_flags_a_grey_corner(monkeypatch):
-    """A frame whose bottom-right corner is Playwright's grey padding (808080) is reported."""
-    monkeypatch.setattr("tools.demo.walkthrough._corner_pixel", lambda video, at: "808080" if at > 5 else "0b1222")
+GREY, DARK = (128, 128, 128), (11, 18, 34)
+
+
+def _frames(monkeypatch, right, bottom):
+    """Synthetic frames: right/bottom map a time to that edge's 16 pixels."""
+    monkeypatch.setattr(
+        "tools.demo.walkthrough._strip_pixels",
+        lambda video, at, edge: [(right if edge == "right" else bottom)(at)] * 16,
+    )
+
+
+def test_pad_check_flags_grey_on_the_right_only(monkeypatch):
+    _frames(monkeypatch, right=lambda at: GREY if at > 5 else DARK, bottom=lambda at: DARK)
     assert grey_padded_times(Path("v.webm"), [1.0, 10.0, 20.0]) == [10.0, 20.0]
+
+
+def test_pad_check_flags_grey_at_the_bottom_only(monkeypatch):
+    _frames(monkeypatch, right=lambda at: DARK, bottom=lambda at: (127, 129, 128) if at > 5 else DARK)
+    assert grey_padded_times(Path("v.webm"), [1.0, 10.0]) == [10.0]
+
+
+def test_pad_check_passes_a_clean_take(monkeypatch):
+    _frames(monkeypatch, right=lambda at: DARK, bottom=lambda at: (250, 250, 248))
+    assert grey_padded_times(Path("v.webm"), [1.0, 10.0, 90.0]) == []
+
+
+def test_no_frame_is_not_grey():
+    assert not is_grey_strip([])
 
 
 def test_the_first_scene_starts_after_the_page_has_painted():

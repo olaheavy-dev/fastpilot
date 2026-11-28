@@ -50,7 +50,7 @@ SIZE = {"width": 1600, "height": 1000}
 # Pin the browser's scale to 1. Playwright pads (grey) or crops screencast frames that differ from the
 # video size and never rescales them, so any drift in Chromium's frame scale shows as a grey band.
 LAUNCH_ARGS = ["--force-device-scale-factor=1"]
-PAD_GREY = "808080"  # Playwright pads a smaller frame with gray (ffmpeg `pad=...:gray`)
+PAD_GREY = 128  # Playwright pads a smaller frame with gray (ffmpeg `pad=...:gray`, 808080)
 
 Action = Callable[[Any], "str | None"]  # runs a scene's page actions, returns its done-selector
 
@@ -133,20 +133,28 @@ def context_options(size: dict[str, int], raw: Path, light: bool = False) -> dic
     }
 
 
-def _corner_pixel(video: Path, at: float) -> str:  # pragma: no cover - runs ffmpeg
-    """The bottom-right corner of the frame at `at` seconds, as hex RGB."""
-    crop = f"crop=4:4:{SIZE['width'] - 4}:{SIZE['height'] - 4},scale=1:1"  # even sizes: yuv420 chroma
+def _strip_pixels(video: Path, at: float, edge: str) -> list[tuple[int, int, int]]:  # pragma: no cover - ffmpeg
+    """16 pixels sampled along the frame's `right` or `bottom` edge at `at` seconds (none if no frame)."""
+    w, h = SIZE["width"], SIZE["height"]
+    crop = f"crop=4:{h}:{w - 4}:0,scale=1:16" if edge == "right" else f"crop={w}:4:0:{h - 4},scale=16:1"
     out = subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", str(video), "-frames:v", "1", "-vf", crop]
         + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-        capture_output=True, check=False,  # no frame at that time gives "", not grey
+        capture_output=True, check=False,  # no frame at that time gives [], not grey
     )
-    return out.stdout.hex()
+    data = out.stdout
+    return [(data[i], data[i + 1], data[i + 2]) for i in range(0, len(data) - 2, 3)]
+
+
+def is_grey_strip(pixels: list[tuple[int, int, int]]) -> bool:
+    """True when at least half the pixels are Playwright's padding grey (128, within video-codec rounding)."""
+    grey = [p for p in pixels if all(abs(c - PAD_GREY) <= 4 for c in p)]
+    return bool(pixels) and len(grey) * 2 >= len(pixels)
 
 
 def grey_padded_times(video: Path, times: list[float]) -> list[float]:
-    """The times at which the frame's bottom-right corner is Playwright's grey padding (a short frame)."""
-    return [t for t in times if _corner_pixel(video, t) == PAD_GREY]
+    """The times at which the right edge or the bottom edge of the frame is grey padding (a short frame)."""
+    return [t for t in times if any(is_grey_strip(_strip_pixels(video, t, e)) for e in ("right", "bottom"))]
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -242,6 +250,13 @@ ACTIONS: dict[str, Action] = {
 
 def main() -> None:  # pragma: no cover - drives a real browser
     args = parse_args()
+    if args.headed:
+        print(
+            "warning: --headed is for watching only. A headed window cannot be bigger than the screen, so on a "
+            f"screen smaller than {SIZE['width']}x{SIZE['height']} (a MacBook) macOS shrinks it and Playwright pads "
+            "the video with grey. Record headless.",
+            file=sys.stderr,
+        )
 
     script = scenes(args.script)
     lengths = load_durations(args.durations, args.script)
@@ -276,7 +291,7 @@ def main() -> None:  # pragma: no cover - drives a real browser
     shutil.rmtree(raw, ignore_errors=True)
     print(f"wrote {args.out / stem}.webm and .log")
     ends = [float(line.split()[0]) for line in marker.log.read_text().splitlines() if line.endswith(" scene end")]
-    padded = grey_padded_times(args.out / f"{stem}.webm", [t for t in range(3, int(ends[-1]), 3)])
+    padded = grey_padded_times(args.out / f"{stem}.webm", [float(t) for t in range(3, int(ends[-1]), 2)])
     if padded:
         raise SystemExit(f"grey padding in the frame at {padded[:5]} s: do not use this take (docs/demo-video.md)")
 
