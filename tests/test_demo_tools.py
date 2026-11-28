@@ -18,8 +18,13 @@ from tools.demo.walkthrough import (
     FOLLOWUP_DONE,
     Marker,
     check_actions,
+    context_options,
+    grey_padded_times,
     hold_for,
+    is_grey_strip,
     load_durations,
+    open_painted,
+    parse_args,
     run_scene,
     take_stem,
 )
@@ -319,3 +324,118 @@ def test_followup_waits_for_the_searched_as_note():
 
 def test_the_approved_script_and_the_recorder_agree():
     check_actions(scenes(Path(__file__).resolve().parents[1] / "tools" / "demo" / "script.md"), ACTIONS)
+
+
+APPROVED = Path(__file__).resolve().parents[1] / "tools" / "demo" / "script.md"
+
+
+def test_corpus_and_quality_scenes_sit_where_the_founder_placed_them():
+    """28 Nov 2026: 04b between 04 and 05, 05b between 05 and 06; the existing names are not renumbered."""
+    found = scenes(APPROVED)
+    names = list(found)
+    assert names.index("04-followup") + 1 == names.index("04b-corpus") == names.index("05-retrieval") - 1
+    assert names.index("05-retrieval") + 1 == names.index("05b-quality") == names.index("06-agent") - 1
+    assert found["04b-corpus"].kind == found["05b-quality"].kind == "explainer"
+
+
+def test_corpus_and_quality_lines_are_the_approved_words():
+    found = scenes(APPROVED)
+    assert found["04b-corpus"].text == (
+        "The answers come from four sources: the official FastAPI docs, the full-stack template, and real GitHub "
+        "issues and discussions. That's 514 documents, split into about 4,200 searchable chunks."
+    )
+    assert found["05b-quality"].text == (
+        "We test it on a fixed set of FastAPI questions. On those, about 95 percent of the claims in its answers are "
+        "backed by its sources."
+    )
+
+
+def test_corpus_and_quality_scenes_cite_their_sources():
+    raw = APPROVED.read_text()
+    corpus = raw.split("## 04b-corpus")[1].split("## 05-retrieval")[0]
+    quality = raw.split("## 05b-quality")[1].split("## 06-agent")[0]
+    assert "<!-- source:" in corpus and "docs/scoping.md" in corpus
+    assert "<!-- source:" in quality and "docs/evaluation-strategy.md" in quality
+
+
+def test_recording_is_dark_by_default_and_light_on_request():
+    assert parse_args([]).light is False
+    assert parse_args(["--light"]).light is True
+    size = {"width": 1600, "height": 1000}
+    assert context_options(size, Path("raw"), light=False)["color_scheme"] == "dark"
+    assert context_options(size, Path("raw"), light=True)["color_scheme"] == "light"
+
+
+def test_video_is_the_viewport_size_at_scale_one():
+    """The frame must not be rescaled: Playwright pads (grey) or crops frames that differ from the video size."""
+    size = {"width": 1600, "height": 1000}
+    options = context_options(size, Path("raw"))
+    assert options["viewport"] == options["record_video_size"] == size
+    assert options["device_scale_factor"] == 1
+
+
+GREY, DARK = (128, 128, 128), (11, 18, 34)
+
+
+def _frames(monkeypatch, right, bottom):
+    """Synthetic frames: right/bottom map a time to that edge's 16 pixels."""
+    monkeypatch.setattr(
+        "tools.demo.walkthrough._strip_pixels",
+        lambda video, at, edge: [(right if edge == "right" else bottom)(at)] * 16,
+    )
+
+
+def test_pad_check_flags_grey_on_the_right_only(monkeypatch):
+    _frames(monkeypatch, right=lambda at: GREY if at > 5 else DARK, bottom=lambda at: DARK)
+    assert grey_padded_times(Path("v.webm"), [1.0, 10.0, 20.0]) == [10.0, 20.0]
+
+
+def test_pad_check_flags_grey_at_the_bottom_only(monkeypatch):
+    _frames(monkeypatch, right=lambda at: DARK, bottom=lambda at: (127, 129, 128) if at > 5 else DARK)
+    assert grey_padded_times(Path("v.webm"), [1.0, 10.0]) == [10.0]
+
+
+def test_pad_check_passes_a_clean_take(monkeypatch):
+    _frames(monkeypatch, right=lambda at: DARK, bottom=lambda at: (250, 250, 248))
+    assert grey_padded_times(Path("v.webm"), [1.0, 10.0, 90.0]) == []
+
+
+def test_no_frame_is_not_grey():
+    assert not is_grey_strip([])
+
+
+def test_seven_of_sixteen_grey_samples_is_clean_and_eight_is_padding():
+    grey = [GREY] * 7 + [DARK] * 9
+    assert not is_grey_strip(grey)
+    assert is_grey_strip([GREY] * 8 + [DARK] * 8)
+
+
+def test_the_page_paints_before_the_first_scene_mark(tmp_path):
+    """open_painted loads, waits for the page to show, settles; only then may a scene mark be written."""
+    calls = []
+
+    class Locator:
+        first = property(lambda self: self)
+
+        def wait_for(self, state, timeout):
+            calls.append(("wait_for", state))
+
+    class Page:
+        def goto(self, url):
+            calls.append(("goto", url))
+
+        def locator(self, selector):
+            calls.append(("locator", selector))
+            return Locator()
+
+        def wait_for_timeout(self, ms):
+            calls.append(("settle", ms))
+
+    log = tmp_path / "w.log"
+    marker = Marker(log, clock=FakeClock())
+    open_painted(Page(), "http://x")
+    assert [c[0] for c in calls] == ["goto", "locator", "wait_for", "settle"]
+    assert calls[1][1] == "text=Learn FastAPI by building." and calls[3][1] > 0
+    assert log.read_text() == ""  # no scene has started yet
+    marker.mark("01-open")
+    assert log.read_text().endswith("scene 01-open\n")

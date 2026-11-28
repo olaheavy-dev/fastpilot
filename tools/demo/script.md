@@ -11,6 +11,10 @@ Changed on 26 Nov 2026, ported from the earlier Loom demo (`video-transcript.md`
 (founder's choice: all four ports): the problem-first opener, the follow-up scene, the Agent's
 self-correction and the closing tagline with the stack. The founder approved these changes the same day
 ("Approve the changes (Recommended)").
+Added on 28 Nov 2026: the two explainer scenes `04b-corpus` and `05b-quality`, with the wording the founder
+approved that day. The `05b-quality` line was reworded the same day (owner's choice, "Fixed set, about 95%
+(Recommended)") because "Every change is tested" was not true: no CI job runs an evaluation. Their `b` names keep the existing scene names (the keys in `walkthrough.py` and in
+part B's cut file) unchanged.
 
 ## 01-open (footage)
 Learning FastAPI means jumping between the docs, the project template and GitHub threads, and all that tab-switching makes learning feel fragmented. <!-- source: video-transcript.md, Problem Setup -->
@@ -26,6 +30,9 @@ Every claim carries a citation. The sources under the answer link back to the ex
 ## 04-followup (footage)
 Now a vague follow-up: can I make it expire? On its own, that could mean anything. FastPilot remembers the conversation and rewrites it into a full question about JWT expiry. You can see what it searched for, just above the sources. <!-- source: frontend/app.py, the "searched as" note; app/services/conversation.py, conditional rewrite -->
 
+## 04b-corpus (explainer)
+The answers come from four sources: the official FastAPI docs, the full-stack template, and real GitHub issues and discussions. That's 514 documents, split into about 4,200 searchable chunks. <!-- source: docs/scoping.md, "SCOPE — corpus boundaries": 4 sources, 514 documents, 4,232 chunks; wiki/overview.md, the 23 Nov 2026 production rebuild has 4,241 chunks ("about 4,200" covers both) -->
+
 ## 05-retrieval (explainer)
 Here's how it's built. A FastAPI backend streams each answer to this Streamlit app as it's written. <!-- source: wiki/overview.md, FastAPI backend, Streamlit frontend, SSE streaming -->
 
@@ -34,6 +41,9 @@ Behind every answer, FastPilot searches the docs two ways at once in Qdrant: by 
 Then a Voyage reranker picks the ten passages that best fit the question. In our tests, reranking nearly doubled the score. <!-- source: docs/retrieval-strategy.md, Reranking: 43 points vs 22 (rerank_top_k=10, app/config.py) -->
 
 Gemini answers only from those passages. <!-- source: app/config.py, llm_model gemini-3.8-flash -->
+
+## 05b-quality (explainer)
+We test it on a fixed set of FastAPI questions. On those, about 95 percent of the claims in its answers are backed by its sources. <!-- source: docs/evaluation-strategy.md, the golden dataset of 12 questions, and v3 calibrated faithfulness 0.952 (a mean over the 12; run by hand, not in CI) -->
 
 ## 06-agent (footage)
 In Agent mode, you watch it work. It plans an endpoint, writes the code and runs it, showing you each step. If the first try fails, it reads the error, fixes the code, and runs it again. <!-- source: video-transcript.md, Query 3; tests/test_visual.py, test_agent_flow_shows_self_correction -->

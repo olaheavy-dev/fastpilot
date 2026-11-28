@@ -4,6 +4,8 @@
 
 **Executes in:** `olaheavy-dev/personal-website`, on a branch from `origin/main` (in a worktree: the founder's checkout may be on another branch). Follow that repo's `AGENTS.md`, `make check` and decisions. This plan is kept in FastPilot next to the design; personal-website#135 links to it.
 
+> **Change note, 28 Nov 2026 (owner's choices, #20):** there are now **four** explainer scenes, not two: `CorpusScene` (`04b-corpus`) and `QualityScene` (`05b-quality`) are added to `RetrievalScene` and `RunnerScene`. Task 3 below covers the original two; build the two new ones the same way from the manifest (`tools/demo/script.md` has their narration). Also decided: long waits (a streamed answer, the Agent run) are sped up and labelled on screen, using each scene's `done` time; the footage is dark and the diagrams stay light ("Dark footage, light diagrams"); the corpus refresh is left out of the video until #29 is built. The original text is kept as written. Record: `docs/production-decisions.md`, "Showcase video review".
+
 **Goal:** One Remotion project in `tools/explainers/` that turns part A's footage, narration and manifest into (1) the full FastPilot demo, 3 to 4 minutes, narrated, and (2) a 15 to 30 second silent, captioned website cut, both in the site's visual system.
 
 **Architecture:** A separate pnpm workspace package `tools/explainers` (development only, never imported by `src/` or built by Next.js). It reads `manifest.json` (part A, Task 3) and the site's `src/styles/tokens.css`, draws the two explainer scenes as Remotion compositions, and renders `FastPilotDemo` and `FastPilotCut` with `@remotion/cli`.
