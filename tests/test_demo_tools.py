@@ -16,10 +16,16 @@ from tools.demo.walkthrough import (
     ACTIONS,
     ANSWER_DONE,
     FOLLOWUP_DONE,
+    LAUNCH_ARGS,
+    PAINT_SETTLE_S,
+    PAINTED,
     Marker,
     check_actions,
+    context_options,
+    grey_padded_times,
     hold_for,
     load_durations,
+    parse_args,
     run_scene,
     take_stem,
 )
@@ -319,3 +325,63 @@ def test_followup_waits_for_the_searched_as_note():
 
 def test_the_approved_script_and_the_recorder_agree():
     check_actions(scenes(Path(__file__).resolve().parents[1] / "tools" / "demo" / "script.md"), ACTIONS)
+
+
+APPROVED = Path(__file__).resolve().parents[1] / "tools" / "demo" / "script.md"
+
+
+def test_corpus_and_quality_scenes_sit_where_the_founder_placed_them():
+    """28 Nov 2026: 04b between 04 and 05, 05b between 05 and 06; the existing names are not renumbered."""
+    found = scenes(APPROVED)
+    names = list(found)
+    assert names.index("04-followup") + 1 == names.index("04b-corpus") == names.index("05-retrieval") - 1
+    assert names.index("05-retrieval") + 1 == names.index("05b-quality") == names.index("06-agent") - 1
+    assert found["04b-corpus"].kind == found["05b-quality"].kind == "explainer"
+
+
+def test_corpus_and_quality_lines_are_the_approved_words():
+    found = scenes(APPROVED)
+    assert found["04b-corpus"].text == (
+        "The answers come from four sources: the official FastAPI docs, the full-stack template, and real GitHub "
+        "issues and discussions. That's 514 documents, split into about 4,200 searchable chunks."
+    )
+    assert found["05b-quality"].text == (
+        "Every change is tested against a set of real questions. On those, 95 percent of each answer's claims are "
+        "backed by its sources."
+    )
+
+
+def test_corpus_and_quality_scenes_cite_their_sources():
+    raw = APPROVED.read_text()
+    corpus = raw.split("## 04b-corpus")[1].split("## 05-retrieval")[0]
+    quality = raw.split("## 05b-quality")[1].split("## 06-agent")[0]
+    assert "<!-- source:" in corpus and "docs/scoping.md" in corpus
+    assert "<!-- source:" in quality and "docs/evaluation-strategy.md" in quality
+
+
+def test_recording_is_dark_by_default_and_light_on_request():
+    assert parse_args([]).light is False
+    assert parse_args(["--light"]).light is True
+    size = {"width": 1600, "height": 1000}
+    assert context_options(size, Path("raw"), light=False)["color_scheme"] == "dark"
+    assert context_options(size, Path("raw"), light=True)["color_scheme"] == "light"
+
+
+def test_video_is_the_viewport_size_at_scale_one():
+    """The frame must not be rescaled: Playwright pads (grey) or crops frames that differ from the video size."""
+    size = {"width": 1600, "height": 1000}
+    options = context_options(size, Path("raw"))
+    assert options["viewport"] == options["record_video_size"] == size
+    assert options["device_scale_factor"] == 1
+    assert "--force-device-scale-factor=1" in LAUNCH_ARGS
+
+
+def test_pad_check_flags_a_grey_corner(monkeypatch):
+    """A frame whose bottom-right corner is Playwright's grey padding (808080) is reported."""
+    monkeypatch.setattr("tools.demo.walkthrough._corner_pixel", lambda video, at: "808080" if at > 5 else "0b1222")
+    assert grey_padded_times(Path("v.webm"), [1.0, 10.0, 20.0]) == [10.0, 20.0]
+
+
+def test_the_first_scene_starts_after_the_page_has_painted():
+    assert PAINTED == "text=Learn FastAPI by building."
+    assert PAINT_SETTLE_S > 0

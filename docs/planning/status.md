@@ -2,11 +2,11 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 28 Nov 2026, 19:30 UTC (the five image-publishing bumps merged, images publish as `sha-3bd7461`, production still on `sha-e97ff28`; narration rendered in the built-in voice; the real take after midnight UTC)
+**Updated:** 28 Nov 2026, 21:30 UTC (the five image-publishing bumps merged, images publish as `sha-3bd7461`, production still on `sha-e97ff28`; narration rendered in the built-in voice; showcase part A updated: dark recording, grey-band fix, corpus and quality scenes; the dark re-take after midnight UTC)
 
 ## Start of the next session
 
-1. **Showcase video (#20):** the narration is rendered in Chatterbox's built-in voice (28 Nov; your choice, "Built-in voice (Recommended)": the cloned voice had the wrong accent). Next: record the real take after midnight UTC, when the Agent limit has reset, then build the manifest (`docs/demo-video.md`, steps 3 and 4). Then part B in personal-website ([plan](../superpowers/plans/2026-11-26-showcase-video-remotion.md)), starting with the Remotion approval PR (founder merge).
+1. **Showcase video (#20):** the narration is rendered in Chatterbox's built-in voice (28 Nov; your choice, "Built-in voice (Recommended)": the cloned voice had the wrong accent). On 28 Nov the first take had a grey band, so a dark re-take is next (the recorder now records dark and checks for grey; the script gained the corpus and quality scenes, wording approved), after midnight UTC when the Agent limit has reset, then build the manifest (`docs/demo-video.md`, steps 3 and 4). Then the part B edit: part B in personal-website ([plan](../superpowers/plans/2026-11-26-showcase-video-remotion.md)), starting with the Remotion approval PR (founder merge).
 2. #52 (Qdrant image): the local snapshot check, then a founder merge and a deploy at a quiet time.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
 4. Part 0 of the corpus refresh (#29), which needs your three R2 tokens.
@@ -57,7 +57,7 @@ flowchart LR
 | 5 | Corpus refresh build (#29), seven PRs: [plan](../superpowers/plans/2026-11-24-corpus-refresh.md), [diagrams](https://claude.ai/artifact/Wjm2iHjE9zDAYvH1taet5R); plan reworked on 24 Nov after two fresh reviews | after go-live; subagent-driven | founder for Parts 0, 1, 2, 3, 5 and the bootstrap lock; agent for Part 4 |
 | 6 | MCP server (#30), with the "About & connect" page in the app, `docs/mcp.md`, and the search-engine work (README, repository topics, a project page on the personal website, the MCP Registry listing) | after the refresh; design first | founder for the hosted part |
 | 7 | Model follow-ups (#31): cost per call, router fallback | backlog | agent |
-| 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | design and two plans written 26 Nov ([part A](../superpowers/plans/2026-11-26-showcase-video-capture.md), [part B](../superpowers/plans/2026-11-26-showcase-video-remotion.md)); part A's tools built (`tools/demo/`, how-to `docs/demo-video.md`); script approved by the founder 26 Nov, then four ports added and approved; narration rendered 28 Nov in the built-in voice; the real take is next | founder for the Remotion PR in personal-website and the shot list; agent for the FastPilot capture |
+| 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | design and two plans written 26 Nov ([part A](../superpowers/plans/2026-11-26-showcase-video-capture.md), [part B](../superpowers/plans/2026-11-26-showcase-video-remotion.md)); part A's tools built (`tools/demo/`, how-to `docs/demo-video.md`); script approved by the founder 26 Nov, then four ports added and approved; narration rendered 28 Nov in the built-in voice, with two new explainer scenes (corpus, quality); a dark re-take is next, then the part B edit | founder for the Remotion PR in personal-website and the shot list; agent for the FastPilot capture |
 
 ## Founder to-dos
 

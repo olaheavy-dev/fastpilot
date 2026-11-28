@@ -3,7 +3,7 @@
 FastPilot's showcase video (#20) is made in two parts, by one route ([design](superpowers/specs/2026-11-26-showcase-video-design.md)):
 
 - **Part A, here in FastPilot (`tools/demo/`):** the narration in Chatterbox's built-in AI voice, a Playwright recording of the live site held to that narration, and `manifest.json`, which ties the two together.
-- **Part B, in personal-website (`tools/explainers/`, Remotion):** the two explainer scenes (the retrieval pipeline, and how the runner contains a visitor's code) and the edit. It renders the full narrated demo (3 to 4 minutes) and a 15 to 30 second silent cut for the website ([plan](superpowers/plans/2026-11-26-showcase-video-remotion.md)).
+- **Part B, in personal-website (`tools/explainers/`, Remotion):** the four explainer scenes (the corpus, the retrieval pipeline, the quality tests, and how the runner contains a visitor's code) and the edit. It renders the full narrated demo (3 to 4 minutes) and a 15 to 30 second silent cut for the website ([plan](superpowers/plans/2026-11-26-showcase-video-remotion.md)).
 
 The method comes from Foresight's demo (its `docs/demo-video.md`), which made a 4:37 video this way on 25 Oct 2026.
 
@@ -65,11 +65,16 @@ The defaults are Chatterbox's own (`exaggeration` 0.5, `cfg_weight` 0.5). **For 
 ## 3. Record the walkthrough
 
 ```bash
-tools/demo/.venv/bin/python -m tools.demo.walkthrough            # the live site
+tools/demo/.venv/bin/python -m tools.demo.walkthrough            # the live site, dark theme
+tools/demo/.venv/bin/python -m tools.demo.walkthrough --light    # the light theme instead
 tools/demo/.venv/bin/python -m tools.demo.walkthrough --headed   # watch it
 ```
 
-It refuses to record if `durations.json` is missing a scene or any line changed since it was rendered, and if the script's footage scenes and the recorder's page actions don't match. The voice starts with each scene. Each footage scene waits until the page shows it is done (the answer's "Sources" section, the Agent's "Send to Playground" button, the run's `exit 0` line) and logs that time as `done`, then holds for whatever is left of its line. A wait longer than the line is not held further; part B can speed it up from the `done` time, labelled on screen. Explainer scenes get only a mark: part B draws them. If a scene fails, a full-page screenshot is saved next to the recording. Each take gets its own file names (date and time), so a failed second take never overwrites a good first one.
+**Dark is the default** (28 Nov 2026, "Dark footage, light diagrams"): the app follows the system theme, so the recorder asks Chromium for `color_scheme="dark"`. `--light` goes back to the light theme ([Playwright `new_context` options](https://playwright.dev/python/docs/api/class-browser#browser-new-context)).
+
+**The frame must stay full.** Playwright pads a frame that is smaller than the video with grey and crops one that is larger; it never rescales. The 28 Nov first take had a grey band across the bottom 88 px from about 40 s, because Chromium's frames drifted off the video size. The recorder now sets the viewport, `record_video_size` and `device_scale_factor` to the same values (1600 by 1000 at scale 1), launches Chromium with `--force-device-scale-factor=1`, and starts the first scene only after the page has painted (no blank opening). After the take it checks the frame's corner every 3 seconds and stops with an error if it finds grey: do not use that take.
+
+It refuses to record if `durations.json` is missing a scene or any line changed since it was rendered, and if the script's footage scenes and the recorder's page actions don't match. The voice starts with each scene. Each footage scene waits until the page shows it is done (the answer's "Sources" section, the Agent's "Send to Playground" button, the run's `exit 0` line) and logs that time as `done`, then holds for whatever is left of its line. A wait longer than the line is not held further; part B can speed it up from the `done` time, labelled on screen. Explainer scenes get only a mark: part B draws them (the script has four: `04b-corpus`, `05-retrieval`, `05b-quality` and `08-runner`; the `b` names, added on 28 Nov 2026, keep the older names unchanged because they are keys in the recorder and in part B's cut file). If a scene fails, a full-page screenshot is saved next to the recording. Each take gets its own file names (date and time), so a failed second take never overwrites a good first one.
 
 ## 4. Build the manifest
 

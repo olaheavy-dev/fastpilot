@@ -8,6 +8,7 @@ scenes are drawn in Remotion (part B), so here they get only a mark in the log.
 
     python -m tools.demo.walkthrough                       # the live site
     python -m tools.demo.walkthrough --url http://localhost:8501 --headed
+    python -m tools.demo.walkthrough --light               # the light theme (default: dark)
 
 Writes `out/video/walkthrough-<date>-<time>.webm` and `.log`: the URL, then one line per event,
 seconds since the recording started, then `scene <name>` (the scene starts) or `done <name>` (the
@@ -23,6 +24,7 @@ import datetime as dt
 import json
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -41,6 +43,14 @@ FOLLOWUP = "Demo: can I make it expire?"
 FOLLOWUP_DONE = ".fp-rewrite-note"
 DONE_TIMEOUT_MS = 120_000  # a streamed answer or an agent run can take a while
 EXPLAINER_GAP_S = 0.5  # a short still on the page where Remotion inserts the explainer
+# The first scene starts only once the page has painted, so the take does not open on a blank frame.
+PAINTED = "text=Learn FastAPI by building."
+PAINT_SETTLE_S = 0.8
+SIZE = {"width": 1600, "height": 1000}
+# Pin the browser's scale to 1. Playwright pads (grey) or crops screencast frames that differ from the
+# video size and never rescales them, so any drift in Chromium's frame scale shows as a grey band.
+LAUNCH_ARGS = ["--force-device-scale-factor=1"]
+PAD_GREY = "808080"  # Playwright pads a smaller frame with gray (ffmpeg `pad=...:gray`)
 
 Action = Callable[[Any], "str | None"]  # runs a scene's page actions, returns its done-selector
 
@@ -106,6 +116,48 @@ def check_actions(script: dict[str, Scene], actions: dict[str, Any]) -> None:
     problems += [f"page actions for {n}, which is not a footage scene" for n in sorted(set(actions) - footage)]
     if problems:
         raise SystemExit("; ".join(problems))
+
+
+def context_options(size: dict[str, int], raw: Path, light: bool = False) -> dict[str, Any]:
+    """Browser-context settings. Dark by default (the app follows the system theme); `light` goes back.
+
+    The video is the viewport's size at scale 1, so no frame needs scaling. See
+    https://playwright.dev/python/docs/api/class-browser#browser-new-context (`color_scheme`,
+    `record_video_size`, `device_scale_factor`)."""
+    return {
+        "viewport": size,
+        "record_video_dir": raw,
+        "record_video_size": size,
+        "device_scale_factor": 1,
+        "color_scheme": "light" if light else "dark",
+    }
+
+
+def _corner_pixel(video: Path, at: float) -> str:  # pragma: no cover - runs ffmpeg
+    """The bottom-right corner of the frame at `at` seconds, as hex RGB."""
+    crop = f"crop=4:4:{SIZE['width'] - 4}:{SIZE['height'] - 4},scale=1:1"  # even sizes: yuv420 chroma
+    out = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-ss", f"{at:.2f}", "-i", str(video), "-frames:v", "1", "-vf", crop]
+        + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        capture_output=True, check=False,  # no frame at that time gives "", not grey
+    )
+    return out.stdout.hex()
+
+
+def grey_padded_times(video: Path, times: list[float]) -> list[float]:
+    """The times at which the frame's bottom-right corner is Playwright's grey padding (a short frame)."""
+    return [t for t in times if _corner_pixel(video, t) == PAD_GREY]
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--url", default=LIVE_URL)
+    parser.add_argument("--script", type=Path, default=HERE / "script.md")
+    parser.add_argument("--durations", type=Path, default=HERE / "out" / "audio" / "durations.json")
+    parser.add_argument("--out", type=Path, default=HERE / "out" / "video")
+    parser.add_argument("--headed", action="store_true")
+    parser.add_argument("--light", action="store_true", help="record in the light theme (default: dark)")
+    return parser.parse_args(argv)
 
 
 def take_stem(now: dt.datetime) -> str:
@@ -189,13 +241,7 @@ ACTIONS: dict[str, Action] = {
 
 
 def main() -> None:  # pragma: no cover - drives a real browser
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--url", default=LIVE_URL)
-    parser.add_argument("--script", type=Path, default=HERE / "script.md")
-    parser.add_argument("--durations", type=Path, default=HERE / "out" / "audio" / "durations.json")
-    parser.add_argument("--out", type=Path, default=HERE / "out" / "video")
-    parser.add_argument("--headed", action="store_true")
-    args = parser.parse_args()
+    args = parse_args()
 
     script = scenes(args.script)
     lengths = load_durations(args.durations, args.script)
@@ -207,12 +253,13 @@ def main() -> None:  # pragma: no cover - drives a real browser
     stem = take_stem(dt.datetime.now())
     raw = args.out / "raw"
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=not args.headed)
-        size = {"width": 1600, "height": 1000}
-        context = browser.new_context(viewport=size, record_video_dir=raw, record_video_size=size, color_scheme="light")
+        browser = p.chromium.launch(headless=not args.headed, args=LAUNCH_ARGS)
+        context = browser.new_context(**context_options(SIZE, raw, light=args.light))
         page = context.new_page()
-        marker = Marker(args.out / f"{stem}.log", url=args.url)
+        marker = Marker(args.out / f"{stem}.log", url=args.url)  # the log's clock is the video's clock
         page.goto(args.url)
+        page.locator(PAINTED).first.wait_for(state="visible", timeout=DONE_TIMEOUT_MS)
+        page.wait_for_timeout(int(PAINT_SETTLE_S * 1000))  # 01-open starts on a painted page, not a blank one
         for name, scene in script.items():
             try:
                 run_scene(page, name, scene, lengths[name], marker, ACTIONS)
@@ -228,6 +275,10 @@ def main() -> None:  # pragma: no cover - drives a real browser
         shutil.move(video.path(), args.out / f"{stem}.webm")
     shutil.rmtree(raw, ignore_errors=True)
     print(f"wrote {args.out / stem}.webm and .log")
+    ends = [float(line.split()[0]) for line in marker.log.read_text().splitlines() if line.endswith(" scene end")]
+    padded = grey_padded_times(args.out / f"{stem}.webm", [t for t in range(3, int(ends[-1]), 3)])
+    if padded:
+        raise SystemExit(f"grey padding in the frame at {padded[:5]} s: do not use this take (docs/demo-video.md)")
 
 
 if __name__ == "__main__":

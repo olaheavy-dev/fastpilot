@@ -5,6 +5,12 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-11-28 — Showcase video: dark take, grey band, corpus and quality scenes (#20)
+
+- **Script:** two new explainer scenes with the founder's approved wording: `04b-corpus` (4 sources, 514 documents, about 4,200 chunks) between 04-followup and 05-retrieval, and `05b-quality` (95 percent of claims backed by sources, faithfulness 0.952) between 05-retrieval and 06-agent. Existing scene names are not renumbered (they are keys in `walkthrough.py` and in part B's cut file). Rendered in the built-in voice: 10.7 s and 6.6 s.
+- **Recorder:** dark by default, `--light` goes back (`context_options`, `parse_args`). The 28 Nov take had a grey band (bottom 88 px from about 40 s, and grey edges in the first 2 s): Playwright pads smaller frames with grey and crops larger ones, never rescaling, and Chromium's frames had drifted off 1600 by 1000. Now the scale is pinned (`device_scale_factor=1`, `--force-device-scale-factor=1`), the first scene starts after the page has painted, and a post-take check stops on grey. The trigger was not reproduced locally (three runs).
+- Changed: `docs/demo-video.md`, `docs/production-decisions.md` ("Showcase video review"), `docs/planning/status.md`. Wiki pages: none (log only).
+
 ## 2026-11-28 — Narration in the built-in voice (#20)
 
 - The founder recorded the voice sample, but the cloned voice had the wrong accent ("sound indian") with every setting tried: Foresight's 0.4/0.3, the multilingual model, and the English model at 0.5/0.1 (rendered twice in full). The founder chose Chatterbox's built-in voice instead. `tools/demo/narrate.py` now uses it by default, `--voice` is optional, and the defaults are Chatterbox's own (0.5/0.5). `cfg_weight` 0 crashes in chatterbox-tts 0.1.7. Changed: "Cloned voice, labelled" is replaced (`docs/production-decisions.md`); `docs/demo-video.md` step 1 is now optional. Scene 08's wording was questioned and kept as approved. Wiki pages: none (log only).
