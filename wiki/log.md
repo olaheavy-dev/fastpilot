@@ -5,6 +5,12 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-11-28 — Showcase video: final demo, captions, viewer notes (#20)
+
+- **Files:** `docs/assets/demo/` now holds `fastpilot-demo.mp4` (136 s, 14.9 MB, narrated, no burned-in captions), `fastpilot-demo.vtt`, `fastpilot-demo.gif` (8 s from 24 s, the answer streaming, 2.6 MB) and `README.md` (how to watch, scene guide with times from part B's `sceneTimeline`, what is real, what is AI-generated, where each number comes from).
+- **Owner's choices (28 Nov):** captions in a `.vtt` for the demo and below the footage in the cut; the AI label only in the first and last 5 s (it covered the text area), with the notes also saying so; the cut caption "Answers cite their sources." (citations are requested, not enforced); "Replace Loom entirely" in the README; cut inline plus a link to the demo on the website (personal-website#161). Recorded in `docs/production-decisions.md`.
+- **Changed:** `README.md` (both Loom links now go to the viewer notes; GIF near the top), `docs/demo-video.md` (label rule, step 5), change notes in the design spec and both plans (they said "every frame"), a pointer on the older voice row in `docs/production-decisions.md` (it said "every frame" too), scene 05 reworded to the founder's line "The Gemini model generates answers from the retrieved chunks.", `docs/planning/status.md`. `video-transcript.md` is left as the record of the old Loom video. Wiki pages: none added, so `wiki/index.md` is unchanged.
+
 ## 2026-11-28 — Showcase video: dark take, grey band, corpus and quality scenes (#20)
 
 - **Script:** two new explainer scenes with the founder's approved wording: `04b-corpus` (4 sources, 514 documents, about 4,200 chunks) between 04-followup and 05-retrieval, and `05b-quality` (95 percent of claims backed by sources, faithfulness 0.952) between 05-retrieval and 06-agent. Existing scene names are not renumbered (they are keys in `walkthrough.py` and in part B's cut file). Rendered in the built-in voice: 10.7 s and 6.6 s.

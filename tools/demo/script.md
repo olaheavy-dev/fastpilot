@@ -25,7 +25,7 @@ FastPilot brings them into one place. Ask it, watch it build, and practise, and 
 Let's ask it how to add JWT authentication to a FastAPI app. The answer streams in as it's written.
 
 ## 03-sources (footage)
-Every claim carries a citation. The sources under the answer link back to the exact pages it used, so you can check it rather than trust it.
+Answers cite their sources. The sources under the answer link back to the exact pages it used, so you can check it rather than trust it.
 
 ## 04-followup (footage)
 Now a vague follow-up: can I make it expire? On its own, that could mean anything. FastPilot remembers the conversation and rewrites it into a full question about JWT expiry. You can see what it searched for, just above the sources. <!-- source: frontend/app.py, the "searched as" note; app/services/conversation.py, conditional rewrite -->
@@ -40,7 +40,7 @@ Behind every answer, FastPilot searches the docs two ways at once in Qdrant: by 
 
 Then a Voyage reranker picks the ten passages that best fit the question. In our tests, reranking nearly doubled the score. <!-- source: docs/retrieval-strategy.md, Reranking: 43 points vs 22 (rerank_top_k=10, app/config.py) -->
 
-Gemini answers only from those passages. <!-- source: app/config.py, llm_model gemini-3.8-flash -->
+The Gemini model generates answers from the retrieved chunks. <!-- source: app/config.py, llm_model gemini-3.8-flash -->
 
 ## 05b-quality (explainer)
 We test it on a fixed set of FastAPI questions. On those, about 95 percent of the claims in its answers are backed by its sources. <!-- source: docs/evaluation-strategy.md, the golden dataset of 12 questions, and v3 calibrated faithfulness 0.952 (a mean over the 12; run by hand, not in CI) -->

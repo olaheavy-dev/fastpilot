@@ -2,11 +2,11 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 28 Nov 2026, 21:30 UTC (the five image-publishing bumps merged, images publish as `sha-3bd7461`, production still on `sha-e97ff28`; narration rendered in the built-in voice; showcase part A updated: dark recording, grey-band fix, corpus and quality scenes; the dark re-take after midnight UTC)
+**Updated:** 28 Nov 2026, 23:00 UTC (the five image-publishing bumps merged, images publish as `sha-3bd7461`, production still on `sha-e97ff28`; showcase video finished in FastPilot: final demo, captions, GIF and viewer notes committed, README links the new demo instead of Loom)
 
 ## Start of the next session
 
-1. **Showcase video (#20):** the narration is rendered in Chatterbox's built-in voice (28 Nov; your choice, "Built-in voice (Recommended)": the cloned voice had the wrong accent). On 28 Nov the first take had a grey band, so a dark re-take is next (the recorder now records dark and checks for grey; the script gained the corpus and quality scenes, wording approved), after midnight UTC when the Agent limit has reset, then build the manifest (`docs/demo-video.md`, steps 3 and 4). Then the part B edit: part B in personal-website ([plan](../superpowers/plans/2026-11-26-showcase-video-remotion.md)), starting with the Remotion approval PR (founder merge).
+1. **Showcase video (#20):** done in FastPilot (28 Nov). `docs/assets/demo/` holds the narrated demo (136 s), its `.vtt` captions, the README GIF and the viewer notes; the README links them instead of Loom (your choice, "Replace Loom entirely"). Next: the personal-website part B PR (Remotion, with the explainers' Dockerfile change; **founder merge**), then #161 stage 2 for the website (cut inline plus a link to the full demo). Scene 03's narration and the cut caption both say "Answers cite their sources." (your choice, 28 Nov).
 2. #52 (Qdrant image): the local snapshot check, then a founder merge and a deploy at a quiet time.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
 4. Part 0 of the corpus refresh (#29), which needs your three R2 tokens.

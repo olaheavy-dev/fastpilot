@@ -10,7 +10,7 @@ The method comes from Foresight's demo (its `docs/demo-video.md`), which made a 
 ## The rules
 
 - **Never commit a voice recording (if you made one for `--voice`) or the narration's WAV files.** A short sample is enough for anyone to clone the voice. `tools/demo/voice/`, `tools/demo/out/` and every `.wav` under `tools/demo/` are git-ignored. Only the finished, labelled MP4 is committed (step 5).
-- **Every frame of the final video says the narration is AI-generated.** `manifest.json` carries `"narration": "ai-generated"`, and part B draws the label.
+- **The final video says the narration is AI-generated, on screen in its first and last 5 seconds** (the founder's choice, 28 Nov 2026, "Show only at start and end": a label on every frame covered the text area). The video's viewer notes (`docs/assets/demo/README.md`) and any description of it say so too. `manifest.json` carries `"narration": "ai-generated"`, and part B draws the label.
 - **Every number in the narration has a source.** `script.md` cites it in a `<!-- source: … -->` comment, which is never read aloud.
 - **Agent runs are limited to 5 per visitor a day** (reset at midnight UTC), and each take uses one. If the Agent scene stops with "You've used today's 5 Agent runs" in its failure screenshot, record after midnight UTC.
 - **Each live take costs a few cents** (two Chat questions with the semantic cache switched off, one Agent run, one Playground run) and leaves Opik traces. The question and the Agent task start with "Demo:", so the traces are easy to spot.
@@ -87,9 +87,12 @@ It stops with the scene named if the log and the script disagree, or a line chan
 
 ## 5. After part B: the files in this repository
 
-Part B's full render goes to `docs/assets/demo/fastpilot-demo.mp4`, with viewer notes in `docs/assets/demo/README.md` (scene guide with times, what's real, what's AI-generated, sources). The README's GIF is cut from it, 8 seconds, kept under 5 MB:
+Part B's full render goes to `docs/assets/demo/fastpilot-demo.mp4` (about 15 MB, no burned-in captions), with its captions beside it as `docs/assets/demo/fastpilot-demo.vtt` (WebVTT; the founder's choice, 28 Nov 2026: "Demo: caption file"). Viewer notes go in `docs/assets/demo/README.md` (how to watch, scene guide with times, what's real, what's AI-generated, sources). The README's GIF is cut from the MP4, 8 seconds, kept under 5 MB. The one committed on 28 Nov 2026 starts at 24 s (the answer streaming in Chat) and is 2.6 MB:
 
 ```bash
-ffmpeg -ss <start> -t 8 -i docs/assets/demo/fastpilot-demo.mp4 \
-  -vf "fps=12,scale=960:-1:flags=lanczos" docs/assets/demo/fastpilot-demo.gif
+ffmpeg -ss 24 -t 8 -i docs/assets/demo/fastpilot-demo.mp4 \
+  -vf "fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=32:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle" \
+  docs/assets/demo/fastpilot-demo.gif
 ```
+
+The simpler filter (`fps=12,scale=960:-1:flags=lanczos`) also works, but makes a larger GIF. The README shows the GIF and links the viewer notes (it replaced the old Loom links on 28 Nov 2026). The scene times in the notes come from part B's `sceneTimeline` and match the `.vtt`.
