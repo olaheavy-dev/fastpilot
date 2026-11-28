@@ -47,8 +47,9 @@ EXPLAINER_GAP_S = 0.5  # a short still on the page where Remotion inserts the ex
 PAINTED = "text=Learn FastAPI by building."
 PAINT_SETTLE_S = 0.8
 SIZE = {"width": 1600, "height": 1000}
-# Pin the browser's scale to 1. Playwright pads (grey) or crops screencast frames that differ from the
-# video size and never rescales them, so any drift in Chromium's frame scale shows as a grey band.
+# A guard only: pin the browser's scale to 1. Playwright pads (grey) or crops screencast frames that differ
+# from the video size and never rescales them. The real cause of the 28 Nov grey band was `--headed`: the
+# window was clamped to the screen (docs/demo-video.md), so record headless.
 LAUNCH_ARGS = ["--force-device-scale-factor=1"]
 PAD_GREY = 128  # Playwright pads a smaller frame with gray (ffmpeg `pad=...:gray`, 808080)
 
@@ -168,6 +169,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def open_painted(page: Any, url: str) -> None:
+    """Load the page and wait until it has painted, so the first scene does not start on a blank frame."""
+    page.goto(url)
+    page.locator(PAINTED).first.wait_for(state="visible", timeout=DONE_TIMEOUT_MS)
+    page.wait_for_timeout(int(PAINT_SETTLE_S * 1000))
+
+
 def take_stem(now: dt.datetime) -> str:
     """One name per take, so a second take never overwrites the first one's files."""
     return f"walkthrough-{now:%Y-%m-%d-%H%M%S}"
@@ -272,9 +280,7 @@ def main() -> None:  # pragma: no cover - drives a real browser
         context = browser.new_context(**context_options(SIZE, raw, light=args.light))
         page = context.new_page()
         marker = Marker(args.out / f"{stem}.log", url=args.url)  # the log's clock is the video's clock
-        page.goto(args.url)
-        page.locator(PAINTED).first.wait_for(state="visible", timeout=DONE_TIMEOUT_MS)
-        page.wait_for_timeout(int(PAINT_SETTLE_S * 1000))  # 01-open starts on a painted page, not a blank one
+        open_painted(page, args.url)  # before any scene mark: 01-open starts on a painted page
         for name, scene in script.items():
             try:
                 run_scene(page, name, scene, lengths[name], marker, ACTIONS)
@@ -291,7 +297,7 @@ def main() -> None:  # pragma: no cover - drives a real browser
     shutil.rmtree(raw, ignore_errors=True)
     print(f"wrote {args.out / stem}.webm and .log")
     ends = [float(line.split()[0]) for line in marker.log.read_text().splitlines() if line.endswith(" scene end")]
-    padded = grey_padded_times(args.out / f"{stem}.webm", [float(t) for t in range(3, int(ends[-1]), 2)])
+    padded = grey_padded_times(args.out / f"{stem}.webm", [float(t) for t in range(0, int(ends[-1]) + 1, 2)])
     if padded:
         raise SystemExit(f"grey padding in the frame at {padded[:5]} s: do not use this take (docs/demo-video.md)")
 

@@ -16,9 +16,6 @@ from tools.demo.walkthrough import (
     ACTIONS,
     ANSWER_DONE,
     FOLLOWUP_DONE,
-    LAUNCH_ARGS,
-    PAINT_SETTLE_S,
-    PAINTED,
     Marker,
     check_actions,
     context_options,
@@ -26,6 +23,7 @@ from tools.demo.walkthrough import (
     hold_for,
     is_grey_strip,
     load_durations,
+    open_painted,
     parse_args,
     run_scene,
     take_stem,
@@ -347,7 +345,7 @@ def test_corpus_and_quality_lines_are_the_approved_words():
         "issues and discussions. That's 514 documents, split into about 4,200 searchable chunks."
     )
     assert found["05b-quality"].text == (
-        "Every change is tested against a set of real questions. On those, 95 percent of each answer's claims are "
+        "We test it on a fixed set of FastAPI questions. On those, about 95 percent of the claims in its answers are "
         "backed by its sources."
     )
 
@@ -374,7 +372,6 @@ def test_video_is_the_viewport_size_at_scale_one():
     options = context_options(size, Path("raw"))
     assert options["viewport"] == options["record_video_size"] == size
     assert options["device_scale_factor"] == 1
-    assert "--force-device-scale-factor=1" in LAUNCH_ARGS
 
 
 GREY, DARK = (128, 128, 128), (11, 18, 34)
@@ -407,6 +404,38 @@ def test_no_frame_is_not_grey():
     assert not is_grey_strip([])
 
 
-def test_the_first_scene_starts_after_the_page_has_painted():
-    assert PAINTED == "text=Learn FastAPI by building."
-    assert PAINT_SETTLE_S > 0
+def test_seven_of_sixteen_grey_samples_is_clean_and_eight_is_padding():
+    grey = [GREY] * 7 + [DARK] * 9
+    assert not is_grey_strip(grey)
+    assert is_grey_strip([GREY] * 8 + [DARK] * 8)
+
+
+def test_the_page_paints_before_the_first_scene_mark(tmp_path):
+    """open_painted loads, waits for the page to show, settles; only then may a scene mark be written."""
+    calls = []
+
+    class Locator:
+        first = property(lambda self: self)
+
+        def wait_for(self, state, timeout):
+            calls.append(("wait_for", state))
+
+    class Page:
+        def goto(self, url):
+            calls.append(("goto", url))
+
+        def locator(self, selector):
+            calls.append(("locator", selector))
+            return Locator()
+
+        def wait_for_timeout(self, ms):
+            calls.append(("settle", ms))
+
+    log = tmp_path / "w.log"
+    marker = Marker(log, clock=FakeClock())
+    open_painted(Page(), "http://x")
+    assert [c[0] for c in calls] == ["goto", "locator", "wait_for", "settle"]
+    assert calls[1][1] == "text=Learn FastAPI by building." and calls[3][1] > 0
+    assert log.read_text() == ""  # no scene has started yet
+    marker.mark("01-open")
+    assert log.read_text().endswith("scene 01-open\n")

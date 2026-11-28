@@ -139,10 +139,15 @@ quality is corroborated separately: citation relevance **93%** (25/27 cited
 chunks relevant, all 6 tasks cite), and 3/3 broken snippets fixed clean
 (non-zero → zero exit). Evidence: `agent_eval.json`, `agent_quality.json`.
 
-**Evals double as automated gates.** The same scripts run in CI and **exit
-non-zero when a metric falls below threshold** (e.g. the production-parity gate
-of 0.9), so a regression in faithfulness, coverage, or agent self-correction
-fails the build rather than shipping silently.
+**Evals have thresholds, but run by hand.** The scripts (for example
+`scripts/05_run_rag_eval.py`) **exit non-zero when a metric falls below
+threshold** (e.g. the production-parity gate of 0.9). They are run by hand and
+the monthly evaluation job is planned with the corpus refresh (#29, not built).
+CI (`.github/workflows/ci.yml`) runs only ruff, the constraints check and the
+hermetic pytest suite; it runs no evaluation, so a drop in faithfulness, coverage
+or agent self-correction does not fail the build.
+*Corrected 28 Nov 2026: this paragraph said the scripts "run in CI" and fail the
+build. They do not (CLAUDE.md rule 8; `wiki/log.md`).*
 
 ## Known Limitations
 

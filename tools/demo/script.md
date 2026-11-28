@@ -12,7 +12,8 @@ Changed on 26 Nov 2026, ported from the earlier Loom demo (`video-transcript.md`
 self-correction and the closing tagline with the stack. The founder approved these changes the same day
 ("Approve the changes (Recommended)").
 Added on 28 Nov 2026: the two explainer scenes `04b-corpus` and `05b-quality`, with the wording the founder
-approved that day. Their `b` names keep the existing scene names (the keys in `walkthrough.py` and in
+approved that day. The `05b-quality` line was reworded the same day (owner's choice, "Fixed set, about 95%
+(Recommended)") because "Every change is tested" was not true: no CI job runs an evaluation. Their `b` names keep the existing scene names (the keys in `walkthrough.py` and in
 part B's cut file) unchanged.
 
 ## 01-open (footage)
@@ -42,7 +43,7 @@ Then a Voyage reranker picks the ten passages that best fit the question. In our
 Gemini answers only from those passages. <!-- source: app/config.py, llm_model gemini-3.8-flash -->
 
 ## 05b-quality (explainer)
-Every change is tested against a set of real questions. On those, 95 percent of each answer's claims are backed by its sources. <!-- source: docs/evaluation-strategy.md, v3 calibrated faithfulness 0.952 on the golden dataset -->
+We test it on a fixed set of FastAPI questions. On those, about 95 percent of the claims in its answers are backed by its sources. <!-- source: docs/evaluation-strategy.md, the golden dataset of 12 questions, and v3 calibrated faithfulness 0.952 (a mean over the 12; run by hand, not in CI) -->
 
 ## 06-agent (footage)
 In Agent mode, you watch it work. It plans an endpoint, writes the code and runs it, showing you each step. If the first try fails, it reads the error, fixes the code, and runs it again. <!-- source: video-transcript.md, Query 3; tests/test_visual.py, test_agent_flow_shows_self_correction -->
