@@ -5,6 +5,13 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-11-28 — Session hand-over (end of day)
+
+- **Merged:** #53, #54, #55, #56, #80 (image-publishing actions), #87, #88, #89, #91 (showcase video, done); personal-website #164 (Remotion approved), #165 (alert #15 fixed), #168 (the Remotion video tool).
+- **Opened:** #90 (tests badge), agent-workflows#66 (update merge and Codex re-review), #67 (check public claims against code before approval), #69 (`gh pr merge --delete-branch` removed a worktree and its renders); personal-website #167 (Makefile typo).
+- **Learned:** a `--headed` recording on a screen smaller than the viewport gets grey padding; design docs can be stale (evaluation-strategy said evals run in CI), so check claims against code; `gh pr merge --delete-branch` deletes the branch's worktree.
+- **Next:** `docs/planning/status.md` (website cut on #161 stage 2, then #52).
+
 ## 2026-11-28 — Showcase video: final demo, captions, viewer notes (#20)
 
 - **Files:** `docs/assets/demo/` now holds `fastpilot-demo.mp4` (136 s, 14.9 MB, narrated, no burned-in captions), `fastpilot-demo.vtt`, `fastpilot-demo.gif` (8 s from 24 s, the answer streaming, 2.6 MB) and `README.md` (how to watch, scene guide with times from part B's `sceneTimeline`, what is real, what is AI-generated, where each number comes from).
