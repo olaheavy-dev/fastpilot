@@ -2,7 +2,7 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 28 Nov 2026, 23:59 UTC (end of session: the five image-publishing bumps merged; the showcase video is finished in both repositories, FastPilot #87 to #91 and personal-website #164, #165, #168; production still on `sha-e97ff28`)
+**Updated:** 28 Nov 2026, 23:59 UTC (end of session: the five image-publishing bumps merged; the showcase video is finished in both repositories, FastPilot #88, #89, #91 and personal-website #164, #165, #168; production still on `sha-e97ff28`)
 
 ## Start of the next session
 
@@ -57,7 +57,7 @@ flowchart LR
 | 5 | Corpus refresh build (#29), seven PRs: [plan](../superpowers/plans/2026-11-24-corpus-refresh.md), [diagrams](https://claude.ai/artifact/Wjm2iHjE9zDAYvH1taet5R); plan reworked on 24 Nov after two fresh reviews | after go-live; subagent-driven | founder for Parts 0, 1, 2, 3, 5 and the bootstrap lock; agent for Part 4 |
 | 6 | MCP server (#30), with the "About & connect" page in the app, `docs/mcp.md`, and the search-engine work (README, repository topics, a project page on the personal website, the MCP Registry listing) | after the refresh; design first | founder for the hosted part |
 | 7 | Model follow-ups (#31): cost per call, router fallback | backlog | agent |
-| 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | done 28 Nov: demo in `docs/assets/demo/` (#91), the Remotion tool in personal-website (#168); next, the website cut on the FastPilot page (#161 stage 2) | founder for the Remotion PR in personal-website and the shot list; agent for the FastPilot capture |
+| 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | done 28 Nov: demo in `docs/assets/demo/` (#91), the Remotion tool in personal-website (#168); next, the website cut on the FastPilot page (#161 stage 2) | agent for #161 stage 2 (personal-website); founder merge if it adds a dependency |
 
 ## Founder to-dos
 
@@ -87,4 +87,4 @@ None.
 
 ## Open issues worth knowing
 
-#23 (compose ports; handled by the production file), #29 (refresh), #30 (MCP), #31 (model follow-ups), #20 (showcase video), #69 (Monaco 0.36.1 and the unmaintained streamlit-monaco; no known vulnerabilities), #71 (frontend image runs as root), #76 (backend image has no `.dockerignore`), #79 (two Opik clients), infra #118 (registry links use the old repository name), infra #122 (infra CI action pins, sops in CI), infra #111 (the index-restore helper fails on a brief `yellow` status).
+#23 (compose ports; handled by the production file), #29 (refresh), #30 (MCP), #31 (model follow-ups), #69 (Monaco 0.36.1 and the unmaintained streamlit-monaco; no known vulnerabilities), #71 (frontend image runs as root), #76 (backend image has no `.dockerignore`), #79 (two Opik clients), infra #118 (registry links use the old repository name), infra #122 (infra CI action pins, sops in CI), infra #111 (the index-restore helper fails on a brief `yellow` status), #90 (README tests badge says 213), personal-website #167 (Makefile `.PHONY` typo).
