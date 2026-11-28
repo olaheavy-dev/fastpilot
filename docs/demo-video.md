@@ -2,14 +2,14 @@
 
 FastPilot's showcase video (#20) is made in two parts, by one route ([design](superpowers/specs/2026-11-26-showcase-video-design.md)):
 
-- **Part A, here in FastPilot (`tools/demo/`):** the narration in a cloned voice, a Playwright recording of the live site held to that narration, and `manifest.json`, which ties the two together.
+- **Part A, here in FastPilot (`tools/demo/`):** the narration in Chatterbox's built-in AI voice, a Playwright recording of the live site held to that narration, and `manifest.json`, which ties the two together.
 - **Part B, in personal-website (`tools/explainers/`, Remotion):** the two explainer scenes (the retrieval pipeline, and how the runner contains a visitor's code) and the edit. It renders the full narrated demo (3 to 4 minutes) and a 15 to 30 second silent cut for the website ([plan](superpowers/plans/2026-11-26-showcase-video-remotion.md)).
 
 The method comes from Foresight's demo (its `docs/demo-video.md`), which made a 4:37 video this way on 25 Oct 2026.
 
 ## The rules
 
-- **Never commit a voice recording or the narration's WAV files.** A short sample is enough for anyone to clone the voice. `tools/demo/voice/`, `tools/demo/out/` and every `.wav` under `tools/demo/` are git-ignored. Only the finished, labelled MP4 is committed (step 5).
+- **Never commit a voice recording (if you made one for `--voice`) or the narration's WAV files.** A short sample is enough for anyone to clone the voice. `tools/demo/voice/`, `tools/demo/out/` and every `.wav` under `tools/demo/` are git-ignored. Only the finished, labelled MP4 is committed (step 5).
 - **Every frame of the final video says the narration is AI-generated.** `manifest.json` carries `"narration": "ai-generated"`, and part B draws the label.
 - **Every number in the narration has a source.** `script.md` cites it in a `<!-- source: … -->` comment, which is never read aloud.
 - **Agent runs are limited to 5 per visitor a day** (reset at midnight UTC), and each take uses one. If the Agent scene stops with "You've used today's 5 Agent runs" in its failure screenshot, record after midnight UTC.
@@ -25,9 +25,11 @@ uv pip install -p tools/demo/.venv -r tools/demo/requirements.txt
 tools/demo/.venv/bin/python -m playwright install chromium
 ```
 
-The demo environment is separate from the app's `.venv`. The first narration run downloads the Chatterbox model (1 to 2 GB) from Hugging Face. Chatterbox (Resemble AI, MIT licence) runs on the Mac: neither your recording nor the text leaves the machine, and every output carries Resemble's inaudible watermark.
+The demo environment is separate from the app's `.venv`. The first narration run downloads the Chatterbox model (1 to 2 GB) from Hugging Face. Chatterbox (Resemble AI, MIT licence) runs on the Mac: the text (and any voice recording) stays on the Mac, and every output carries Resemble's inaudible watermark.
 
-## 1. Record your voice (once)
+## 1. Record your voice (optional)
+
+Skip this step for the built-in voice, the default since 28 Nov 2026 (the founder's choice, after the cloned voice came out with the wrong accent). Record only to try a cloned voice with `--voice`.
 
 Find your microphone's number, then record 20 seconds (here `:2`, the MacBook Pro microphone). The terminal needs microphone access (System Settings → Privacy & Security → Microphone).
 
@@ -51,12 +53,14 @@ ffmpeg -y -hide_banner -loglevel error -i tools/demo/voice/raw.wav \
 Edit `tools/demo/script.md` first (the founder approves its wording). Each `## <scene> (footage)` or `(explainer)` section is one beat.
 
 ```bash
-tools/demo/.venv/bin/python -m tools.demo.narrate --voice tools/demo/voice/reference.wav
-tools/demo/.venv/bin/python -m tools.demo.narrate --voice tools/demo/voice/reference.wav --only 02-ask   # one scene again
+tools/demo/.venv/bin/python -m tools.demo.narrate                   # every scene, built-in voice
+tools/demo/.venv/bin/python -m tools.demo.narrate --only 02-ask      # one scene again
 afplay tools/demo/out/audio/01-open.wav
 ```
 
 It writes one WAV per scene and `tools/demo/out/audio/durations.json`: each line's length and a hash of its words. If you change a line later, the walkthrough and the manifest name that scene until you render it again with `--only`.
+
+The defaults are Chatterbox's own (`exaggeration` 0.5, `cfg_weight` 0.5). **For a cloned voice**, add `--voice tools/demo/voice/reference.wav` and try settings on one scene first, for example `--only 01-open --cfg 0.1`. A lower `--cfg` follows the recording more closely. `0` crashes in chatterbox-tts 0.1.7. On 28 Nov 2026 the founder's clone had the wrong accent at both 0.3 and 0.1 (`docs/production-decisions.md`). Chatterbox is [retired research since August 2026](https://github.com/resemble-ai/chatterbox): still MIT-licensed, but no more updates.
 
 ## 3. Record the walkthrough
 

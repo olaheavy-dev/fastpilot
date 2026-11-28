@@ -1,15 +1,17 @@
-"""Render the demo's narration (tools/demo/script.md), one WAV per scene, in a cloned voice.
+"""Render the demo's narration (tools/demo/script.md), one WAV per scene, in an AI voice.
 
 Adapted from Foresight's tools/demo/narrate.py (same author) for FastPilot's showcase video (#20):
 each scene heading carries its kind, `(footage)` or `(explainer)`, and `<!-- source: … -->`
 comments (where a number comes from) are never read aloud.
 
 Uses Chatterbox (Resemble AI, MIT licence) locally: on Apple Silicon it runs on the GPU (MPS), and
-neither the reference recording nor the text leaves the machine. Every output carries Resemble's
-inaudible Perth watermark, so it can be identified as generated. See docs/demo-video.md.
+the text never leaves the machine. By default it reads in Chatterbox's built-in voice (the founder's
+choice, 28 Nov 2026); `--voice` clones a reference recording instead, which also stays on the machine.
+Every output carries Resemble's inaudible Perth watermark, so it can be identified as generated. See docs/demo-video.md.
 
-    python -m tools.demo.narrate --voice tools/demo/voice/reference.wav    # every scene
-    python -m tools.demo.narrate --voice ... --only 02-ask 05-agent         # some scenes again
+    python -m tools.demo.narrate                              # every scene, built-in voice
+    python -m tools.demo.narrate --only 02-ask 05-agent       # some scenes again
+    python -m tools.demo.narrate --voice reference.wav        # a cloned voice instead
 
 It also writes out/audio/durations.json: each scene's length and a hash of its words. The
 walkthrough and the manifest read it, and refuse a scene whose words changed since it was rendered:
@@ -28,8 +30,10 @@ from pathlib import Path
 from typing import Any, Literal, NamedTuple
 
 HERE = Path(__file__).resolve().parent
-# The settings chosen on 25 Oct 2026 ("calmer"): less expressive and steadier than the defaults.
-EXAGGERATION, CFG_WEIGHT = 0.4, 0.3
+# Chatterbox's own defaults, used for the built-in voice (founder's choice, 28 Nov 2026: "Built-in voice").
+# For a cloned voice, a lower --cfg (e.g. 0.1) follows the recording more closely; 0.0 crashes in
+# chatterbox-tts 0.1.7. Foresight's "calmer" 0.4/0.3 gave the founder's clone the wrong accent.
+EXAGGERATION, CFG_WEIGHT = 0.5, 0.5
 PAUSE_SECONDS = 0.45  # between paragraphs within a scene
 
 
@@ -91,16 +95,16 @@ def load_model() -> Any:
         torch.load = original
 
 
-def render(model: Any, text: str, voice: Path, out: Path, exaggeration: float, cfg: float) -> float:
+def render(model: Any, text: str, voice: Path | None, out: Path, exaggeration: float, cfg: float) -> float:
     import torch
     import torchaudio
 
     pause = torch.zeros(1, int(model.sr * PAUSE_SECONDS))
     parts: list[Any] = []
     for paragraph in [p.strip() for p in text.split("\n\n") if p.strip()]:
-        wav = model.generate(
-            paragraph, audio_prompt_path=str(voice), exaggeration=exaggeration, cfg_weight=cfg
-        )
+        # No voice: Chatterbox reads in its built-in voice.
+        prompt = {"audio_prompt_path": str(voice)} if voice else {}
+        wav = model.generate(paragraph, exaggeration=exaggeration, cfg_weight=cfg, **prompt)
         parts += [pause, wav.cpu()] if parts else [wav.cpu()]
     audio = torch.cat(parts, dim=1)
     torchaudio.save(str(out), audio, model.sr)
@@ -109,7 +113,7 @@ def render(model: Any, text: str, voice: Path, out: Path, exaggeration: float, c
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--voice", type=Path, required=True, help="reference recording, 10–20 s")
+    parser.add_argument("--voice", type=Path, help="recording (10–20 s) to clone; default: the built-in voice")
     parser.add_argument("--script", type=Path, default=HERE / "script.md")
     parser.add_argument("--out", type=Path, default=HERE / "out" / "audio")
     parser.add_argument("--only", nargs="*", help="scene names to render again (default: all)")

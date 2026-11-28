@@ -2,14 +2,14 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 28 Nov 2026, 14:00 UTC (the five image-publishing bumps merged; images publish cleanly as `sha-3bd7461`; production still on `sha-e97ff28`)
+**Updated:** 28 Nov 2026, 19:30 UTC (the five image-publishing bumps merged, images publish as `sha-3bd7461`, production still on `sha-e97ff28`; narration rendered in the built-in voice; the real take after midnight UTC)
 
 ## Start of the next session
 
-1. **Showcase video (#20):** the founder records a 20-second voice sample (`docs/demo-video.md`, step 1); then render the narration and record the real take (after midnight UTC, when the Agent limit has reset). Then part B in personal-website ([plan](../superpowers/plans/2026-11-26-showcase-video-remotion.md)), starting with the Remotion approval PR (founder merge).
+1. **Showcase video (#20):** the narration is rendered in Chatterbox's built-in voice (28 Nov; your choice, "Built-in voice (Recommended)": the cloned voice had the wrong accent). Next: record the real take after midnight UTC, when the Agent limit has reset, then build the manifest (`docs/demo-video.md`, steps 3 and 4). Then part B in personal-website ([plan](../superpowers/plans/2026-11-26-showcase-video-remotion.md)), starting with the Remotion approval PR (founder merge).
 2. #52 (Qdrant image): the local snapshot check, then a founder merge and a deploy at a quiet time.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
-4. Then Part 0 of the corpus refresh (#29), which needs your three R2 tokens.
+4. Part 0 of the corpus refresh (#29), which needs your three R2 tokens.
 
 ## Open pull requests
 
@@ -31,7 +31,7 @@ Infra: none.
 - **Themes fixed and deployed (24 Nov, about 23:55 UTC):** the app follows the visitor's system theme (the toggle is removed; your choice: "Follow the system only (Recommended)"), with code, link and border colours set for both themes and a readable Playground editor in dark mode (#40). Production runs `sha-7517b7a`; live checks in both themes passed. You chose "Stay on Streamlit (Recommended)": no React rewrite.
 - **Privacy (25 Nov):** Streamlit usage statistics off (#63); Haystack, Opik's own Sentry crash reports and Hugging Face telemetry forced off (#66); decisions in `docs/production-decisions.md`. Google Fonts and jsDelivr removed by #73 (fonts and Monaco 0.36.1 served from our own site; upgrade weighed in #69, no known vulnerabilities). Opik's connection pings every 60 s, not every 6 s (#78; your choice: "Every 60 seconds (Recommended)").
 - **Build hygiene (26 Nov):** base images pinned by digest with grouped Dependabot updates (#77; your choice: "Pin all three + Dependabot (Recommended)"); frontend `.dockerignore` (#75); README and wiki links to `olaheavy-dev/fastpilot` (#74).
-- **Showcase video (26 Nov):** one route for #20 and personal-website#135 (#81; your choices: "Remotion for everything", Remotion in personal-website, "Cloned voice, labelled"). Part A built (#82): `tools/demo/` narration, live-site recorder and manifest; script approved with four ports from the Loom demo and Foresight (#83, #84).
+- **Showcase video (26 Nov):** one route for #20 and personal-website#135 (#81; your choices: "Remotion for everything", Remotion in personal-website, "Cloned voice, labelled", replaced on 28 Nov by the built-in voice). Part A built (#82): `tools/demo/` narration, live-site recorder and manifest; script approved with four ports from the Loom demo and Foresight (#83, #84).
 - **Model:** `gemini-3.8-flash` with `gemini-3.5-flash-lite` as fallback (#32), running in production.
 - **Corpus:** the May 2026 corpus. It is only on the founder's Mac until the refresh moves it into a private R2 bucket. The index snapshot (4,241 chunks, SHA-256 `762a6402…`) is in `~/source/code/portfolio/fastpilot-index-snapshots/`.
 
@@ -57,13 +57,13 @@ flowchart LR
 | 5 | Corpus refresh build (#29), seven PRs: [plan](../superpowers/plans/2026-11-24-corpus-refresh.md), [diagrams](https://claude.ai/artifact/Wjm2iHjE9zDAYvH1taet5R); plan reworked on 24 Nov after two fresh reviews | after go-live; subagent-driven | founder for Parts 0, 1, 2, 3, 5 and the bootstrap lock; agent for Part 4 |
 | 6 | MCP server (#30), with the "About & connect" page in the app, `docs/mcp.md`, and the search-engine work (README, repository topics, a project page on the personal website, the MCP Registry listing) | after the refresh; design first | founder for the hosted part |
 | 7 | Model follow-ups (#31): cost per call, router fallback | backlog | agent |
-| 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | design and two plans written 26 Nov ([part A](../superpowers/plans/2026-11-26-showcase-video-capture.md), [part B](../superpowers/plans/2026-11-26-showcase-video-remotion.md)); part A's tools built (`tools/demo/`, how-to `docs/demo-video.md`); script approved by the founder 26 Nov, then four ports added and approved; the real take needs the founder's 20 s voice sample | founder for the Remotion PR in personal-website and the shot list; agent for the FastPilot capture |
+| 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | design and two plans written 26 Nov ([part A](../superpowers/plans/2026-11-26-showcase-video-capture.md), [part B](../superpowers/plans/2026-11-26-showcase-video-remotion.md)); part A's tools built (`tools/demo/`, how-to `docs/demo-video.md`); script approved by the founder 26 Nov, then four ports added and approved; narration rendered 28 Nov in the built-in voice; the real take is next | founder for the Remotion PR in personal-website and the shot list; agent for the FastPilot capture |
 
 ## Founder to-dos
 
 - [x] The 48-hour check and decision (26 Nov: Agent and Playground stay on).
 - [ ] Read the Gemini usage page (against its $10 cap) and Voyage's (against the $7.50 alert): not read in the 48-hour check.
-- [ ] Record a 20-second voice sample for the demo (`docs/demo-video.md`, step 1). Never commit it.
+- [x] Record a 20-second voice sample for the demo (28 Nov; kept on the Mac only, never committed; not used: the built-in voice replaced the clone).
 - [ ] Merge the Remotion approval PR in personal-website when part B starts (decision 0012).
 - [ ] Keep the Mac awake during long agent work (`caffeinate -dimsu`): a sleep stopped a reviewer on 26 Nov.
 - [x] Gemini: AI Studio monthly spend cap on `fastpilot-prod` set to $10 (24 Nov; stops requests when reached; no daily quota, your choice: "No, monthly is enough (Recommended)").
