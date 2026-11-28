@@ -20,9 +20,9 @@ Times are where each scene starts in the final video.
 | 0:17 | Ask | A question about JWT authentication. The answer streams in. **Sped up** after the narration ends. |
 | 0:30 | Sources | The sources under the answer, linking to the pages it used. |
 | 0:37 | Follow-up | A vague follow-up ("can I make it expire?") rewritten into a full question. **Sped up** after the narration ends. |
-| 0:56 | Corpus | **Explainer (a drawn diagram, not the app):** the four sources, 514 documents, about 4,200 chunks. |
+| 0:57 | Corpus | **Explainer (a drawn diagram, not the app):** the four sources, 514 documents, about 4,200 chunks. |
 | 1:07 | Retrieval | **Explainer (drawn):** the backend, the two-way search in Qdrant, the Voyage reranker, Gemini. |
-| 1:29 | Quality | **Explainer (drawn):** how it is tested on a fixed set of questions. |
+| 1:30 | Quality | **Explainer (drawn):** how it is tested on a fixed set of questions. |
 | 1:37 | Agent | The Agent plans, writes and runs an endpoint, one step at a time. **Sped up** (about 5.5 times) while it works. |
 | 1:54 | Playground | You edit the code, run it, and ask for a fix. |
 | 1:59 | Runner | **Explainer (drawn):** how the runner contains a visitor's code. |

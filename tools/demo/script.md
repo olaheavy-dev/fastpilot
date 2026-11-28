@@ -25,7 +25,7 @@ FastPilot brings them into one place. Ask it, watch it build, and practise, and 
 Let's ask it how to add JWT authentication to a FastAPI app. The answer streams in as it's written.
 
 ## 03-sources (footage)
-Every claim carries a citation. The sources under the answer link back to the exact pages it used, so you can check it rather than trust it.
+Answers cite their sources. The sources under the answer link back to the exact pages it used, so you can check it rather than trust it.
 
 ## 04-followup (footage)
 Now a vague follow-up: can I make it expire? On its own, that could mean anything. FastPilot remembers the conversation and rewrites it into a full question about JWT expiry. You can see what it searched for, just above the sources. <!-- source: frontend/app.py, the "searched as" note; app/services/conversation.py, conditional rewrite -->
