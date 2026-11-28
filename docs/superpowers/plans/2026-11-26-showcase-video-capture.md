@@ -2,6 +2,8 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Change note, 28 Nov 2026 (owner's choice, #20, "Show only at start and end"):** the AI-generated label is no longer on every frame. It shows in the first and last 5 seconds of the full demo, and the video's description and viewer notes also say the narration is AI-generated (a label on every frame covered the text area). Captions: the full demo ships a separate `.vtt` file ("Demo: caption file; cut: below footage"), with none burned in. Later text below that says "every frame" is the original plan.
+
 **Goal:** Produce, repeatably, the raw material for the FastPilot demo: a narration in a cloned voice, a Playwright recording of the live site held to that narration, and one manifest that the Remotion project (part B) reads.
 
 **Architecture:** `tools/demo/` in FastPilot, outside the app and its images, with its own Python 3.11 environment (as in Foresight). `narrate.py` (copied from Foresight) renders one WAV per scene and `durations.json`; `walkthrough.py` (Python Playwright, already a FastPilot dev dependency) records the live site, holding each footage scene for its line and logging scene marks; `manifest.py` joins marks and durations into `manifest.json`. Explainer scenes are narrated here but drawn in part B.

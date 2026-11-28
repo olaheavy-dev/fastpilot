@@ -2,6 +2,8 @@
 
 **Date:** 26 Nov 2026. **Size:** a short design. **Issues:** fastpilot#20 (demo and explainer video), personal-website#135 (Lab motion explainers), personal-website#161 (case-study page, stage 2 embeds the video).
 
+> **Change note, 28 Nov 2026 (owner's choice, #20, "Show only at start and end"):** the AI-generated label is no longer on every frame. It shows in the first and last 5 seconds of the full demo, and the video's description and viewer notes also say the narration is AI-generated (a label on every frame covered the text area). Captions: the full demo ships a separate `.vtt` file ("Demo: caption file; cut: below footage"), with none burned in. Later text below that says "every frame" is the original plan.
+
 > **Change note, 28 Nov 2026 (owner's choices, #20):** the video now has **four** explainer scenes, not two: a corpus scene (`04b-corpus`) and a quality scene (`05b-quality`) join the retrieval pipeline and the runner. Long waits are sped up and labelled on screen; the footage is dark with light diagrams; the corpus refresh is left out until #29 is built. The text below is the 26 Nov design, kept as written. Record: `docs/production-decisions.md`, "Showcase video review".
 
 ## Why

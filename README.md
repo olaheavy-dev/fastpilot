@@ -13,14 +13,16 @@ A production **RAG** system that closes the loop from reading to running:
 ![Tests](https://img.shields.io/badge/tests-213%20passing-brightgreen)
 ![Coverage gate](https://img.shields.io/badge/coverage-≥90%25-brightgreen)
 
-**[Video walkthrough](https://www.loom.com/share/a1d6bf3ee7c54e5c93de4ac8c280992f)** · **[Docs & architecture](https://github.com/olaheavy-dev/fastpilot/wiki)**
+**[Video walkthrough](docs/assets/demo/README.md)** · **[Docs & architecture](https://github.com/olaheavy-dev/fastpilot/wiki)**
+
+<a href="docs/assets/demo/README.md"><img src="docs/assets/demo/fastpilot-demo.gif" alt="FastPilot demo: an answer streaming in Chat, with sources" width="780"></a>
 
 <img src="docs/screenshots/01-welcome.png" alt="FastPilot welcome screen" width="780">
 
 </div>
 
 > **Live demo:** [fastpilot.olaheavy.dev](https://fastpilot.olaheavy.dev) (Chat, Agent and Playground; daily limits per visitor).
-> The [video walkthrough](https://www.loom.com/share/a1d6bf3ee7c54e5c93de4ac8c280992f) shows it running, and the
+> The [video walkthrough](docs/assets/demo/README.md) shows it running, and the
 > screenshots below are real renders of the UI.
 
 ---
