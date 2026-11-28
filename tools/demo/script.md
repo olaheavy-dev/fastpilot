@@ -1,6 +1,6 @@
 # FastPilot demo narration
 
-One `## <scene> (footage|explainer)` section per beat, read in a cloned voice by `narrate.py`.
+One `## <scene> (footage|explainer)` section per beat, read in an AI voice by `narrate.py`.
 Footage scenes are recorded by `walkthrough.py`; explainer scenes are drawn in Remotion (part B of
 the plan). A blank line inside a scene is a short pause. `<!-- source: … -->` comments say where a
 fact comes from and are never read aloud; a `<!-- caption: … -->` comment replaces the caption when it

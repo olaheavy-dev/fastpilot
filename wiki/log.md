@@ -5,6 +5,10 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-11-28 — Narration in the built-in voice (#20)
+
+- The founder recorded the voice sample, but the cloned voice had the wrong accent ("sound indian") with every setting tried: Foresight's 0.4/0.3, the multilingual model, and the English model at 0.5/0.1 (rendered twice in full). The founder chose Chatterbox's built-in voice instead. `tools/demo/narrate.py` now uses it by default, `--voice` is optional, and the defaults are Chatterbox's own (0.5/0.5). `cfg_weight` 0 crashes in chatterbox-tts 0.1.7. Changed: "Cloned voice, labelled" is replaced (`docs/production-decisions.md`); `docs/demo-video.md` step 1 is now optional. Scene 08's wording was questioned and kept as approved. Wiki pages: none (log only).
+
 ## 2026-11-28 — Image-publishing action bumps merged
 
 - Merged #53 (checkout 5→7), #54 (setup-buildx 3→4), #55 (login-action 3→4), #56 (metadata-action 5→6) and #80 (build-push-action 6→7) one at a time (each updated with `main` by update merge, except #56, which Dependabot rebased itself); Codex clean on each latest commit, and each publish on `main` passed (GHCR login worked on v4; the last images are `sha-3bd7461`). Production stays on `sha-e97ff28` until the next deploy.
