@@ -6,7 +6,7 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 ## Start of the next session
 
-1. **Showcase video (#20):** done in FastPilot (28 Nov). `docs/assets/demo/` holds the narrated demo (135 s), its `.vtt` captions, the README GIF and the viewer notes; the README links them instead of Loom (your choice, "Replace Loom entirely"). Next: the personal-website part B PR (Remotion, with the explainers' Dockerfile change; **founder merge**), then #161 stage 2 for the website (cut inline plus a link to the full demo). Scene 03's narration and the cut caption both say "Answers cite their sources." (your choice, 28 Nov).
+1. **Showcase video (#20):** done in FastPilot (28 Nov). `docs/assets/demo/` holds the narrated demo (136 s), its `.vtt` captions, the README GIF and the viewer notes; the README links them instead of Loom (your choice, "Replace Loom entirely"). Next: the personal-website part B PR (Remotion, with the explainers' Dockerfile change; **founder merge**), then #161 stage 2 for the website (cut inline plus a link to the full demo). Scene 03's narration and the cut caption both say "Answers cite their sources." (your choice, 28 Nov).
 2. #52 (Qdrant image): the local snapshot check, then a founder merge and a deploy at a quiet time.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
 4. Part 0 of the corpus refresh (#29), which needs your three R2 tokens.

@@ -40,7 +40,7 @@ Behind every answer, FastPilot searches the docs two ways at once in Qdrant: by 
 
 Then a Voyage reranker picks the ten passages that best fit the question. In our tests, reranking nearly doubled the score. <!-- source: docs/retrieval-strategy.md, Reranking: 43 points vs 22 (rerank_top_k=10, app/config.py) -->
 
-Gemini answers only from those passages. <!-- source: app/config.py, llm_model gemini-3.8-flash -->
+The Gemini model generates answers from the retrieved chunks. <!-- source: app/config.py, llm_model gemini-3.8-flash -->
 
 ## 05b-quality (explainer)
 We test it on a fixed set of FastAPI questions. On those, about 95 percent of the claims in its answers are backed by its sources. <!-- source: docs/evaluation-strategy.md, the golden dataset of 12 questions, and v3 calibrated faithfulness 0.952 (a mean over the 12; run by hand, not in CI) -->

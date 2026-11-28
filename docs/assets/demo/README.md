@@ -1,6 +1,6 @@
 # FastPilot demo video: viewer notes
 
-The full demo of FastPilot, 2 minutes 15 seconds, with spoken narration. Part of [#20](https://github.com/olaheavy-dev/fastpilot/issues/20); how it was made is in [`docs/demo-video.md`](../../demo-video.md).
+The full demo of FastPilot, 2 minutes 16 seconds, with spoken narration. Part of [#20](https://github.com/olaheavy-dev/fastpilot/issues/20); how it was made is in [`docs/demo-video.md`](../../demo-video.md).
 
 ![An answer streaming in Chat, with sources](fastpilot-demo.gif)
 
@@ -22,11 +22,11 @@ Times are where each scene starts in the final video.
 | 0:37 | Follow-up | A vague follow-up ("can I make it expire?") rewritten into a full question. **Sped up** after the narration ends. |
 | 0:57 | Corpus | **Explainer (a drawn diagram, not the app):** the four sources, 514 documents, about 4,200 chunks. |
 | 1:07 | Retrieval | **Explainer (drawn):** the backend, the two-way search in Qdrant, the Voyage reranker, Gemini. |
-| 1:30 | Quality | **Explainer (drawn):** how it is tested on a fixed set of questions. |
-| 1:37 | Agent | The Agent plans, writes and runs an endpoint, one step at a time. **Sped up** (about 5.5 times) while it works. |
-| 1:54 | Playground | You edit the code, run it, and ask for a fix. |
-| 1:59 | Runner | **Explainer (drawn):** how the runner contains a visitor's code. |
-| 2:11 | Close | The app again, and the sign-off. |
+| 1:31 | Quality | **Explainer (drawn):** how it is tested on a fixed set of questions. |
+| 1:38 | Agent | The Agent plans, writes and runs an endpoint, one step at a time. **Sped up** (about 5.5 times) while it works. |
+| 1:55 | Playground | You edit the code, run it, and ask for a fix. |
+| 2:00 | Runner | **Explainer (drawn):** how the runner contains a visitor's code. |
+| 2:12 | Close | The app again, and the sign-off. |
 
 Every sped-up part has a "Sped up" label on screen. The three explainer scenes and the runner scene are drawn diagrams made for the video. They are not recordings of the app.
 
