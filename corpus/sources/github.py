@@ -423,6 +423,21 @@ def render_issue(record: dict) -> tuple[str, dict]:
     return md, manifest
 
 
+def _reply_lines(comment: dict) -> list[str]:
+    """The replies to one discussion comment, as quoted lines; bots and reaction-only replies are left out."""
+    lines: list[str] = []
+    for reply in (comment.get("replies") or {}).get("nodes", []):
+        r_login = (reply.get("author") or {}).get("login")
+        if is_bot(r_login):
+            continue
+        r_body = clean_body(reply.get("body"))
+        if is_low_signal(r_body):
+            continue
+        r_tag = _maintainer_tag(reply.get("authorAssociation", ""))
+        lines += [f"> **{r_login or 'unknown'}{r_tag}:** {r_body}", ""]
+    return lines
+
+
 def render_discussion(discussion: dict) -> tuple[str, dict]:
     """Render one raw discussion (a GraphQL node) to ``(markdown, manifest)``."""
     number = discussion["number"]
@@ -444,12 +459,15 @@ def render_discussion(discussion: dict) -> tuple[str, dict]:
         a_date = (answer.get("createdAt") or "")[:10]
         a_body = clean_body(answer.get("body"))
         lines += ["## Accepted Answer", "", f"_by {a_author} on {a_date}_", "", a_body, ""]
+        for comment in (discussion.get("comments") or {}).get("nodes", []):
+            if comment.get("isAnswer"):
+                lines += _reply_lines(comment)  # the answer's body is above; its replies follow it
 
     kept = 0
     other_lines: list[str] = []
     for comment in (discussion.get("comments") or {}).get("nodes", []):
-        if comment.get("isAnswer"):
-            continue  # already rendered as the accepted answer
+        if answer and comment.get("isAnswer"):
+            continue  # already rendered as the accepted answer, with its replies
         login = (comment.get("author") or {}).get("login")
         if is_bot(login):
             continue
@@ -465,15 +483,7 @@ def render_discussion(discussion: dict) -> tuple[str, dict]:
             "",
         ]
         kept += 1
-        for reply in (comment.get("replies") or {}).get("nodes", []):
-            r_login = (reply.get("author") or {}).get("login")
-            if is_bot(r_login):
-                continue
-            r_body = clean_body(reply.get("body"))
-            if is_low_signal(r_body):
-                continue
-            r_tag = _maintainer_tag(reply.get("authorAssociation", ""))
-            other_lines += [f"> **{r_login or 'unknown'}{r_tag}:** {r_body}", ""]
+        other_lines += _reply_lines(comment)
 
     if other_lines:
         lines += ["## Discussion", ""] + other_lines

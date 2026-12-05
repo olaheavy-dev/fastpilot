@@ -231,10 +231,27 @@ def collect_html_files(raw_dir: Path) -> list[Path]:
     return files
 
 
+def _remove_stale_pages(out_dir: Path, written: list[Path]) -> None:
+    """Delete Markdown pages under ``out_dir`` that this run did not write, then any folders left empty.
+
+    The build loads every ``*.md`` in the folder, so a page removed upstream (or now skipped) must go.
+    """
+    if not out_dir.exists():
+        return
+    keep = {p.resolve() for p in written}
+    for page in out_dir.rglob("*.md"):
+        if page.resolve() not in keep:
+            page.unlink()
+    for folder in sorted((d for d in out_dir.rglob("*") if d.is_dir()), key=lambda d: len(d.parts), reverse=True):
+        if not any(folder.iterdir()):
+            folder.rmdir()
+
+
 def convert_tree(raw_dir: Path, out_dir: Path, *, verbose: bool = False) -> list[Path]:
     """Convert every page under ``raw_dir`` to Markdown under ``out_dir`` (same folders, ``.md``).
 
-    Returns the files written. Pages that are skipped (too short, unreadable) are listed on stdout.
+    Returns the files written. Pages that are skipped (too short, unreadable) are listed on stdout. Markdown
+    pages already in ``out_dir`` that this run did not write are deleted, so the folder matches the source.
     """
     written: list[Path] = []
     skipped: list[tuple[Path, str]] = []
@@ -251,6 +268,7 @@ def convert_tree(raw_dir: Path, out_dir: Path, *, verbose: bool = False) -> list
         output_path.write_text(result, encoding="utf-8")
         written.append(output_path)
 
+    _remove_stale_pages(out_dir, written)
     print(f"Converted {len(written)} pages, skipped {len(skipped)}")
     for path, reason in skipped:
         print(f"  {path}: {reason}")

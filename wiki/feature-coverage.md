@@ -37,7 +37,7 @@
 - **Observability** — Opik tracing, prompt versioning/registry, feedback scores, online-eval rule.
 
 ### Engineering
-- **702 tests**, hermetic by default; **90% coverage gate** in CI; ruff-clean. ([[testing-strategy]])
+- **704 tests**, hermetic by default; **90% coverage gate** in CI; ruff-clean. ([[testing-strategy]])
 - **Dockerized** three-service topology (backend, frontend, runner); Railway deploy config kept as history (`DEPLOY.md`).
 - **Eval harness + evidence**: instruments and golden set in `evaluations/`, scripts in `scripts/05`–`12`; reference answers are private.
 - **Dogfood logging** + harvested log (`evaluations/dogfood_log.md`).

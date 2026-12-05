@@ -92,7 +92,7 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 | `build.py` | `load_documents`: the three processed folders become Haystack documents with harmonised metadata (`file_path`, `content_sha256`, ...). |
 | `chunkers/ast_code_chunker.py` | The code-aware chunker: code split along its syntax tree (tree-sitter), Markdown at headings. This is chunker version 2 (a plan value; the `CHUNKER_VERSION` constant arrives in Part 2, in `app/components/vector_names.py`). |
 | `categorise.py` | Gives each document a topic category: reliable rules first, Gemini (`categoriser_model`) for the rest, cached by content hash. |
-| `index.py` | The hybrid pipeline: chunk, embed (Voyage dense + BM25 sparse), write to Qdrant. Refuses an empty document list; replaces the collection only when writing starts (a failed embedding run leaves the old one); sets the named vectors `text-dense` (cosine) and `text-sparse` itself. Written clean on 5 Dec 2026 (see `docs/production-decisions.md`). |
+| `index.py` | The hybrid pipeline: chunk, embed (Voyage dense + BM25 sparse), write to Qdrant. Refuses an empty document list; replaces the collection only when writing starts (a failed embedding run leaves the old one); sets the named vectors `text-dense` (cosine) and `text-sparse` (with the IDF modifier `Qdrant/bm25` expects) itself. Written clean on 5 Dec 2026 (see `docs/production-decisions.md`). |
 | `_network.py` | Uses the operating system's trust store for HTTPS. |
 
 ### Evaluations — `evaluations/`

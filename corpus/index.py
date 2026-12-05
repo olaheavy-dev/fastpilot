@@ -59,7 +59,9 @@ def _replace_collection(client: Any, collection: str, dimension: int) -> None:
     client.create_collection(
         collection_name=collection,
         vectors_config={DENSE_VECTOR_NAME: models.VectorParams(size=dimension, distance=models.Distance.COSINE)},
-        sparse_vectors_config={SPARSE_VECTOR_NAME: models.SparseVectorParams()},
+        # FastEmbed's Qdrant/bm25 leaves the IDF part of BM25 to Qdrant; without the modifier every term
+        # counts as if it were equally rare.
+        sparse_vectors_config={SPARSE_VECTOR_NAME: models.SparseVectorParams(modifier=models.Modifier.IDF)},
     )
 
 

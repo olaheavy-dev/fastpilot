@@ -13,6 +13,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - All runs: `OPIK_API_KEY=` empty, the sandboxed runner (no network, no keys), a paid-project Gemini key (the free-tier key ran out at 20 requests a day). The founder kept that key after the agent printed part of it (`docs/production-decisions.md`).
 - README and [[Feature Coverage]] now show the 5 Dec figures beside June's, so they match `evaluations/eval_results/`.
 - **Codex round 1 (PR #99), two P2s fixed:** `expected_file_hit` compares whole paths instead of a file-name substring (`docs/evaluation-strategy.md` notes June's figures used the looser rule); `golden.load` refuses a public file whose question text differs from the private file's, not only its ids.
+- **Codex round 2 (PR #99), three P2s fixed:** the `text-sparse` vector now has Qdrant's IDF modifier, which FastEmbed's `Qdrant/bm25` expects (closes #95; production's June index has none, so the first rebuild changes BM25 scoring and the chunker together; plan, "Notes for Part 2"); `convert_tree` deletes Markdown pages it did not write, so pages removed upstream leave the corpus; replies to a discussion's accepted answer are kept, under the answer.
 
 ## 2026-12-05 — Corpus refresh Part 1: final review fixes
 

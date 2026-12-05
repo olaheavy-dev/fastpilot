@@ -52,6 +52,19 @@ def test_convert_tree_reproduces_mays_pages(tmp_path):
         assert f"source_html: {rel.with_suffix('.html').as_posix()}\n" in page.read_text()  # forward slashes
 
 
+def test_convert_tree_removes_pages_that_are_gone(tmp_path):
+    out = tmp_path / "out"
+    stale = out / "tutorial" / "removed-page" / "index.md"
+    stale.parent.mkdir(parents=True)
+    stale.write_text("# Removed upstream\n")
+    other = out / "notes.txt"
+    other.write_text("not a page")
+    written = docs_html.convert_tree(MAY / "raw" / "fastapi-docs", out)
+    assert not stale.exists() and not stale.parent.exists()
+    assert other.exists()  # only Markdown pages are reconciled
+    assert set(out.rglob("*.md")) == set(written)
+
+
 def test_convert_tree_skips_what_is_not_a_page(tmp_path):
     raw = tmp_path / "raw"
     for rel in ("404.html", "assets/x.html", "search/index.html", "Images/y.html", "short/index.html"):
@@ -425,6 +438,36 @@ def test_render_handles_empty_threads():
     assert bare.startswith("# Issue #7") and manifest["title"] == "Issue #7"
     bare, manifest = github.render_discussion({"number": 8})
     assert bare.startswith("# Discussion #8\n") and "_(no body)_" in bare and manifest["category"] == ""
+
+
+def test_replies_to_the_accepted_answer_are_kept_once():
+    accepted = {
+        "isAnswer": True,
+        "author": {"login": "test-user-1"},
+        "authorAssociation": "MEMBER",
+        "createdAt": "2026-03-01T00:00:00Z",
+        "body": "Use Depends for the shared session.",
+        "replies": {
+            "nodes": [
+                {"author": {"login": "test-user-2"}, "authorAssociation": "NONE", "body": "Correction: yield it."},
+                {"author": {"login": "github-actions[bot]"}, "body": "bot reply"},
+            ]
+        },
+    }
+    discussion = {
+        "number": 9100003,
+        "title": "Synthetic discussion three",
+        "isAnswered": True,
+        "body": "How do I share a session?",
+        "answer": {k: accepted[k] for k in ("author", "createdAt", "body")},
+        "comments": {"nodes": [accepted]},
+    }
+    md, manifest = github.render_discussion(discussion)
+    assert md.count("Use Depends for the shared session.") == 1
+    assert "> **test-user-2:** Correction: yield it." in md
+    assert md.index("## Accepted Answer") < md.index("Correction: yield it.")
+    assert "bot reply" not in md and "## Discussion" not in md
+    assert manifest["comment_count"] == 1
 
 
 def test_render_matches_the_committed_processed_fixtures(tmp_path):

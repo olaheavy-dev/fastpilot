@@ -17,7 +17,7 @@ from haystack.utils import Secret
 from haystack_integrations.document_stores.qdrant import QdrantDocumentStore
 from haystack_integrations.document_stores.qdrant import document_store as store_module
 from haystack_integrations.document_stores.qdrant.converters import DENSE_VECTORS_NAME, SPARSE_VECTORS_NAME
-from qdrant_client import QdrantClient
+from qdrant_client import QdrantClient, models
 
 import corpus.index as index
 
@@ -166,6 +166,7 @@ def test_the_collection_layout_is_explicit(offline):
     dense = kwargs["vectors_config"]["text-dense"]
     assert dense.size == DIM and dense.distance.value == "Cosine"
     assert set(kwargs["sparse_vectors_config"]) == {"text-sparse"}
+    assert kwargs["sparse_vectors_config"]["text-sparse"].modifier == models.Modifier.IDF  # Qdrant/bm25 needs it
 
 
 def test_our_vector_names_match_the_haystack_integration():
@@ -280,6 +281,7 @@ def test_end_to_end_replaces_the_collection_with_named_vectors(in_memory_qdrant)
     assert info.config.params.vectors["text-dense"].size == DIM
     assert info.config.params.vectors["text-dense"].distance.value == "Cosine"
     assert set(info.config.params.sparse_vectors) == {"text-sparse"}
+    assert info.config.params.sparse_vectors["text-sparse"].modifier == models.Modifier.IDF
     stored, _ = in_memory_qdrant.scroll("c", with_payload=True, with_vectors=True)
     assert {p.payload["meta"]["file_path"] for p in stored} == {"official_docs::one", "backend/x.py"}
     assert all(set(p.vector) == {"text-dense", "text-sparse"} for p in stored)
