@@ -165,6 +165,9 @@ run the app's start-up, but keep its traces out of production's Opik project the
   only blind system. The `expected_file_hit` / `expected_source_recall` checks
   use independent test-question metadata and are immune to this — which is why
   they are reported alongside the reference-based metrics.
+- **`expected_file_hit` matching changed (5 Dec 2026):** it now compares whole paths (one path equal to
+  the other, or ending with it at a folder boundary). The June figures above (T3 1.0, T1b 0.25, W2 0.0)
+  used a looser rule: the expected file's name anywhere in the retrieved paths.
 - **Metric saturation:** with strong systems and a 0.5 threshold, reference-based
   scores cluster at 0.94–1.0; real separation shows up in answer-coverage, nDCG,
   and the ground-truth attribution check, not in precision/recall.

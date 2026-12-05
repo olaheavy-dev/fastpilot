@@ -73,8 +73,10 @@ def load(public: Path = PUBLIC_PATH, full: Path | None = None) -> Golden:
         return Golden(questions, hashlib.sha256(public_raw).hexdigest())
     full_raw = full.read_bytes()
     full_questions = _full_questions(json.loads(full_raw))
-    if [q["id"] for q in questions] != [q["question_id"] for q in full_questions]:
-        raise ValueError("the public and full golden files list different questions")
+    public_pairs = [(q["id"], q["question"]) for q in questions]
+    full_pairs = [(q["question_id"], q.get("user_input") or q.get("question", "")) for q in full_questions]
+    if public_pairs != full_pairs:
+        raise ValueError("the public and full golden files list different questions (ids or question text)")
     answers = {q["question_id"]: q["reference_answer"] for q in full_questions}
     return Golden(questions, hashlib.sha256(full_raw).hexdigest(), answers)
 

@@ -172,7 +172,7 @@ docker compose --profile test up -d redis-test
 REDIS_HOST=localhost REDIS_PORT=6380 REDIS_SSL=false uv run pytest -m integration
 ```
 
-**694 tests**, ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml).
+**702 tests**, ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml).
 
 ---
 

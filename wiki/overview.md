@@ -84,7 +84,7 @@ app/            FastAPI backend (services/, components/, augmentations/, prompts
 corpus/         Corpus build: sources, documents, chunker, categoriser, indexing
 frontend/       Streamlit app (chat + agent_view + playground_view + api_client)
 scripts/        Operational + eval scripts (verify env, reindex, run evals, soak tests)
-tests/          694 tests (hermetic by default; integration/live/visual markers)
+tests/          702 tests (hermetic by default; integration/live/visual markers)
 docs/           Design decision docs (chunking, retrieval, production, augmentation, eval)
 evaluations/    Eval instruments (judge, metrics, golden set) + results (evidence) + dogfood log
 wiki/           This developer wiki

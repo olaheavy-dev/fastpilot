@@ -132,6 +132,15 @@ def test_public_and_full_with_different_questions_are_refused(tmp_path: Path, go
         golden.load(golden_public, other)
 
 
+def test_edited_public_question_is_refused(tmp_path: Path, golden_full: Path, golden_public: Path):
+    public = json.loads(golden_public.read_text())
+    public["questions"][0]["question"] += " (edited)"
+    edited = tmp_path / "edited_public.json"
+    edited.write_text(json.dumps(public))
+    with pytest.raises(ValueError, match="different questions"):
+        golden.load(edited, golden_full)
+
+
 def test_load_with_env_full(monkeypatch: pytest.MonkeyPatch, golden_full: Path, golden_public: Path) -> None:
     monkeypatch.setenv("FASTPILOT_GOLDEN_FULL", str(golden_full))
     assert golden.load_with_env_full(golden_public).answers is not None

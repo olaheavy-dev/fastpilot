@@ -12,6 +12,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **RAG evaluation:** faithfulness 0.900 (gate 0.90), coverage 0.935. **Agent:** 9/10 with self-correction, 7/10 first attempt; `form_data` failed.
 - All runs: `OPIK_API_KEY=` empty, the sandboxed runner (no network, no keys), a paid-project Gemini key (the free-tier key ran out at 20 requests a day). The founder kept that key after the agent printed part of it (`docs/production-decisions.md`).
 - README and [[Feature Coverage]] now show the 5 Dec figures beside June's, so they match `evaluations/eval_results/`.
+- **Codex round 1 (PR #99), two P2s fixed:** `expected_file_hit` compares whole paths instead of a file-name substring (`docs/evaluation-strategy.md` notes June's figures used the looser rule); `golden.load` refuses a public file whose question text differs from the private file's, not only its ids.
 
 ## 2026-12-05 — Corpus refresh Part 1: final review fixes
 

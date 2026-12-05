@@ -69,6 +69,16 @@ def greedy_match_fraction(client, queries: list[str], pool: list[str], threshold
     return matched / len(queries), matched
 
 
+def _bare_path(path: object) -> str:
+    """A file path, lower case, without the corpus's ``<source>::`` prefix."""
+    return str(path).strip().lower().split("::")[-1].strip("/")
+
+
+def _same_file(a: str, b: str) -> bool:
+    """True when one path is the other, or ends with it at a folder boundary (``x/app/a.py`` and ``app/a.py``)."""
+    return a == b or a.endswith("/" + b) or b.endswith("/" + a)
+
+
 def evaluate_question(
     client,
     question: str,
@@ -107,10 +117,10 @@ def evaluate_question(
 
     # ground-truth attribution from the test metadata (judge-free)
     expected_file = test_meta.get("expected_file")
-    file_paths = " ".join(str(m.get("file_path", "")) for m in retrieved_metadata[:k]).lower()
+    file_paths = [_bare_path(m.get("file_path", "")) for m in retrieved_metadata[:k]]
     if expected_file:
-        named = [p.strip().lower() for p in str(expected_file).replace("+", " ").split() if "/" in p]
-        expected_file_hit = any(nf.split("/")[-1] in file_paths for nf in named) if named else None
+        named = [_bare_path(p) for p in str(expected_file).replace("+", " ").split() if "/" in p]
+        expected_file_hit = any(_same_file(nf, fp) for nf in named for fp in file_paths if fp) if named else None
     else:
         expected_file_hit = None
     expected_sources = test_meta.get("expected_sources", []) or []

@@ -206,6 +206,25 @@ def test_expected_file_without_a_path_is_unknown() -> None:
     assert m["expected_file_hit"] is None
 
 
+@pytest.mark.parametrize(
+    ("expected", "retrieved", "hit"),
+    [
+        ("backend/app/core/config.py", "backend/app/core/config.py", True),
+        ("backend/app/core/config.py", "full-stack-fastapi-template/backend/app/core/config.py", True),
+        ("tutorial/security/simple-oauth2/index.md", "official_docs::tutorial/security/simple-oauth2/index.md", True),
+        ("Backend/App/Core/Config.py", "backend/app/core/config.py", True),
+        ("backend/app/core/config.py", "backend/app/tests/config.py", False),
+        ("backend/app/core/config.py", "backend/app/core/myconfig.py", False),
+        ("tutorial/security/index.md", "tutorial/index.md", False),
+    ],
+)
+def test_expected_file_hit_matches_whole_paths(expected: str, retrieved: str, hit: bool) -> None:
+    m = sm.evaluate_question(
+        FakeVoyage(), "alpha", "", [], ["alpha"], {"expected_file": expected}, [{"file_path": retrieved}], 0.5, 10
+    )
+    assert m["expected_file_hit"] is hit
+
+
 # --- shared helpers ----------------------------------------------------------
 def test_split_sentences_keeps_code_blocks_whole() -> None:
     text = "First sentence is long enough. Second one is also long.\n\n```py\nx = 1\n```\n\nok"
