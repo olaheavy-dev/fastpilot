@@ -149,6 +149,15 @@ or agent self-correction does not fail the build.
 *Corrected 28 Nov 2026: this paragraph said the scripts "run in CI" and fail the
 build. They do not (CLAUDE.md rule 8; `wiki/log.md`).*
 
+**Run local evaluations with Opik switched off:** `OPIK_API_KEY= uv run python scripts/05_run_rag_eval.py`
+(and the same for `06_run_agent_eval.py`). `05` builds the real app, and the app's start-up registers the
+branch's prompt templates in Opik's prompt library as a new version. Production fetches the *latest*
+version (60-second cache), so a run from a checkout whose `.env` holds the production Opik key would put
+an unmerged prompt in front of live users within a minute. With an empty key, `configure_opik` leaves
+Opik off, `register_prompts` does nothing, and the app uses the templates in the checkout. `06` does not
+run the app's start-up, but keep its traces out of production's Opik project the same way. `05` needs no
+`QDRANT_API_KEY`, so it runs against a local Qdrant without a key.
+
 ## Known Limitations
 
 - **Golden-dataset bias:** reference contexts are bootstrapped from T1b/T3, so

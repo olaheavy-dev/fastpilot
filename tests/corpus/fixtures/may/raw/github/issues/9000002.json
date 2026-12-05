@@ -1,0 +1,20 @@
+{
+  "issue": {
+    "number": 9000002,
+    "title": "Synthetic issue two: invented bug in gadgets",
+    "state": "closed",
+    "html_url": "https://github.com/fastapi/fastapi/issues/9000002",
+    "comments": 1,
+    "labels": [{"name": "bug"}],
+    "user": {"login": "test-user-3"},
+    "body": ""
+  },
+  "comments": [
+    {
+      "user": {"login": "test-user-4"},
+      "author_association": "COLLABORATOR",
+      "created_at": "2026-02-10T12:00:00Z",
+      "body": "Invented collaborator reply: the gadget is fixed in the next release."
+    }
+  ]
+}

@@ -50,6 +50,12 @@ class Settings(BaseSettings):
     # overloaded; the router and the query rewriter use the main model only and degrade instead (#31).
     llm_model: str = "gemini-3.8-flash"
     llm_fallback_model: str = "gemini-3.5-flash-lite"
+    # The corpus refresh asks this model to file each GitHub thread under one category (founder, 5 Dec 2026:
+    # "AI categorises threads"). A small model is enough for a one-word answer.
+    categoriser_model: str = "gemini-3.5-flash-lite"
+    # The model that judges answers in the evaluation (faithfulness, completeness). It is a setting so a
+    # score always records which judge produced it (`JUDGE_MODEL`).
+    judge_model: str = "gemini-3.8-flash"
 
     # --- Retrieval models (D1) ---
     voyage_api_key: str = ""

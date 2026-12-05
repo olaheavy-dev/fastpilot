@@ -66,3 +66,6 @@ tools/demo/voice/
 tools/demo/out/
 tools/demo/.venv/
 tools/demo/**/*.wav
+
+# The private golden set (reference answers and context text of real GitHub threads)
+golden_full*.json

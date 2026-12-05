@@ -86,8 +86,10 @@ Flash · Redis 8 (search) · Opik/Comet · Docker (self-hosted VPS) · `uv`.
 Each decision is **evidence-backed**, not a default — full reasoning in the linked docs:
 
 - **Chunking** — hybrid chunker: **AST (tree-sitter)** for code, markdown-aware recursive for prose,
-  routed by language so a code chunk is never split mid-function. Migrating **BGE → Voyage-4-lite
-  (2048-d)** eliminated **27.9% silent chunk truncation**. → [`docs/chunking-strategy.md`](docs/chunking-strategy.md)
+  routed by language. Code is split at syntax boundaries (a definition over the size limit is split
+  inside, its header kept with the first part), and every chunk keeps the exact source text. Migrating
+  **BGE → Voyage-4-lite (2048-d)** eliminated **27.9% silent chunk truncation**.
+  → [`docs/chunking-strategy.md`](docs/chunking-strategy.md)
 - **Retrieval (T1b)** — hybrid **dense + BM25 → RRF → Voyage rerank-2.5 → top 10**. T1b won
   **30/36 pairwise** comparisons; reranking alone was worth **+21 points**. A two-stage LLM-routing
   variant was *measured and skipped* (competitive, but ~34 s latency). → [`docs/retrieval-strategy.md`](docs/retrieval-strategy.md)
@@ -170,7 +172,7 @@ docker compose --profile test up -d redis-test
 REDIS_HOST=localhost REDIS_PORT=6380 REDIS_SSL=false uv run pytest -m integration
 ```
 
-**210 tests**, ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml).
+**694 tests**, ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml).
 
 ---
 

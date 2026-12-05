@@ -55,7 +55,7 @@ flowchart LR
 uv sync --extra dev
 
 # 2. Run the hermetic test suite — no keys needed, proves your setup
-uv run pytest            # ~210 tests, < 10s
+uv run pytest            # 694 tests, about 35 s
 
 # 3. (optional) Run the app locally — needs real keys in .env
 cp .env.example .env     # fill in Qdrant / Voyage / Gemini / Redis / Opik

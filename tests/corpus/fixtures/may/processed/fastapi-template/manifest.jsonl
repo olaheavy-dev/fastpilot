@@ -1,0 +1,2 @@
+{"path": "backend/app/initial_data.py", "file_type": ".py", "language": "python", "size_bytes": 399, "line_count": 20, "repo_commit": "13652b51ea0acca7dfe243ac25e2bbdc066f3c4f"}
+{"path": "backend/scripts/lint.sh", "file_type": ".sh", "language": "shell", "size_bytes": 97, "line_count": 9, "repo_commit": "13652b51ea0acca7dfe243ac25e2bbdc066f3c4f"}

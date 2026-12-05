@@ -12,7 +12,7 @@
 - **Playground** — edit + run the agent's code in the same sandbox; LLM "fix from traceback".
 
 ### Retrieval + generation
-- **Hybrid chunking** — AST (tree-sitter) for code, markdown-aware recursive for prose;
+- **Hybrid chunking** — AST (tree-sitter) for code, markdown-aware recursive for prose (chunker version 2 from 5 Dec 2026: 3,296 chunks on the May corpus, against 4,241 in production);
   BGE→Voyage-4-lite migration removed 27.9% silent truncation.
   ([full essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/chunking-strategy.md))
 - **T1b pipeline** — dense + BM25 → RRF → Voyage rerank-2.5 → top 10; won 30/36 pairwise, rerank +21.
@@ -37,9 +37,9 @@
 - **Observability** — Opik tracing, prompt versioning/registry, feedback scores, online-eval rule.
 
 ### Engineering
-- **210 tests**, hermetic by default; **90% coverage gate** in CI; ruff-clean. ([[testing-strategy]])
+- **694 tests**, hermetic by default; **90% coverage gate** in CI; ruff-clean. ([[testing-strategy]])
 - **Dockerized** three-service topology (backend, frontend, runner); Railway deploy config kept as history (`DEPLOY.md`).
-- **Eval harness + evidence** in `evaluations/` and `scripts/05`–`12`.
+- **Eval harness + evidence**: instruments and golden set in `evaluations/`, scripts in `scripts/05`–`12`; reference answers are private.
 - **Dogfood logging** + harvested log (`evaluations/dogfood_log.md`).
 
 ## Measured results

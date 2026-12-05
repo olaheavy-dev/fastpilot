@@ -3,7 +3,7 @@ name: CI
 # Hermetic lint + unit tests for FastPilot. CI installs exactly what uv.lock pins (`uv sync --locked`
 # fails when the lock is out of step with pyproject.toml) and never re-locks (`uv run --frozen`), so it
 # tests the versions the Docker images install through constraints.txt. Integration (Redis) and live
-# (real keys) tests are excluded by default; the 90% coverage gate is a regression guard over app/ and runner/.
+# (real keys) tests are excluded by default; the 90% coverage gate is a regression guard over app/, runner/, corpus/ and evaluations/.
 on:
   push:
     branches: [main]
@@ -30,7 +30,7 @@ jobs:
       - name: Image constraints match uv.lock
         run: scripts/export_constraints.sh --check
       - name: Unit tests (hermetic — integration/live/visual excluded by default)
-        run: uv run --frozen pytest --cov=app --cov=runner --cov-report=term-missing --cov-fail-under=90
+        run: uv run --frozen pytest --cov=app --cov=runner --cov=corpus --cov=evaluations --cov-report=term-missing --cov-fail-under=90
 
   # Mirror the in-repo wiki/ to the GitHub Wiki after tests pass. Push-to-main only
   # (PRs — incl. forks — can't get a write token), and only if tests are green.

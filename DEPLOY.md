@@ -47,13 +47,21 @@ holds no API keys. Copy the `deploy/*.env.example` files and `deploy/redis.conf.
 commit them (`.gitignore` covers `deploy/*.env` and `deploy/redis.conf`). Third-party telemetry (Haystack, Opik's crash reports, Hugging Face) is forced off in code (`app/__init__.py`, #64), so the env files need no telemetry settings. The infra repository's
 `deploy-fastpilot.sh` replaces `__FASTPILOT_TAG__` with a `sha-<commit>` tag, checks the file and deploys it.
 
-**Index.** Build it on the Mac (the corpus lives in the capstone repository):
-`FASTPILOT_CORPUS_ROOT=~/source/code/rag/rag-accelerator-capstone uv run python scripts/07_reindex_production.py --full`
-into a local Qdrant, then take a snapshot. Qdrant and Redis sit on an internal network, so the snapshot is
-restored from inside: copy it into `/qdrant/snapshots/<collection>/` and call
+**Index: recovering production means restoring the snapshot.** Production's collection is the 23 Nov 2026
+snapshot (4,241 points, built with the old chunker, SHA-256 `762a6402…`), kept on the Mac in
+`~/source/code/portfolio/fastpilot-index-snapshots/`. Qdrant and Redis sit on an internal network, so the
+snapshot is restored from inside: copy it into `/qdrant/snapshots/<collection>/` and call
 `PUT /collections/<collection>/snapshots/recover` with `file://` and the checksum, from the backend container.
-The 23 Nov 2026 snapshot (4,241 points, SHA-256 `762a6402…`) is kept on the Mac in
-`~/source/code/portfolio/fastpilot-index-snapshots/`.
+
+**Do not rebuild production with `scripts/07_reindex_production.py` before Part 4 of the corpus refresh.** A
+rebuild uses chunker version 2 and gives about 3,296 points on May's data, not 4,241, and Part 4's bootstrap
+treats the production collection as version 1. A rebuild is for test collections, on the Mac, into a local
+Qdrant. The code is in `corpus/`; `--processed-dir` is May's processed folder (it holds `fastapi-docs/`,
+`fastapi-template/` and `github/`; the script refuses a folder without them). Categories are set only with
+`--category-map <path to category_map.json>`, a local data file (May's, in the capstone repository, never
+committed); without it, only discussions carry a category (GitHub's own). For example:
+`uv run python scripts/07_reindex_production.py --processed-dir <May's processed folder> --test --collection fp_smoke`
+(`--test` needs an explicit `--collection` and cannot target the production collection).
 
 **Local measuring:** `docker network create caddy_net` once, then
 `docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.local.yml up -d --build`.
