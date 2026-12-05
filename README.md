@@ -107,9 +107,9 @@ All measured **live through the production pipeline** (`POST /query`); evidence 
 
 | Metric | Result |
 |---|---|
-| Production faithfulness (LLM judge) | **0.992** |
-| Production answer-coverage (deterministic) | **0.941** |
-| Agent success: first-attempt → with self-correction | **5/10 → 10/10** (+50 pts) |
+| Production faithfulness (LLM judge) | **0.900** (5 Dec 2026, judge Gemini 3.8 Flash; 0.992 in June, judge Gemini 2.5 Flash) |
+| Production answer-coverage (deterministic) | **0.935** (5 Dec 2026; 0.941 in June) |
+| Agent success: first-attempt → with self-correction | **7/10 → 9/10** (+20 pts; 5 Dec 2026, Gemini 3.8 Flash; 5/10 → 10/10 in June, Gemini 2.5 Flash) |
 | Agent grounding (cited chunks mention the API) | **93%** (25/27) |
 | Fix-with-AI on broken snippets | **3/3** |
 | Soak (20-call mixed session) | **0 × 5xx** |

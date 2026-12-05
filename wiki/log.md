@@ -5,11 +5,13 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
-## 2026-12-05 — Corpus refresh Part 1: live checks (partly run)
+## 2026-12-05 — Corpus refresh Part 1: live checks passed
 
-- **Smoke reindex passed** against a local Qdrant v1.18.3 holding the 4,241-point snapshot: 72 chunks, 72 points, `text-dense` (2,048-d, cosine) and `text-sparse`; the restored collection was untouched. It was the first real run of the rewritten `corpus/index.py`.
-- **RAG and Agent evaluations and the categoriser match rates are blocked:** the Gemini key on the Mac is a free-tier project (20 requests a day for `gemini-3.8-flash`); the RAG run used the quota while judging. Next session: a paid project's key (not `fastpilot-prod`). All runs used `OPIK_API_KEY=` empty and the sandboxed runner (no network, no keys).
-- Pages touched: none besides this log; `docs/planning/status.md` carries the next steps.
+- **Smoke reindex:** 72 chunks, 72 points, `text-dense` (2,048-d, cosine) and `text-sparse`, against a local Qdrant v1.18.3 holding the 4,241-point snapshot (untouched). First real run of the rewritten `corpus/index.py`.
+- **Categoriser:** rules placed 70, the model filed 444 in 444 calls; agreement with May's map 301 of 514 (docs 64.7%, template 65.5%, issues 52.0%, discussions 58.0%). No target was set; the first refresh re-baselines the category shares.
+- **RAG evaluation:** faithfulness 0.900 (gate 0.90), coverage 0.935. **Agent:** 9/10 with self-correction, 7/10 first attempt; `form_data` failed.
+- All runs: `OPIK_API_KEY=` empty, the sandboxed runner (no network, no keys), a paid-project Gemini key (the free-tier key ran out at 20 requests a day). The founder kept that key after the agent printed part of it (`docs/production-decisions.md`).
+- README and [[Feature Coverage]] now show the 5 Dec figures beside June's, so they match `evaluations/eval_results/`.
 
 ## 2026-12-05 — Corpus refresh Part 1: final review fixes
 
