@@ -7,7 +7,7 @@ How FastPilot's packages stay current and safe. The config is `.github/dependabo
 | Kind | What it does | Turned on |
 |---|---|---|
 | **Alerts** | Reports a known vulnerability in any package in `uv.lock`, including indirect ones. Shown under the repository's Security tab. | 25 Nov 2026 (before then they were off) |
-| **Version updates** | Opens pull requests each Monday at 06:00 (London time) for newer versions of the **direct** `uv` dependencies (the packages named in `pyproject.toml`), GitHub Actions, and the pinned Qdrant and Redis images in `deploy/docker-compose.prod.yml`. Adding or changing the config also starts a check straight away. | 25 Nov 2026 |
+| **Version updates** | Opens pull requests each Monday at 06:00 (London time) for newer versions of the **direct** `uv` dependencies (the packages named in `pyproject.toml`), GitHub Actions, the pinned Qdrant and Redis images in `deploy/docker-compose.prod.yml`, and the `python:3.12-slim` base image of the backend, frontend and runner images (pinned by digest since 26 Nov 2026, #72). Adding or changing the config also starts a check straight away. | 25 Nov 2026 |
 | **Security updates** | Opens a pull request for an alert, including in indirect packages. Each needs the constraints step below. | 25 Nov 2026 (founder: "Yes, turn them on (Recommended)") |
 
 The first alert scan found 138 open alerts, all in **indirect** packages; PR #47 cleared all of them (see [[log]], 25 Nov 2026). Weekly version updates do not cover indirect packages. Security updates now open a pull request for such an alert; if one cannot (for example when a parent package caps the version), fix it by hand with `uv lock --upgrade-package <name>`, then follow the steps below.
@@ -20,6 +20,10 @@ The first alert scan found 138 open alerts, all in **indirect** packages; PR #47
 - **Haystack major versions are never proposed** (`*haystack*`, major updates ignored). Haystack 3 is a planned migration; a major Haystack change broke every Chat answer on 23 Nov 2026.
 - **`lockfile-only`:** Dependabot changes only `uv.lock`, never `pyproject.toml` (every bound there is an open `>=`). Check the first pull request's diff to confirm.
 - At most 5 open pull requests per ecosystem.
+
+## Bringing a branch up to date
+
+The repository's ruleset lets a pull request merge only when its branch is up to date with `main`. For a GitHub Actions, base-image or `docker-compose` pull request, use an **update merge**: `gh pr update-branch <number>` without `--rebase`. It adds one merge commit and rewrites nothing; the squash merge still leaves one commit on `main`. A rebase rewrites the branch, which is a force-push. Founder's choice, 28 Nov 2026: "Update merge (Recommended)". The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether an unchanged diff needs this). After an update merge, Dependabot no longer rebases that branch: resolve later conflicts with another update merge. `uv` pull requests are different: follow step 6 below.
 
 ## Handling a `uv` pull request
 
@@ -35,6 +39,12 @@ Work on **one pull request at a time**, the one you are about to merge:
 6. Then let Dependabot rebase the next pull request **before** you touch it. Every uv pull request changes `uv.lock` and both constraints files, so merging one puts the others in conflict. Once someone else has pushed to a Dependabot branch, Dependabot stops rebasing it, and `@dependabot recreate` would drop the constraints commit.
 
 On the first uv pull request, also check the `uv.lock` diff for header or format changes: Dependabot's own uv version may differ from CI's.
+
+## Handling a base-image pull request
+
+The backend, frontend and runner Dockerfiles start from `python:3.12-slim` pinned by digest (`@sha256:…`), all three the same (`tests/test_base_images.py` checks this). Dependabot moves all three pins in **one** grouped pull request (`group-by: dependency-name`), usually a newer Debian or Python 3.12.x build with security patches. It should never propose Python 3.13, and the 7-day cooldown may not delay digest-only refreshes: GitHub's docs don't say either way, so check the first real pull request (Insights → Dependency graph → Dependabot shows the run logs). CI builds all three images on the pull request. Merge on green checks like a small update; production changes at the next deploy, which then runs the public checks.
+
+Founder's choice, 26 Nov 2026: "Pin all three + Dependabot (Recommended)": repeatable builds, with patches arriving as reviewable pull requests instead of silently on any build.
 
 ## Handling a `docker-compose` pull request
 
@@ -54,6 +64,13 @@ These packages change how documents are found. A version change can quietly make
 - **`fastembed`** builds the BM25 sparse vectors. Compare its output on the old and new versions with the same texts: the sparse vectors must be identical, or the production index needs rebuilding. On 25 Nov 2026, 0.8.0 → 0.9.1 was checked this way: 111 chunks and 8 queries, all identical.
 - **`voyageai` and `voyage-embedders-haystack`:** run a live smoke test (`embed` at 2,048 dimensions, `rerank`, and Haystack's `VoyageTextEmbedder` against a direct call).
 - **`haystack-ai` and its integrations:** these are a planned migration, not a weekly update. Haystack 3 is a major release.
+
+## Updating `streamlit-monaco` or Monaco
+
+The frontend image serves Monaco itself (#65). `streamlit-monaco` 0.1.3 is built for `monaco-editor` 0.36.1, and its bundle names that version's jsDelivr address, which `frontend/monaco_patch.py` rewrites at build time.
+
+- Change `MONACO_VERSION` and `MONACO_SHA256` in `frontend/Dockerfile` together, and only together with `streamlit-monaco` (see #69).
+- If a new `streamlit-monaco` moves or changes the address, the image build fails with `monaco_patch: … not found`. Update `CDN_VS` in `monaco_patch.py`, then check Playground in a browser: the Monaco editor appears with syntax colours and you can type in it, and in DevTools every `monaco/vs/` request returns 200 from our own site. A failed load shows an empty or "Loading…" box, not the plain text box. If the Monaco files are missing from the image, the build fails with `monaco_patch: Monaco files missing`.
 
 ## Deploying
 

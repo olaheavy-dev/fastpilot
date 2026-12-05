@@ -1,0 +1,175 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:02.167
+Learning FastAPI means jumping between the
+
+00:00:02.167 --> 00:00:04.075
+docs, the project template and GitHub
+
+00:00:04.075 --> 00:00:06.190
+threads, and all that tab-switching makes
+
+00:00:06.190 --> 00:00:08.357
+learning feel fragmented. FastPilot brings
+
+00:00:08.357 --> 00:00:10.265
+them into one place. Ask it, watch it
+
+00:00:10.265 --> 00:00:12.225
+build, and practise, and everything it
+
+00:00:12.225 --> 00:00:14.289
+says comes from FastAPI's documentation,
+
+00:00:14.289 --> 00:00:16.094
+its project template and its GitHub
+
+00:00:16.094 --> 00:00:16.610
+community.
+
+00:00:16.633 --> 00:00:19.214
+Let's ask it how to add JWT authentication
+
+00:00:19.214 --> 00:00:21.795
+to a FastAPI app. The answer streams in as
+
+00:00:21.795 --> 00:00:22.593
+it's written.
+
+00:00:30.067 --> 00:00:32.084
+Answers cite their sources. The sources
+
+00:00:32.084 --> 00:00:34.102
+under the answer link back to the exact
+
+00:00:34.102 --> 00:00:36.222
+pages it used, so you can check it rather
+
+00:00:36.222 --> 00:00:36.947
+than trust it.
+
+00:00:36.967 --> 00:00:38.993
+Now a vague follow-up: can I make it
+
+00:00:38.993 --> 00:00:40.963
+expire? On its own, that could mean
+
+00:00:40.963 --> 00:00:42.820
+anything. FastPilot remembers the
+
+00:00:42.820 --> 00:00:45.071
+conversation and rewrites it into a full
+
+00:00:45.071 --> 00:00:47.210
+question about JWT expiry. You can see
+
+00:00:47.210 --> 00:00:49.236
+what it searched for, just above the
+
+00:00:49.236 --> 00:00:49.687
+sources.
+
+00:00:56.633 --> 00:00:58.869
+The answers come from four sources: the
+
+00:00:58.869 --> 00:01:00.990
+official FastAPI docs, the full-stack
+
+00:01:00.990 --> 00:01:03.054
+template, and real GitHub issues and
+
+00:01:03.054 --> 00:01:05.347
+discussions. That's 514 documents, split
+
+00:01:05.347 --> 00:01:07.353
+into about 4,200 searchable chunks.
+
+00:01:07.367 --> 00:01:09.776
+Here's how it's built. A FastAPI backend
+
+00:01:09.776 --> 00:01:12.246
+streams each answer to this Streamlit app
+
+00:01:12.246 --> 00:01:14.474
+as it's written. Behind every answer,
+
+00:01:14.474 --> 00:01:16.823
+FastPilot searches the docs two ways at
+
+00:01:16.823 --> 00:01:19.233
+once in Qdrant: by meaning, and by exact
+
+00:01:19.233 --> 00:01:21.582
+words. Then a Voyage reranker picks the
+
+00:01:21.582 --> 00:01:23.991
+ten passages that best fit the question.
+
+00:01:23.991 --> 00:01:26.521
+In our tests, reranking nearly doubled the
+
+00:01:26.521 --> 00:01:28.991
+score. The Gemini model generates answers
+
+00:01:28.991 --> 00:01:30.557
+from the retrieved chunks.
+
+00:01:30.567 --> 00:01:32.687
+We test it on a fixed set of FastAPI
+
+00:01:32.687 --> 00:01:35.043
+questions. On those, about 95 percent of
+
+00:01:35.043 --> 00:01:37.340
+the claims in its answers are backed by
+
+00:01:37.340 --> 00:01:38.047
+its sources.
+
+00:01:38.067 --> 00:01:40.282
+In Agent mode, you watch it work. It plans
+
+00:01:40.282 --> 00:01:42.445
+an endpoint, writes the code and runs it,
+
+00:01:42.445 --> 00:01:44.502
+showing you each step. If the first try
+
+00:01:44.502 --> 00:01:46.717
+fails, it reads the error, fixes the code,
+
+00:01:46.717 --> 00:01:47.667
+and runs it again.
+
+00:01:55.067 --> 00:01:57.304
+In the Playground, the code is yours.
+
+00:01:57.304 --> 00:01:59.662
+Change it, run it, and if it fails, ask
+
+00:01:59.662 --> 00:02:00.267
+for a fix.
+
+00:02:00.267 --> 00:02:02.373
+Your code runs in a separate runner with
+
+00:02:02.373 --> 00:02:04.532
+no network and no keys. Runs use separate
+
+00:02:04.532 --> 00:02:06.480
+users, so two visitors can't see each
+
+00:02:06.480 --> 00:02:08.534
+other's files. Memory and processes are
+
+00:02:08.534 --> 00:02:10.746
+limited, and after every run everything it
+
+00:02:10.746 --> 00:02:11.957
+left behind is removed.
+
+00:02:11.967 --> 00:02:14.849
+Ask it, watch it, practise. FastPilot:
+
+00:02:14.849 --> 00:02:16.367
+learn FastAPI, fast.

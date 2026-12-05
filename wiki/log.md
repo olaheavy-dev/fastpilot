@@ -5,6 +5,96 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-11-28 — Session hand-over (end of day)
+
+- **Merged:** #53, #54, #55, #56, #80 (image-publishing actions), #87, #88, #89, #91 (showcase video, done); personal-website #164 (Remotion approved), #165 (alert #15 fixed), #168 (the Remotion video tool).
+- **Opened:** #90 (tests badge), agent-workflows#66 (update merge and Codex re-review), #67 (check public claims against code before approval), #69 (`gh pr merge --delete-branch` removed a worktree and its renders); personal-website #167 (Makefile typo).
+- **Learned:** a `--headed` recording on a screen smaller than the viewport gets grey padding; design docs can be stale (evaluation-strategy said evals run in CI), so check claims against code; `gh pr merge --delete-branch` deletes the branch's worktree.
+- **Next:** `docs/planning/status.md` (website cut on #161 stage 2, then #52).
+
+## 2026-11-28 — Showcase video: final demo, captions, viewer notes (#20)
+
+- **Files:** `docs/assets/demo/` now holds `fastpilot-demo.mp4` (136 s, 14.9 MB, narrated, no burned-in captions), `fastpilot-demo.vtt`, `fastpilot-demo.gif` (8 s from 24 s, the answer streaming, 2.6 MB) and `README.md` (how to watch, scene guide with times from part B's `sceneTimeline`, what is real, what is AI-generated, where each number comes from).
+- **Owner's choices (28 Nov):** captions in a `.vtt` for the demo and below the footage in the cut; the AI label only in the first and last 5 s (it covered the text area), with the notes also saying so; the cut caption "Answers cite their sources." (citations are requested, not enforced); "Replace Loom entirely" in the README; cut inline plus a link to the demo on the website (personal-website#161). Recorded in `docs/production-decisions.md`.
+- **Changed:** `README.md` (both Loom links now go to the viewer notes; GIF near the top), `docs/demo-video.md` (label rule, step 5), change notes in the design spec and both plans (they said "every frame"), a pointer on the older voice row in `docs/production-decisions.md` (it said "every frame" too), scene 05 reworded to the founder's line "The Gemini model generates answers from the retrieved chunks.", `docs/planning/status.md`. `video-transcript.md` is left as the record of the old Loom video. Wiki pages: none added, so `wiki/index.md` is unchanged.
+
+## 2026-11-28 — Showcase video: dark take, grey band, corpus and quality scenes (#20)
+
+- **Script:** two new explainer scenes with the founder's approved wording: `04b-corpus` (4 sources, 514 documents, about 4,200 chunks) between 04-followup and 05-retrieval, and `05b-quality` (95 percent of claims backed by sources, faithfulness 0.952) between 05-retrieval and 06-agent. Existing scene names are not renumbered (they are keys in `walkthrough.py` and in part B's cut file). Rendered in the built-in voice: 10.7 s and 6.6 s.
+- **Recorder:** dark by default, `--light` goes back (`context_options`, `parse_args`). The 28 Nov take had a grey band (bottom 88 px from about 40 s, grey edges at the start). **Corrected cause:** the take was recorded `--headed`, and a headed window cannot be bigger than the screen, so macOS shrank it and the page was drawn at 1512x860 inside the 1600x1000 frame, with grey 88 px wide on the right and 140 px high at the bottom; a headless take is clean. The first guess (Chromium's frame scale drifting) was wrong. Now `--headed` prints a warning (watching only), the first scene starts after the page has painted, and a post-take check looks at strips along the right and bottom edges every 2 s (the first check looked at one corner pixel and missed grey at 90 s). The scale pin stays but is not the fix.
+- **Quality line reworded (owner's choice, "Fixed set, about 95% (Recommended)"):** "Every change is tested" was not true, since CI runs no evaluation (the scripts are run by hand), and the golden set is 12 questions with bootstrapped reference answers; 0.952 is a mean. New line: "We test it on a fixed set of FastAPI questions. On those, about 95 percent of the claims in its answers are backed by its sources." Also corrected `docs/evaluation-strategy.md` (it said the evals "run in CI" and fail the build; changed 28 Nov 2026, CLAUDE.md rule 8). Plan and spec for part B got a dated change note (four explainer scenes, speed-up rule, dark footage with light diagrams, refresh left out).
+- Changed: `docs/demo-video.md`, `docs/production-decisions.md` ("Showcase video review"), `docs/planning/status.md`. Wiki pages: none (log only).
+
+## 2026-11-28 — Narration in the built-in voice (#20)
+
+- The founder recorded the voice sample, but the cloned voice had the wrong accent ("sound indian") with every setting tried: Foresight's 0.4/0.3, the multilingual model, and the English model at 0.5/0.1 (rendered twice in full). The founder chose Chatterbox's built-in voice instead. `tools/demo/narrate.py` now uses it by default, `--voice` is optional, and the defaults are Chatterbox's own (0.5/0.5). `cfg_weight` 0 crashes in chatterbox-tts 0.1.7. Changed: "Cloned voice, labelled" is replaced (`docs/production-decisions.md`); `docs/demo-video.md` step 1 is now optional. Scene 08's wording was questioned and kept as approved. Wiki pages: none (log only).
+
+## 2026-11-28 — Image-publishing action bumps merged
+
+- Merged #53 (checkout 5→7), #54 (setup-buildx 3→4), #55 (login-action 3→4), #56 (metadata-action 5→6) and #80 (build-push-action 6→7) one at a time (each updated with `main` by update merge, except #56, which Dependabot rebased itself); Codex clean on each latest commit, and each publish on `main` passed (GHCR login worked on v4; the last images are `sha-3bd7461`). Production stays on `sha-e97ff28` until the next deploy.
+- **Changed:** branches are now brought up to date by update merge, not `gh pr update-branch --rebase` (a force-push; the 26 Nov entry below said the rebase worked). [[dependency-updates]] gained "Bringing a branch up to date". Process issue: agent-workflows#66.
+
+## 2026-11-26 — 48-hour watch done; sha-e97ff28 deployed
+
+- The 22d watch ended healthy (figures in infra#128); the founder kept Agent and Playground on. Deployed `sha-e97ff28` at 22:42 UTC: fonts and Monaco from our own site, Opik pings once a minute, pinned base images, `.dockerignore`, plus #47, #49, #63, #66. Checks after: health, `Qdrant/bm25` loaded, no outside requests in either theme.
+
+## 2026-11-26 — Session hand-over (evening)
+
+- **Merged:** #73 (fonts and Monaco self-hosted), #74, #75, #77, #78, #81 (video route), #82 (demo tools), #83, #84 (script approved, four ports); Dependabot #51, #57, #58, #59, #60. Closed infra #102 (uptime) and #38, #62, #65, #70, #72.
+- **Opened:** #69 (Monaco upgrade, no known vulnerabilities), #71 and #76 (image hardening), #79 (one Opik client), #80 (Dependabot); agent-workflows#64 (review minors are fixed in rounds 1–2, not deferred).
+- **Learned:** local ruff lagged CI (0.15.18 vs 0.17.5) until `uv sync --locked --all-extras`; Dependabot did not answer `@dependabot rebase`, `gh pr update-branch --rebase` did; the live site's 5 Agent runs a day limit applies to demo takes too.
+- **Next:** the 48-hour check and deploy tonight (`docs/planning/status.md`).
+
+## 2026-11-26 — Demo script: four ports from the Loom demo and Foresight (#20)
+
+- `tools/demo/script.md` now opens on the problem, adds a follow-up scene ("can I make it expire?", the "searched as" note), mentions the Agent's self-correction, adds the stack to the retrieval explainer and closes on "learn FastAPI, fast" (founder's choice: all four). Scenes renumbered to 9; `walkthrough.py` has the follow-up action. The founder approved the changed lines the same day. Live check: the follow-up scene worked; the Agent scene hit the live site's 5-runs-a-day limit (noted in `docs/demo-video.md`).
+
+## 2026-11-26 — Demo video, part A: capture tools (#20)
+
+- `tools/demo/` (outside the app and its images, own environment): `narrate.py` (from Foresight; cloned voice, labelled AI-generated), `script.md` (8 scenes, sources as comments), `walkthrough.py` (Playwright on the live site, held to the narration; switches the semantic cache off so the answer streams; screenshot on a failed scene) and `manifest.py` (hands footage windows and audio to part B, Remotion in personal-website). How-to: `docs/demo-video.md`. Live selector check on the live site: two clean runs end to end.
+
+## 2026-11-26 — Opik pings every minute, not every 6 seconds (#62)
+
+- Cause: Opik SDK 2.0.73's connection monitor pings `is-alive/ping` every 10 s per client, traffic or not, and the backend has two clients (`observability.opik_client()` and `@track`'s cached client). Reproduced against a local stand-in server: 4 pings in 31 s with one client, 8 with two, 2 with a 300 s interval. `app/config.get_settings()` now defaults `OPIK_CONNECTION_MONITOR_PING_INTERVAL=60` after loading `.env` (so a value there wins; Codex review) (founder: "Every 60 seconds (Recommended)"): the interval is also the longest time traces wait after a failed send, and they are lost if the backend stops first. `tests/test_telemetry.py` checks it.
+
+## 2026-11-26 — Base images pinned by digest (#72)
+
+- All three Dockerfiles use `python:3.12-slim@sha256:191083cd…`; Dependabot's `docker` updates move them together (weekly, 7-day cooldown, 3.12 only). `tests/test_base_images.py` checks the pins and the config. Pages touched: [[dependency-updates]].
+
+## 2026-11-26 — Frontend `.dockerignore` (#70)
+
+- `frontend/.dockerignore` keeps `__pycache__`, `.DS_Store`, top-level Markdown notes and `railway.toml` out of the frontend image; `tests/test_self_hosting.py` checks the app's files are never ignored. Built image checked: only the app, `.streamlit/` and the fonts with their licences.
+
+## 2026-11-26 — Old repository links (#38)
+
+- README badge and links, and essay links in [[feature-coverage]], [[overview]] and [[component-architecture]], now point to `olaheavy-dev/fastpilot` (the repository moved in #26). Older log entries keep the old name as history.
+
+## 2026-11-26 — Fonts and Monaco from our own site (#65)
+
+- Visitors' browsers no longer contact Google Fonts or jsDelivr: font files in `frontend/static/fonts/`; Monaco 0.36.1 downloaded and SHA-256 checked in the frontend image build, its address rewritten by `frontend/monaco_patch.py`. Browser check of the built image: Chat and Playground make no outside requests; Monaco loads all files from `/component/…/monaco/vs/`.
+- Monaco stays 0.36.1 (latest 0.58.0; streamlit-monaco unmaintained since Sep 2023): follow-up #69.
+- Pages touched: [[component-architecture]], [[dependency-updates]].
+
+## 2026-11-25 — Session hand-over (night)
+
+- **24-hour watch (22d), 23:08 UTC:** all five containers healthy on `sha-7517b7a`, no OOM kills; memory peaks against caps: backend 304/384 MB, frontend 80/256, runner 42/768, Redis 11/64, Qdrant 256/256 (page cache at its cap 1,302 times, only about 21 MB its own memory; never killed). The runner's 3 restarts are its 6-hourly rule (clean exit 0). No backend errors; the 24 Caddy errors all fall in 23 seconds during the 24 Nov 23:52 redeploy. Very light traffic (3 Gemini calls, 2 searches); spend far below the caps.
+- **Found and fixed from the watch:** Streamlit usage statistics (#63) and backend telemetry (#66) off; Opik is-alive pings (#62) and fonts/CDN (#65) opened.
+- **Merged today:** #42, #43, #47, #48, #49, #50, #63, #66; infra #114, #115, #119, #121, #123. App Registry redeployed on the server (production card links the production page).
+- **Uptime:** GitHub runs the organisation's scheduled jobs 11 to 13 hours late, so `uptime.yml` has not run on schedule; founder: "Wait a day on GitHub".
+- **Dependabot's first batch:** 10 PRs (#51–#60): three small test-tool updates, six major bumps (ruff and five GitHub Actions) and the Qdrant image (#52). Listed with their merge rule in the status file.
+- The status file holds the next steps and founder to-dos.
+
+## 2026-11-25 — Backend telemetry off (#64)
+
+- The review of #61 found that haystack-ai sends anonymous telemetry to PostHog (`eu.posthog.com`) unless `HAYSTACK_TELEMETRY_ENABLED` is false; nothing set it. Founder, 25 Nov 2026: "Turn it off (Recommended)".
+- The fresh review found more: Opik starts Sentry crash reporting to Comet on import, even without a key (founder: "Turn it off too (Recommended)"; Opik traces unaffected), and `scripts/07_reindex_production.py` imported Haystack before `app`.
+- `app/__init__.py` **forces** `HAYSTACK_TELEMETRY_ENABLED=False`, `OPIK_SENTRY_ENABLE=false` and `HF_HUB_DISABLE_TELEMETRY=1` (founder: "Force off (Recommended)"), before any of those libraries load. It is in code, not the Compose file, because infra's allow-list fixes the backend's `environment` keys. `scripts/_bootstrap.py`, the reindex script and `tests/conftest.py` import `app` first; the refresh plan says `corpus/__init__.py` will too; [[coding-conventions]] states the rule; `docs/production-decisions.md` records the decisions. `tests/test_telemetry.py` checks all three in fresh processes, including that an env file setting them on can't; it fails without the change.
+
+## 2026-11-25 — Streamlit usage statistics off (#61)
+
+- Found in the 22d 24-hour watch: the production frontend logged "Collecting usage statistics", because Streamlit's `browser.gatherUsageStats` defaults to on, so visitors' browsers sent anonymous usage data to Streamlit. The privacy note names only Opik.
+- `frontend/.streamlit/config.toml` now sets `[browser] gatherUsageStats = false` (founder, 25 Nov 2026: "Turn it off (Recommended)"). `streamlit config show` confirms it, and `test_streamlit_usage_statistics_are_off` guards it.
+
 ## 2026-11-25 — Weekly Dependabot updates
 
 - **#47 merged:** all 138 alerts cleared on `main` (deploy after the 48-hour watch).

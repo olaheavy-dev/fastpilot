@@ -15,7 +15,7 @@ Plus cross-cutting modules: `config.py` (settings), `observability.py` (Opik shi
 
 > Every production service below is an explicit **add / skip decision** with a rationale —
 > the full reasoning (and what was *skipped*) is in the
-> [production-decisions essay](https://github.com/sunkanmi-olawuwo/fastpilot/blob/main/docs/production-decisions.md).
+> [production-decisions essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/production-decisions.md).
 
 ## Services (`app/services/`)
 
@@ -45,8 +45,8 @@ flowchart LR
 > *skipped*. The index it retrieves over is built by a hybrid **AST (code) + markdown-recursive
 > (prose)** chunker; migrating **BGE → Voyage-4-lite (2048-d)** removed **27.9% silent chunk
 > truncation**. Full essays:
-> [retrieval-strategy](https://github.com/sunkanmi-olawuwo/fastpilot/blob/main/docs/retrieval-strategy.md) ·
-> [chunking-strategy](https://github.com/sunkanmi-olawuwo/fastpilot/blob/main/docs/chunking-strategy.md).
+> [retrieval-strategy](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/retrieval-strategy.md) ·
+> [chunking-strategy](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/chunking-strategy.md).
 
 ### Semantic cache — `semantic_cache.py`
 Redis **HNSW vector search** for sub-50 ms answers to repeated/paraphrased queries. Returns
@@ -99,7 +99,7 @@ Framework-light and fully unit-testable: inject a fake `pipeline` + fake `execut
 > **≤2-fix self-correction loop lifts it to 100%** (+50 pts) across the 10 golden tasks. **93%**
 > of cited chunks mention the API used, and fix-from-traceback recovers **3 / 3** broken snippets.
 > Full essay:
-> [augmentation-decisions](https://github.com/sunkanmi-olawuwo/fastpilot/blob/main/docs/augmentation-decisions.md).
+> [augmentation-decisions](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/augmentation-decisions.md).
 
 ### Sandboxed code executor — `code_executor.py`
 The one net-new piece with no off-the-shelf equivalent. Runs agent/user FastAPI code behind
@@ -210,6 +210,11 @@ flowchart LR
   stylesheet draws, and for code) and fails if a token exists only in dark mode. The visual tests (`-m visual`) screenshot both themes.
 - **The Playground editor** (streamlit-monaco) cannot read our tokens: its "streamlit" theme keeps
   light syntax colours, so `playground_view._monaco_theme()` picks `vs-dark` in dark mode.
+- **Nothing loads from other sites (#65).** The fonts are files in `frontend/static/fonts/` (served at
+  `/app/static/fonts/`, `@font-face` rules in `styles.py`). Monaco 0.36.1 is copied into the image beside
+  streamlit-monaco's page by `frontend/Dockerfile` (SHA-256 checked), and `frontend/monaco_patch.py` rewrites
+  the bundle's jsDelivr address to `./monaco/vs`. `tests/test_self_hosting.py` fails if Google Fonts or
+  jsDelivr come back. See [[dependency-updates]] before updating streamlit-monaco.
 - To try a theme by hand: switch the computer's appearance, or in Chrome DevTools use Rendering →
   "Emulate CSS media feature prefers-color-scheme".
 
