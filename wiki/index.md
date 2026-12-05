@@ -34,4 +34,4 @@ current when you add or rename one (see [[CLAUDE.md]] rule 3).
   `retrieval-strategy`, `production-decisions`, `augmentation-decisions`, `evaluation-strategy`,
   `iteration-log`.
 - `DEPLOY.md` — three-service deploy notes (backend, frontend, runner), historical Railway steps and the demo-recording guide.
-- `evaluations/` — eval results (evidence) + dogfood log.
+- `evaluations/` — eval instruments (judge, metrics, golden set), eval results (evidence) + dogfood log; `corpus/` — the corpus build code (see [[component-architecture]]).

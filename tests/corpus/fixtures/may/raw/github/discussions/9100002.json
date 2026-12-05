@@ -1,0 +1,14 @@
+{
+  "number": 9100002,
+  "title": "Synthetic discussion two: invented unanswered question",
+  "body": "Is the invented thing supported?",
+  "url": "https://github.com/fastapi/fastapi/discussions/9100002",
+  "createdAt": "2026-04-01T08:00:00Z",
+  "updatedAt": "2026-04-01T09:00:00Z",
+  "upvoteCount": 0,
+  "isAnswered": false,
+  "category": {"name": "General"},
+  "author": {"login": "test-user-3"},
+  "answer": null,
+  "comments": {"totalCount": 0, "nodes": []}
+}

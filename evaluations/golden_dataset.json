@@ -1,0 +1,306 @@
+{
+  "questions": [
+    {
+      "id": "Q1",
+      "question": "How do I declare a path parameter in a FastAPI route?",
+      "sources": [
+        {
+          "file_path": "github_issue::791",
+          "source_id": "791",
+          "content_sha256": "022e58022ed8bf80f0dcd36e6719e167f23c4569a3c4a31ed8677013fef6de55"
+        },
+        {
+          "file_path": "github_issue::884",
+          "source_id": "884",
+          "content_sha256": "69b58ef917c5f010586ef877ed97db327cf18c0ba12cc42f2c1c52a810d734fd"
+        },
+        {
+          "file_path": "github_discussion::6689",
+          "source_id": "6689",
+          "content_sha256": "ae6ae88d20ab4bf2db7e4560474d3df850ba5e6338571617a83542b160ee37ef"
+        },
+        {
+          "file_path": "official_docs::tutorial/security/get-current-user/index.md",
+          "source_id": "tutorial/security/get-current-user/index.md",
+          "content_sha256": "dc9bfe7ea608854876231e23305ecddc17ff01e48816c82a27b713ffba379962"
+        }
+      ]
+    },
+    {
+      "id": "Q2",
+      "question": "How do I add query parameters to a FastAPI endpoint?",
+      "sources": [
+        {
+          "file_path": "official_docs::tutorial/query-params/index.md",
+          "source_id": "tutorial/query-params/index.md",
+          "content_sha256": "46291e2cf61ae1854867013bcb5e00dd9021ff96b4ab87f9626b8cbbe7720d8e"
+        },
+        {
+          "file_path": "official_docs::tutorial/body-multiple-params/index.md",
+          "source_id": "tutorial/body-multiple-params/index.md",
+          "content_sha256": "8ea1b95720678fdb85c5969b6e2456943279efb099d0b27e56acf237808ea4fa"
+        },
+        {
+          "file_path": "official_docs::tutorial/query-param-models/index.md",
+          "source_id": "tutorial/query-param-models/index.md",
+          "content_sha256": "2e40c25391ecfafe1175df58a5befb664466d4396405e686a0ffc020600c6077"
+        },
+        {
+          "file_path": "official_docs::tutorial/query-params-str-validations/index.md",
+          "source_id": "tutorial/query-params-str-validations/index.md",
+          "content_sha256": "94ca9d527ead7778e279d6e7a411db563ce7229c2b9510225ccf62b6a89763e3"
+        }
+      ]
+    },
+    {
+      "id": "Q3",
+      "question": "What database backend does the Full Stack FastAPI Template use?",
+      "sources": [
+        {
+          "file_path": "README.md",
+          "source_id": "README.md",
+          "content_sha256": "d2001fb70aa2ea26dabbd92d5493734430ff029a4822bda371b2ff62adea2b70"
+        },
+        {
+          "file_path": "backend/app/core/db.py",
+          "source_id": "backend/app/core/db.py",
+          "content_sha256": "2d19f8d5babd4450ed430481aa73e33cce8ad4548133e39b1ed8b7f93bcd8114"
+        },
+        {
+          "file_path": "compose.yml",
+          "source_id": "compose.yml",
+          "content_sha256": "a970fc7096ed3b5391f9ac8ef970b74490d0ca3e449d62805b49608cd2e46c18"
+        }
+      ]
+    },
+    {
+      "id": "Q4",
+      "question": "How does the Full Stack FastAPI Template implement password hashing and JWT token creation?",
+      "sources": [
+        {
+          "file_path": "README.md",
+          "source_id": "README.md",
+          "content_sha256": "d2001fb70aa2ea26dabbd92d5493734430ff029a4822bda371b2ff62adea2b70"
+        },
+        {
+          "file_path": "official_docs::project-generation/index.md",
+          "source_id": "project-generation/index.md",
+          "content_sha256": "55565f94b74bce5b68a4a9dc2b138e02feb79fe061059ae773ed6363fadc7203"
+        },
+        {
+          "file_path": "official_docs::tutorial/security/oauth2-jwt/index.md",
+          "source_id": "tutorial/security/oauth2-jwt/index.md",
+          "content_sha256": "061a0b7fb817fae2816446ac7ab1d8f6266c1b924b7ec1742c16e133f56ee3bc"
+        }
+      ]
+    },
+    {
+      "id": "Q5",
+      "question": "How are Alembic database migrations set up in the Full Stack FastAPI Template?",
+      "sources": [
+        {
+          "file_path": "backend/app/alembic/env.py",
+          "source_id": "backend/app/alembic/env.py",
+          "content_sha256": "c013da345ec23111862ed43ed603733b5b43bb9c7ae9ead418f37fe8c09544af"
+        },
+        {
+          "file_path": "backend/app/core/db.py",
+          "source_id": "backend/app/core/db.py",
+          "content_sha256": "2d19f8d5babd4450ed430481aa73e33cce8ad4548133e39b1ed8b7f93bcd8114"
+        },
+        {
+          "file_path": "backend/scripts/prestart.sh",
+          "source_id": "backend/scripts/prestart.sh",
+          "content_sha256": "5837f4351894e11623a7515ffa2513ab170444bcc6d0b9df25f0843c1714ac49"
+        },
+        {
+          "file_path": "backend/app/alembic/versions/e2412789c190_initialize_models.py",
+          "source_id": "backend/app/alembic/versions/e2412789c190_initialize_models.py",
+          "content_sha256": "3a4caaa721dbe7e51a58c5daf3f9e8cbb7f023d1f7fdaef93642659abe6cd2c3"
+        },
+        {
+          "file_path": "backend/pyproject.toml",
+          "source_id": "backend/pyproject.toml",
+          "content_sha256": "135a8f44ebba77c38656726e95e474e4ac8bc1330be1e278f3d57b5a52cd0fb8"
+        }
+      ]
+    },
+    {
+      "id": "Q6",
+      "question": "Why does FastAPI return a 422 Unprocessable Entity error and how do users fix it?",
+      "sources": [
+        {
+          "file_path": "github_issue::3373",
+          "source_id": "3373",
+          "content_sha256": "f2abf3a21b30f7962932d2deef8fdbbfd58de483b481300fd8db56e5a2846a0c"
+        },
+        {
+          "file_path": "github_issue::2363",
+          "source_id": "2363",
+          "content_sha256": "c446ce0b27c3f6ec0681879c7a461cd66b4e91aa480883aa9dbd4606f64eb211"
+        },
+        {
+          "file_path": "github_discussion::7485",
+          "source_id": "7485",
+          "content_sha256": "38ce8cc0f2d50c58b0778f676341fd22669616f3bdcdad6d1fbf9b7e47b23dae"
+        },
+        {
+          "file_path": "github_discussion::6695",
+          "source_id": "6695",
+          "content_sha256": "b20a273a931478ce6add2cc04eeec9eff22b97b86fb3223eb1337b7f01fe79a8"
+        },
+        {
+          "file_path": "github_issue::13533",
+          "source_id": "13533",
+          "content_sha256": "de63795bcacc192467b221c9cb57271ae0d67c73505f92b2b4c9e7faa06d88d1"
+        }
+      ]
+    },
+    {
+      "id": "Q7",
+      "question": "How do I use a dependency with `yield` to manage a database session in FastAPI?",
+      "sources": [
+        {
+          "file_path": "github_issue::2662",
+          "source_id": "2662",
+          "content_sha256": "1109c2b3e040d58cf122b8288beec78e3b09787632a7eb4ecf28f420282715eb"
+        },
+        {
+          "file_path": "github_discussion::8766",
+          "source_id": "8766",
+          "content_sha256": "f9036baab97bf0591f18c1ba5bd0cffcaa86f25358bf60423e7c128752b74ba7"
+        },
+        {
+          "file_path": "github_issue::726",
+          "source_id": "726",
+          "content_sha256": "420d63a1df25cdaf7c05d7fb342bf7e01cd52bb162876058016acb54f04b348a"
+        },
+        {
+          "file_path": "github_issue::11143",
+          "source_id": "11143",
+          "content_sha256": "6e03519d52cd8f52b8670b16704e1a8e8799e863216ec8659d24d7226a7d612b"
+        }
+      ]
+    },
+    {
+      "id": "Q8",
+      "question": "How does the official FastAPI documentation describe the OAuth2 password flow, and how does the Full Stack template actually implement it?",
+      "sources": [
+        {
+          "file_path": "backend/app/api/deps.py",
+          "source_id": "backend/app/api/deps.py",
+          "content_sha256": "7ad6a549e74f055f3bf82060022df07a36d7974ee12cc8f280fd0f978e44f581"
+        },
+        {
+          "file_path": "github_discussion::7586",
+          "source_id": "7586",
+          "content_sha256": "6fd90f36c524e91a29836be543bd288d18c08b1f3eaec79cc2be4d771161d4c5"
+        },
+        {
+          "file_path": "backend/app/api/routes/login.py",
+          "source_id": "backend/app/api/routes/login.py",
+          "content_sha256": "4d520b616a4ae521cedac47e2635fdda7a3da5e4a991d195157d322033936d15"
+        },
+        {
+          "file_path": "github_issue::1551",
+          "source_id": "1551",
+          "content_sha256": "96ec591702805d7035034c0f34d2eab5885c56e29c262bcaa41af7b3115d9d5e"
+        }
+      ]
+    },
+    {
+      "id": "Q9",
+      "question": "What do FastAPI maintainers and users say about running blocking or synchronous code inside async path operations?",
+      "sources": [
+        {
+          "file_path": "github_issue::5351",
+          "source_id": "5351",
+          "content_sha256": "1696064f254f76656357963fd1f2a36550061f0dceb8fe4e6f0adcd128921b35"
+        },
+        {
+          "file_path": "official_docs::advanced/stream-data/index.md",
+          "source_id": "advanced/stream-data/index.md",
+          "content_sha256": "22ac2b10b081152293fa1cd87e51b68961fab9dd4df200b402a6708a71dfcb57"
+        },
+        {
+          "file_path": "github_discussion::8881",
+          "source_id": "8881",
+          "content_sha256": "488956b4bf73beae2688b750334050edc3f739dd314a9fd87e2ffad32e74e729"
+        },
+        {
+          "file_path": "official_docs::async/index.md",
+          "source_id": "async/index.md",
+          "content_sha256": "028aa2d603634238d88a906a30cfc61fcee20e612c8025890aed5c5cf1fea98a"
+        }
+      ]
+    },
+    {
+      "id": "Q10",
+      "question": "Does FastAPI or the Full Stack template ship a built-in admin dashboard, and if not, what alternatives does the community recommend?",
+      "sources": [
+        {
+          "file_path": "README.md",
+          "source_id": "README.md",
+          "content_sha256": "d2001fb70aa2ea26dabbd92d5493734430ff029a4822bda371b2ff62adea2b70"
+        },
+        {
+          "file_path": "_repo_overview.md",
+          "source_id": "_repo_overview.md",
+          "content_sha256": "68f534cd4b444fa22a99fe68bc085280ea5f783f6209647a56681ca26e20b8cb"
+        },
+        {
+          "file_path": "github_issue::520",
+          "source_id": "520",
+          "content_sha256": "5518594326b07af14e78f6b198940c0d0c16641b066430cf5222c90648191477"
+        },
+        {
+          "file_path": "official_docs::external-links/index.md",
+          "source_id": "external-links/index.md",
+          "content_sha256": "5204b67026f7c9da42ec3bd290191419ea1ce5cb41154e5e4ad5301c6eca5cef"
+        }
+      ]
+    },
+    {
+      "id": "Q11",
+      "question": "How do FastAPI users handle file uploads larger than memory, and what workarounds do they share?",
+      "sources": [
+        {
+          "file_path": "github_issue::362",
+          "source_id": "362",
+          "content_sha256": "33d4be3fe361b5770d44c819d14f3ee5f7b2cb2ce117c291b5dc42cc71ee5dc1"
+        },
+        {
+          "file_path": "github_issue::2578",
+          "source_id": "2578",
+          "content_sha256": "8944db163c315de565af28a18f99e78a5e534bd5901deb255147c8bfbfcb50da"
+        }
+      ]
+    },
+    {
+      "id": "Q12",
+      "question": "In the Full Stack FastAPI Template's `api/deps.py`, how is the current user dependency wired into protected endpoints?",
+      "sources": [
+        {
+          "file_path": "official_docs::tutorial/security/get-current-user/index.md",
+          "source_id": "tutorial/security/get-current-user/index.md",
+          "content_sha256": "dc9bfe7ea608854876231e23305ecddc17ff01e48816c82a27b713ffba379962"
+        },
+        {
+          "file_path": "_repo_overview.md",
+          "source_id": "_repo_overview.md",
+          "content_sha256": "68f534cd4b444fa22a99fe68bc085280ea5f783f6209647a56681ca26e20b8cb"
+        },
+        {
+          "file_path": "github_discussion::8791",
+          "source_id": "8791",
+          "content_sha256": "6c21b246f41f34ca56b73ac4e256d7e5f3f16b25e6964fc7c0438d56d637b366"
+        },
+        {
+          "file_path": "github_discussion::7756",
+          "source_id": "7756",
+          "content_sha256": "638cbf0b66181ac3188e5a05ac1c3416db789e5b2fa93de89c7520917b4f87e3"
+        }
+      ]
+    }
+  ]
+}

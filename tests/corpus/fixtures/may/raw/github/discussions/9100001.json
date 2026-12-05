@@ -1,0 +1,66 @@
+{
+  "number": 9100001,
+  "title": "Synthetic discussion one: invented question about gizmos",
+  "body": "### First Check\n\n- [X] I added a very descriptive title here.\n\n### Description\n\nHow do I configure the invented gizmo?",
+  "url": "https://github.com/fastapi/fastapi/discussions/9100001",
+  "createdAt": "2026-03-01T08:00:00Z",
+  "updatedAt": "2026-03-05T08:00:00Z",
+  "upvoteCount": 3,
+  "isAnswered": true,
+  "category": {"name": "Questions"},
+  "author": {"login": "test-user-1"},
+  "answer": {
+    "body": "Invented accepted answer: set the gizmo option to true.",
+    "createdAt": "2026-03-02T09:00:00Z",
+    "upvoteCount": 2,
+    "author": {"login": "test-user-2"}
+  },
+  "comments": {
+    "totalCount": 4,
+    "nodes": [
+      {
+        "body": "Invented accepted answer: set the gizmo option to true.",
+        "createdAt": "2026-03-02T09:00:00Z",
+        "upvoteCount": 2,
+        "isAnswer": true,
+        "authorAssociation": "MEMBER",
+        "author": {"login": "test-user-2"},
+        "replies": {"nodes": []}
+      },
+      {
+        "body": "Invented extra comment with more detail about the gizmo.",
+        "createdAt": "2026-03-03T09:00:00Z",
+        "upvoteCount": 0,
+        "isAnswer": false,
+        "authorAssociation": "NONE",
+        "author": {"login": "test-user-3"},
+        "replies": {
+          "nodes": [
+            {"body": "Invented maintainer reply to the extra comment.", "createdAt": "2026-03-03T10:00:00Z", "authorAssociation": "OWNER", "author": {"login": "test-user-4"}},
+            {"body": "A bot reply that must be dropped.", "createdAt": "2026-03-03T11:00:00Z", "authorAssociation": "NONE", "author": {"login": "test-bot[bot]"}},
+            {"body": "👍", "createdAt": "2026-03-03T12:00:00Z", "authorAssociation": "NONE", "author": {"login": "test-user-1"}},
+            {"body": "Invented reply from a deleted account.", "createdAt": "2026-03-03T13:00:00Z", "authorAssociation": "NONE", "author": null}
+          ]
+        }
+      },
+      {
+        "body": "A bot comment that must be dropped.",
+        "createdAt": "2026-03-04T09:00:00Z",
+        "upvoteCount": 0,
+        "isAnswer": false,
+        "authorAssociation": "NONE",
+        "author": {"login": "test-bot[bot]"},
+        "replies": {"nodes": []}
+      },
+      {
+        "body": "🙏",
+        "createdAt": "2026-03-04T10:00:00Z",
+        "upvoteCount": 0,
+        "isAnswer": false,
+        "authorAssociation": "NONE",
+        "author": {"login": "test-user-1"},
+        "replies": null
+      }
+    ]
+  }
+}

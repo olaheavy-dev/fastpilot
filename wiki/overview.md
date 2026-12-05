@@ -23,7 +23,7 @@ example repos (the full-stack template), and GitHub issues/discussions — and *
 docs doesn't prove understanding. The only way to verify understanding is to run code,
 which means leaving the docs. FastPilot pulls retrieval + generation + a code sandbox into
 one loop so a learner can ask, watch working code get produced, and then tinker. Full
-framing — the problem, the user, and the corpus (514 docs → 4,232 chunks, 4 sources; the 23 Nov 2026 production rebuild has 4,241) — is in
+framing — the problem, the user, and the corpus (514 docs → 4,232 chunks, 4 sources; the 23 Nov 2026 production rebuild has 4,241; the new chunker gives 3,296 on the same documents, so the first refresh re-baselines) — is in
 the [scoping essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/scoping.md).
 
 ## Tech stack
@@ -81,11 +81,12 @@ Detailed sequence in [[endpoint-summary]].
 
 ```
 app/            FastAPI backend (services/, components/, augmentations/, prompts/)
+corpus/         Corpus build: sources, documents, chunker, categoriser, indexing
 frontend/       Streamlit app (chat + agent_view + playground_view + api_client)
 scripts/        Operational + eval scripts (verify env, reindex, run evals, soak tests)
-tests/          210 tests (hermetic by default; integration/live/visual markers)
+tests/          704 tests (hermetic by default; integration/live/visual markers)
 docs/           Design decision docs (chunking, retrieval, production, augmentation, eval)
-evaluations/    Eval results (evidence) + dogfood log
+evaluations/    Eval instruments (judge, metrics, golden set) + results (evidence) + dogfood log
 wiki/           This developer wiki
 ```
 

@@ -1,0 +1,860 @@
+{
+ "files": {
+  ".github/workflows/deploy-production.yml": {
+   "category": "deployment_production",
+   "source": "metadata"
+  },
+  ".github/workflows/deploy-staging.yml": {
+   "category": "database",
+   "source": "metadata"
+  },
+  ".github/workflows/playwright.yml": {
+   "category": "template_repo",
+   "source": "metadata"
+  },
+  ".github/workflows/test-backend.yml": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  ".github/workflows/test-docker-compose.yml": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "README.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "_repo_overview.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "backend/Dockerfile": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "backend/README.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "backend/app/alembic/env.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/alembic/versions/1a31ce608336_add_cascade_delete_relationships.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/alembic/versions/9c0a54914c78_add_max_length_for_string_varchar_.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/alembic/versions/d98dd8ec85a3_edit_replace_id_integers_in_all_models_.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/alembic/versions/e2412789c190_initialize_models.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/alembic/versions/fe56fa70289e_add_created_at_to_user_and_item.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/api/deps.py": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "backend/app/api/main.py": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "backend/app/api/routes/items.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/api/routes/login.py": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "backend/app/api/routes/private.py": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "backend/app/api/routes/users.py": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "backend/app/api/routes/utils.py": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "backend/app/backend_pre_start.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/core/config.py": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "backend/app/core/db.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/core/security.py": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "backend/app/crud.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/initial_data.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/main.py": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "backend/app/models.py": {
+   "category": "validation",
+   "source": "pattern"
+  },
+  "backend/app/tests_pre_start.py": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/app/utils.py": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "backend/pyproject.toml": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "backend/scripts/format.sh": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/scripts/lint.sh": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/scripts/prestart.sh": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "backend/scripts/test.sh": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/scripts/tests-start.sh": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/api/routes/test_items.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/api/routes/test_login.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/api/routes/test_private.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/api/routes/test_users.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/conftest.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/crud/test_user.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/scripts/test_backend_pre_start.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/scripts/test_test_pre_start.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/utils/item.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/utils/user.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "backend/tests/utils/utils.py": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "compose.override.yml": {
+   "category": "deployment_production",
+   "source": "metadata"
+  },
+  "compose.traefik.yml": {
+   "category": "deployment_production",
+   "source": "metadata"
+  },
+  "compose.yml": {
+   "category": "deployment_production",
+   "source": "metadata"
+  },
+  "deployment.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "development.md": {
+   "category": "template_repo",
+   "source": "pattern"
+  },
+  "official_docs::about/index.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "official_docs::advanced/additional-responses/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::advanced/additional-status-codes/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/advanced-dependencies/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::advanced/advanced-python-types/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::advanced/async-tests/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::advanced/behind-a-proxy/index.md": {
+   "category": "deployment_production",
+   "source": "metadata"
+  },
+  "official_docs::advanced/conditional-openapi/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::advanced/custom-request-and-route/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::advanced/custom-response/index.md": {
+   "category": "templating_static",
+   "source": "pattern"
+  },
+  "official_docs::advanced/dataclasses/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::advanced/events/index.md": {
+   "category": "async_concurrency",
+   "source": "pattern"
+  },
+  "official_docs::advanced/extending-openapi/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::advanced/generate-clients/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::advanced/graphql/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::advanced/index.md": {
+   "category": "core_concepts",
+   "source": "metadata"
+  },
+  "official_docs::advanced/json-base64-bytes/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::advanced/middleware/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::advanced/openapi-callbacks/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/openapi-webhooks/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::advanced/path-operation-advanced-configuration/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::advanced/response-change-status-code/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/response-cookies/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/response-directly/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/response-headers/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::advanced/security/http-basic-auth/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::advanced/security/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::advanced/security/oauth2-scopes/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::advanced/settings/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::advanced/stream-data/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/strict-content-type/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::advanced/sub-applications/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/templates/index.md": {
+   "category": "templating_static",
+   "source": "pattern"
+  },
+  "official_docs::advanced/testing-database/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::advanced/testing-dependencies/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::advanced/testing-events/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::advanced/testing-websockets/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::advanced/using-request-directly/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::advanced/websockets/index.md": {
+   "category": "async_concurrency",
+   "source": "pattern"
+  },
+  "official_docs::advanced/wsgi/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::alternatives/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::async/index.md": {
+   "category": "async_concurrency",
+   "source": "pattern"
+  },
+  "official_docs::benchmarks/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::contributing/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::deployment/cloud/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/concepts/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/docker/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/fastapicloud/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/https/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/manually/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/server-workers/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::deployment/versions/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::editor-support/index.md": {
+   "category": "deployment_production",
+   "source": "metadata"
+  },
+  "official_docs::environment-variables/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::external-links/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::fastapi-cli/index.md": {
+   "category": "deployment_production",
+   "source": "metadata"
+  },
+  "official_docs::fastapi-people/index.md": {
+   "category": "core_concepts",
+   "source": "metadata"
+  },
+  "official_docs::features/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::help-fastapi/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::history-design-future/index.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "official_docs::how-to/authentication-error-status-code/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::how-to/conditional-openapi/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::how-to/configure-swagger-ui/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::how-to/custom-docs-ui-assets/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::how-to/custom-request-and-route/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::how-to/extending-openapi/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::how-to/general/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::how-to/graphql/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::how-to/index.md": {
+   "category": "core_concepts",
+   "source": "metadata"
+  },
+  "official_docs::how-to/migrate-from-pydantic-v1-to-pydantic-v2/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::how-to/separate-openapi-schemas/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::how-to/testing-database/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::index.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "official_docs::learn/index.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "official_docs::management-tasks/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::management/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::newsletter/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::project-generation/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::python-types/index.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "official_docs::reference/apirouter/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::reference/background/index.md": {
+   "category": "async_concurrency",
+   "source": "metadata"
+  },
+  "official_docs::reference/dependencies/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::reference/encoders/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::reference/exceptions/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::reference/fastapi/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::reference/httpconnection/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::reference/index.md": {
+   "category": "core_concepts",
+   "source": "metadata"
+  },
+  "official_docs::reference/middleware/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::reference/openapi/docs/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::reference/openapi/index.md": {
+   "category": "core_concepts",
+   "source": "metadata"
+  },
+  "official_docs::reference/openapi/models/index.md": {
+   "category": "auth_security",
+   "source": "metadata"
+  },
+  "official_docs::reference/parameters/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::reference/request/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::reference/response/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::reference/responses/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::reference/security/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::reference/staticfiles/index.md": {
+   "category": "async_concurrency",
+   "source": "metadata"
+  },
+  "official_docs::reference/status/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::reference/templating/index.md": {
+   "category": "templating_static",
+   "source": "metadata"
+  },
+  "official_docs::reference/testclient/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::reference/uploadfile/index.md": {
+   "category": "async_concurrency",
+   "source": "metadata"
+  },
+  "official_docs::reference/websockets/index.md": {
+   "category": "async_concurrency",
+   "source": "pattern"
+  },
+  "official_docs::release-notes/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::resources/index.md": {
+   "category": "database",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/background-tasks/index.md": {
+   "category": "async_concurrency",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/bigger-applications/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/body-fields/index.md": {
+   "category": "validation",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/body-multiple-params/index.md": {
+   "category": "validation",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/body-nested-models/index.md": {
+   "category": "validation",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/body-updates/index.md": {
+   "category": "validation",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/body/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/cookie-param-models/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/cookie-params/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/cors/index.md": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/debugging/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/dependencies/classes-as-dependencies/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/dependencies/dependencies-in-path-operation-decorators/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/dependencies/dependencies-with-yield/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/dependencies/global-dependencies/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/dependencies/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/dependencies/sub-dependencies/index.md": {
+   "category": "dependencies",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/encoder/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/extra-data-types/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/extra-models/index.md": {
+   "category": "validation",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/first-steps/index.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/handling-errors/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/header-param-models/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/header-params/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/index.md": {
+   "category": "core_concepts",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/metadata/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/middleware/index.md": {
+   "category": "async_concurrency",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/path-operation-configuration/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/path-params-numeric-validations/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/path-params/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/query-param-models/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/query-params-str-validations/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/query-params/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/request-files/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/request-form-models/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/request-forms-and-files/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/request-forms/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/response-model/index.md": {
+   "category": "routing",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/response-status-code/index.md": {
+   "category": "routing",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/schema-extra-example/index.md": {
+   "category": "validation",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/security/first-steps/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/security/get-current-user/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/security/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/security/oauth2-jwt/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/security/simple-oauth2/index.md": {
+   "category": "auth_security",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/server-sent-events/index.md": {
+   "category": "async_concurrency",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/sql-databases/index.md": {
+   "category": "database",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/static-files/index.md": {
+   "category": "templating_static",
+   "source": "pattern"
+  },
+  "official_docs::tutorial/stream-json-lines/index.md": {
+   "category": "validation",
+   "source": "metadata"
+  },
+  "official_docs::tutorial/testing/index.md": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "official_docs::virtual-environments/index.md": {
+   "category": "dependencies",
+   "source": "metadata"
+  },
+  "pyproject.toml": {
+   "category": "deployment_production",
+   "source": "pattern"
+  },
+  "scripts/generate-client.sh": {
+   "category": "template_repo",
+   "source": "metadata"
+  },
+  "scripts/test-local.sh": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  },
+  "scripts/test.sh": {
+   "category": "testing_debugging",
+   "source": "pattern"
+  }
+ }
+}

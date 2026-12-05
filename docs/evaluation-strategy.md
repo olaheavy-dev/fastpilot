@@ -149,6 +149,15 @@ or agent self-correction does not fail the build.
 *Corrected 28 Nov 2026: this paragraph said the scripts "run in CI" and fail the
 build. They do not (CLAUDE.md rule 8; `wiki/log.md`).*
 
+**Run local evaluations with Opik switched off:** `OPIK_API_KEY= uv run python scripts/05_run_rag_eval.py`
+(and the same for `06_run_agent_eval.py`). `05` builds the real app, and the app's start-up registers the
+branch's prompt templates in Opik's prompt library as a new version. Production fetches the *latest*
+version (60-second cache), so a run from a checkout whose `.env` holds the production Opik key would put
+an unmerged prompt in front of live users within a minute. With an empty key, `configure_opik` leaves
+Opik off, `register_prompts` does nothing, and the app uses the templates in the checkout. `06` does not
+run the app's start-up, but keep its traces out of production's Opik project the same way. `05` needs no
+`QDRANT_API_KEY`, so it runs against a local Qdrant without a key.
+
 ## Known Limitations
 
 - **Golden-dataset bias:** reference contexts are bootstrapped from T1b/T3, so
@@ -156,6 +165,9 @@ build. They do not (CLAUDE.md rule 8; `wiki/log.md`).*
   only blind system. The `expected_file_hit` / `expected_source_recall` checks
   use independent test-question metadata and are immune to this — which is why
   they are reported alongside the reference-based metrics.
+- **`expected_file_hit` matching changed (5 Dec 2026):** it now compares whole paths (one path equal to
+  the other, or ending with it at a folder boundary). The June figures above (T3 1.0, T1b 0.25, W2 0.0)
+  used a looser rule: the expected file's name anywhere in the retrieved paths.
 - **Metric saturation:** with strong systems and a 0.5 threshold, reference-based
   scores cluster at 0.94–1.0; real separation shows up in answer-coverage, nDCG,
   and the ground-truth attribution check, not in precision/recall.

@@ -12,7 +12,7 @@
 - **Playground** — edit + run the agent's code in the same sandbox; LLM "fix from traceback".
 
 ### Retrieval + generation
-- **Hybrid chunking** — AST (tree-sitter) for code, markdown-aware recursive for prose;
+- **Hybrid chunking** — AST (tree-sitter) for code, markdown-aware recursive for prose (chunker version 2 from 5 Dec 2026: 3,296 chunks on the May corpus, against 4,241 in production);
   BGE→Voyage-4-lite migration removed 27.9% silent truncation.
   ([full essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/chunking-strategy.md))
 - **T1b pipeline** — dense + BM25 → RRF → Voyage rerank-2.5 → top 10; won 30/36 pairwise, rerank +21.
@@ -37,9 +37,9 @@
 - **Observability** — Opik tracing, prompt versioning/registry, feedback scores, online-eval rule.
 
 ### Engineering
-- **210 tests**, hermetic by default; **90% coverage gate** in CI; ruff-clean. ([[testing-strategy]])
+- **704 tests**, hermetic by default; **90% coverage gate** in CI; ruff-clean. ([[testing-strategy]])
 - **Dockerized** three-service topology (backend, frontend, runner); Railway deploy config kept as history (`DEPLOY.md`).
-- **Eval harness + evidence** in `evaluations/` and `scripts/05`–`12`.
+- **Eval harness + evidence**: instruments and golden set in `evaluations/`, scripts in `scripts/05`–`12`; reference answers are private.
 - **Dogfood logging** + harvested log (`evaluations/dogfood_log.md`).
 
 ## Measured results
@@ -50,9 +50,9 @@ deterministic coverage + a human probe) — is described in the
 
 | Metric | Result | Evidence |
 |---|---|---|
-| Production faithfulness (LLM judge) | **0.992** | `production_parity.json` |
-| Production answer-coverage (deterministic) | **0.941** | `production_parity.json` |
-| Agent success: first-attempt → with self-correction | **5/10 → 10/10** (+50 pts) | `agent_eval.json` |
+| Production faithfulness (LLM judge) | **0.900** (5 Dec 2026, judge Gemini 3.8 Flash; 0.992 in June, judge Gemini 2.5 Flash) | `production_parity.json` |
+| Production answer-coverage (deterministic) | **0.935** (5 Dec 2026; 0.941 in June) | `production_parity.json` |
+| Agent success: first-attempt → with self-correction | **7/10 → 9/10** (+20 pts; 5 Dec 2026, Gemini 3.8 Flash; 5/10 → 10/10 in June, Gemini 2.5 Flash) | `agent_eval.json` |
 | Agent grounding (cited chunks mention the API) | **93%** (25/27) | `agent_quality.json` |
 | Fix-with-AI on broken snippets | **3/3** | `agent_quality.json` |
 | Soak (20-call mixed session) | **0 × 5xx** | `soak_session.json` |

@@ -86,8 +86,10 @@ Flash · Redis 8 (search) · Opik/Comet · Docker (self-hosted VPS) · `uv`.
 Each decision is **evidence-backed**, not a default — full reasoning in the linked docs:
 
 - **Chunking** — hybrid chunker: **AST (tree-sitter)** for code, markdown-aware recursive for prose,
-  routed by language so a code chunk is never split mid-function. Migrating **BGE → Voyage-4-lite
-  (2048-d)** eliminated **27.9% silent chunk truncation**. → [`docs/chunking-strategy.md`](docs/chunking-strategy.md)
+  routed by language. Code is split at syntax boundaries (a definition over the size limit is split
+  inside, its header kept with the first part), and every chunk keeps the exact source text. Migrating
+  **BGE → Voyage-4-lite (2048-d)** eliminated **27.9% silent chunk truncation**.
+  → [`docs/chunking-strategy.md`](docs/chunking-strategy.md)
 - **Retrieval (T1b)** — hybrid **dense + BM25 → RRF → Voyage rerank-2.5 → top 10**. T1b won
   **30/36 pairwise** comparisons; reranking alone was worth **+21 points**. A two-stage LLM-routing
   variant was *measured and skipped* (competitive, but ~34 s latency). → [`docs/retrieval-strategy.md`](docs/retrieval-strategy.md)
@@ -105,9 +107,9 @@ All measured **live through the production pipeline** (`POST /query`); evidence 
 
 | Metric | Result |
 |---|---|
-| Production faithfulness (LLM judge) | **0.992** |
-| Production answer-coverage (deterministic) | **0.941** |
-| Agent success: first-attempt → with self-correction | **5/10 → 10/10** (+50 pts) |
+| Production faithfulness (LLM judge) | **0.900** (5 Dec 2026, judge Gemini 3.8 Flash; 0.992 in June, judge Gemini 2.5 Flash) |
+| Production answer-coverage (deterministic) | **0.935** (5 Dec 2026; 0.941 in June) |
+| Agent success: first-attempt → with self-correction | **7/10 → 9/10** (+20 pts; 5 Dec 2026, Gemini 3.8 Flash; 5/10 → 10/10 in June, Gemini 2.5 Flash) |
 | Agent grounding (cited chunks mention the API) | **93%** (25/27) |
 | Fix-with-AI on broken snippets | **3/3** |
 | Soak (20-call mixed session) | **0 × 5xx** |
@@ -170,7 +172,7 @@ docker compose --profile test up -d redis-test
 REDIS_HOST=localhost REDIS_PORT=6380 REDIS_SSL=false uv run pytest -m integration
 ```
 
-**210 tests**, ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml).
+**704 tests**, ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml).
 
 ---
 

@@ -1,15 +1,15 @@
 {
   "n": 10,
-  "success_with_correction": 1.0,
-  "success_first_attempt_only": 0.5,
-  "self_correction_delta": 0.5,
+  "success_with_correction": 0.9,
+  "success_first_attempt_only": 0.7,
+  "self_correction_delta": 0.2,
   "results": [
     {
       "id": "path_param",
       "concept": "path parameters",
-      "first_attempt_ok": false,
+      "first_attempt_ok": true,
       "success": true,
-      "attempts": 2
+      "attempts": 1
     },
     {
       "id": "query_param",
@@ -21,30 +21,30 @@
     {
       "id": "pydantic_validation",
       "concept": "pydantic validation",
-      "first_attempt_ok": false,
+      "first_attempt_ok": true,
       "success": true,
-      "attempts": 2
+      "attempts": 1
     },
     {
       "id": "depends",
       "concept": "dependency injection",
-      "first_attempt_ok": false,
+      "first_attempt_ok": true,
       "success": true,
-      "attempts": 2
+      "attempts": 1
     },
     {
       "id": "status_code",
       "concept": "status codes",
-      "first_attempt_ok": false,
+      "first_attempt_ok": true,
       "success": true,
-      "attempts": 2
+      "attempts": 1
     },
     {
       "id": "headers",
       "concept": "headers",
-      "first_attempt_ok": true,
+      "first_attempt_ok": false,
       "success": true,
-      "attempts": 1
+      "attempts": 2
     },
     {
       "id": "error_handler",
@@ -70,9 +70,9 @@
     {
       "id": "form_data",
       "concept": "form data",
-      "first_attempt_ok": true,
-      "success": true,
-      "attempts": 1
+      "first_attempt_ok": false,
+      "success": false,
+      "attempts": 3
     }
   ]
 }
