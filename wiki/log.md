@@ -5,6 +5,12 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-05 — Corpus refresh Part 1: live checks (partly run)
+
+- **Smoke reindex passed** against a local Qdrant v1.18.3 holding the 4,241-point snapshot: 72 chunks, 72 points, `text-dense` (2,048-d, cosine) and `text-sparse`; the restored collection was untouched. It was the first real run of the rewritten `corpus/index.py`.
+- **RAG and Agent evaluations and the categoriser match rates are blocked:** the Gemini key on the Mac is a free-tier project (20 requests a day for `gemini-3.8-flash`); the RAG run used the quota while judging. Next session: a paid project's key (not `fastpilot-prod`). All runs used `OPIK_API_KEY=` empty and the sandboxed runner (no network, no keys).
+- Pages touched: none besides this log; `docs/planning/status.md` carries the next steps.
+
 ## 2026-12-05 — Corpus refresh Part 1: final review fixes
 
 - **`corpus/index.py` rewritten clean** (founder, 5 Dec 2026: "Clean rewrite (Recommended)"; the first version was adapted from course class material). Written from a behaviour specification, the callers and tests, and the Haystack, Qdrant and Voyage docs. Changed behaviour: it refuses an empty document list before touching Qdrant or Voyage; the collection is replaced only when the writer starts (it was dropped when the pipeline was built); it sets `text-dense` (cosine, dimension from settings) and `text-sparse` itself; it reads the Voyage key through `Settings`; it logs its summary instead of printing it. Tests include an end-to-end run against Qdrant's in-memory mode.
