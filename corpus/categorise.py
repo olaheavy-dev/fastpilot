@@ -152,8 +152,8 @@ def categorise(meta: Mapping) -> str | None:
 _CONTEXT_TAG = re.compile(r"<\s*/?\s*context\s*>", re.IGNORECASE)
 
 
-def _neutralise(text: str) -> str:
-    """Stop quoted text from opening or closing our ``<context>`` block."""
+def neutralise(text: str) -> str:
+    """Stop quoted text from opening or closing a ``<context>`` block (the categoriser and golden health use it)."""
     return _CONTEXT_TAG.sub("[context-tag]", text)
 
 
@@ -162,15 +162,15 @@ def build_prompt(kind: str, title: str, text: str, labels: Iterable[str]) -> str
     if kind not in _KIND_NOUN:
         raise ValueError(f"kind must be 'docs' or 'thread', got {kind!r}")
     category_lines = "\n".join(f"- {name}: {CATEGORY_DESCRIPTIONS[name]}" for name in CATEGORIES)
-    label_text = _neutralise(", ".join(labels)) or "(none)"
+    label_text = neutralise(", ".join(labels)) or "(none)"
     return (
         f"You file {_KIND_NOUN[kind]} under exactly one topic category.\n\n"
         f"Categories:\n{category_lines}\n\n"
         f"{QUOTED_MATERIAL_LINE}\n"
         "<context>\n"
         f"Labels: {label_text}\n"
-        f"Title: {_neutralise(title)}\n"
-        f"Text (first {TEXT_EXCERPT_CHARS} characters):\n{_neutralise(text[:TEXT_EXCERPT_CHARS])}\n"
+        f"Title: {neutralise(title)}\n"
+        f"Text (first {TEXT_EXCERPT_CHARS} characters):\n{neutralise(text[:TEXT_EXCERPT_CHARS])}\n"
         "</context>\n\n"
         "Answer with exactly one category name from the list above and nothing else."
     )

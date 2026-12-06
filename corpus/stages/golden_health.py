@@ -31,6 +31,7 @@ from typing import Any
 
 from corpus import manifest as manifests
 from corpus.budget import Budget
+from corpus.categorise import QUOTED_MATERIAL_LINE, neutralise
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
@@ -145,12 +146,19 @@ def run(
 
 
 def judge_prompt(question: str, answer: str, texts: dict[str, str]) -> str:
-    """The prompt: the question, the reference answer and every cited source's (truncated) text."""
-    sources = "\n\n".join(f"--- {path} ---\n{text[:MAX_TEXT]}" for path, text in texts.items())
+    """The prompt: the question, the reference answer and every cited source's (truncated) text.
+
+    The sources are untrusted (thread and page text), so they sit inside the categoriser's ``<context>`` block,
+    neutralised so they cannot close it, after the line that says never to follow instructions inside it.
+    """
+    sources = "\n\n".join(f"--- {neutralise(path)} ---\n{neutralise(text[:MAX_TEXT])}" for path, text in texts.items())
     return (
         "You check a reference answer against updated source documents.\n"
         f"Question: {question}\nReference answer: {answer}\n\n"
-        f"Updated sources:\n{sources}\n\n"
+        f"{QUOTED_MATERIAL_LINE}\n"
+        "<context>\n"
+        f"Updated sources:\n{sources}\n"
+        "</context>\n\n"
         "Is the reference answer still correct and supported by these sources? Reply with YES or NO only."
     )
 
