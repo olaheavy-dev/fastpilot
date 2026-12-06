@@ -2,11 +2,11 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 6 Dec 2026 (production deployed to `sha-11f3052` at about 01:10 UTC: Qdrant v1.18.3 and corpus refresh Part 1; Part 0 merged as infra #182; R2 tokens created; fix for `soupsieve` alerts #139–#141 in review on `fix/soupsieve-alerts`)
+**Updated:** 6 Dec 2026 (production deployed to `sha-11f3052` at about 01:10 UTC: Qdrant v1.18.3 and corpus refresh Part 1; Part 0 merged as infra #182; R2 tokens created; `soupsieve` alerts #139–#141 fixed by #104 and closed; corpus refresh Part 2 started: Task 2.1 done on draft PR #105)
 
 ## Start of the next session
 
-0. **`soupsieve` alerts #139–#141 (6 Dec):** the fix PR (`fix/soupsieve-alerts`) raises `requires-python` to `>=3.11.5` (your choice: ">=3.11.5 (Recommended)"). Production was not exposed (Python 3.12 had `soupsieve` 4.1.4). Merge it, then check the alerts close.
+0. **Corpus refresh Part 2 is in progress on draft PR #105** (branch `feat/corpus-refresh-part2`; your choice, 6 Dec: do Task 2.1 only, hand over the rest). Task 2.1 (schema, store, manifests, budget, stage runner) is done and reviewed. **Next: Tasks 2.2, 2.3, 2.3b, 2.4, 2.5, 2.6, in that order, subagent-driven, on the same branch.** Read the plan's "Part 2 progress (6 Dec 2026)" section on that branch first: it holds the rulings R1–R9 and three follow-ups for Task 2.6. Before starting, merge `main` into the branch (update merge, no rebase). A worktree for it may still exist at `../fastpilot-part2`; remove it with `git worktree remove` if you start fresh.
 1. **Website video, personal-website #161 stage 2:** your choice "Cut inline + demo link (Recommended)". First re-render the cut in personal-website on `main` (`pnpm --filter explainers prepare-footage ~/source/code/portfolio/fastpilot/tools/demo/out`, then `pnpm --filter explainers render:fastpilot-cut`): the rendered cut files were lost when the merge removed the worktree (agent-workflows#69). The demo itself is in `docs/assets/demo/`.
 2. **Deployed 6 Dec** (`sha-11f3052`, Qdrant v1.18.3): watch the site and the backend log over the next day; the answer cache (24-hour lifetime) can serve answers made with the old prompt until about 01:10 UTC on 7 Dec.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
@@ -16,10 +16,10 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-- The `soupsieve` alert fix (`fix/soupsieve-alerts`, agent PR). Dependabot's own security job for `soupsieve` failed on 6 Dec: the alerts were for 2.10, which the lock kept only for Python 3.11.0–3.11.4, and the job checked 4.1.4 instead (`wiki/dependency-updates.md`).
+- **#105 (draft, agent):** corpus refresh Part 2, Task 2.1 only so far; stays draft until Tasks 2.2–2.6 land. Founder merge (Part 2).
 - **New kind, from #77:** one grouped weekly PR moves the `python:3.12-slim` digest in the backend, frontend and runner Dockerfiles together. Merge on green checks. Check that the first one really is a single PR (Dependabot run logs).
 
-Merged on 6 Dec: #99 (corpus refresh Part 1, squash 9760cc9; three Codex rounds, five P2s fixed, one deferred to #100). Infra #182 (Part 0) merged 5 Dec.
+Merged on 6 Dec: #104 (Python floor 3.11.5; cleared `soupsieve` alerts #139–#141, closed 01:25 UTC; Codex clean); #99 (corpus refresh Part 1, squash 9760cc9; three Codex rounds, five P2s fixed, one deferred to #100). Infra #182 (Part 0) merged 5 Dec.
 
 Merged on 5 Dec: #94 (ruff 0.17.5 to 0.17.6); #52 (qdrant/qdrant v1.18.0 to v1.18.3, squash 468cf76) after a local snapshot check (4,241 points, identical hybrid search top 5 on both versions) and a clean Codex review. **Not deployed yet:** production still runs v1.18.0 until the next deploy; `qdrant-client` stays on 1.18.
 
@@ -61,7 +61,7 @@ flowchart LR
 | 2 | #33 corpus refresh design, plan and this file | merged 24 Nov after five Codex rounds; the three plan follow-ups (#34, #35, #36) folded into the plan and design on 25 Nov | done |
 | 3 | Phase 22c go live (infra plan) | done 24 Nov: steps 1 to 7 passed; live at fastpilot.olaheavy.dev | done |
 | 4 | Phase 22d watch, 22e uptime (infra #102) | 22d done 26 Nov (infra#128); 22e step 5 next | founder (infra) |
-| 5 | Corpus refresh build (#29), seven PRs: [plan](../superpowers/plans/2026-11-24-corpus-refresh.md), [diagrams](https://claude.ai/artifact/Wjm2iHjE9zDAYvH1taet5R); plan reworked on 24 Nov after two fresh reviews | Part 0 (infra #182) merged and applied 5 Dec; Part 1 (#99) merged and deployed 6 Dec; Part 2 next; subagent-driven | founder for Parts 0, 1, 2, 3, 5 and the bootstrap lock; agent for Part 4 |
+| 5 | Corpus refresh build (#29), seven PRs: [plan](../superpowers/plans/2026-11-24-corpus-refresh.md), [diagrams](https://claude.ai/artifact/Wjm2iHjE9zDAYvH1taet5R); plan reworked on 24 Nov after two fresh reviews | Part 0 (infra #182) merged and applied 5 Dec; Part 1 (#99) merged and deployed 6 Dec; Part 2 in progress (draft #105, Task 2.1 done); subagent-driven | founder for Parts 0, 1, 2, 3, 5 and the bootstrap lock; agent for Part 4 |
 | 6 | MCP server (#30), with the "About & connect" page in the app, `docs/mcp.md`, and the search-engine work (README, repository topics, a project page on the personal website, the MCP Registry listing) | after the refresh; design first | founder for the hosted part |
 | 7 | Model follow-ups (#31): cost per call, router fallback | backlog | agent |
 | 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | done 28 Nov: demo in `docs/assets/demo/` (#91), the Remotion tool in personal-website (#168); next, the website cut on the FastPilot page (#161 stage 2) | agent for #161 stage 2 (personal-website); founder merge if it adds a dependency |
