@@ -246,7 +246,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 
 ### Task 2.4: build and index; the app reports its settings and corpus
 
-**Files:** Create `corpus/stages/build.py`, `corpus/stages/index.py`, `app/components/vector_names.py`. Modify `app/components/qdrant_hybrid_retriever.py` (import the names), `app/main.py` and its `HealthResponse` (`index_settings`, `corpus`), `deploy/docker-compose.prod.yml` (backend: read-only bind mount `/home/apps/fastpilot-prod/corpus-status` → `/run/fastpilot/corpus`), the infra allow-list note in the PR body (Part 5 updates `check-fastpilot-compose.py`). Test: `tests/corpus/test_build_stage.py`, `tests/test_health.py`.
+**Files:** Create `corpus/stages/build.py`, `corpus/stages/index.py`, `app/components/vector_names.py`. Modify `app/components/qdrant_hybrid_retriever.py` (import the names), `app/main.py` and its `HealthResponse` (`index_settings`, `corpus`). Not `deploy/docker-compose.prod.yml` (founder, 6 Dec 2026: "Move it to Part 5"): the read-only bind mount of the status folder lands with the updater, in a small FastPilot PR merged with Part 5; until then `/health` reports `tag: null` (the missing-file case). Test: `tests/corpus/test_build_stage.py`, `tests/test_health.py`.
 
 **Interfaces:**
 - Consumes: `corpus.build.load_documents` (with `require_all_sources=True`), `corpus.categorise.categorise_documents(docs, *, call, cache, max_calls)` (through an adapter: threads need `body` and `labels`; see Notes for Part 2), `corpus.index.build_index`.
@@ -391,6 +391,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 **Files (infra):**
 - Create: `templates/fastpilot-index-updater/fastpilot-index-updater.sh`, `fastpilot-index-updater.service`, `fastpilot-index-updater.timer`; `scripts/fixtures/fastpilot-corpus-index.json` (the shared fixture)
 - Create: `scripts/deploy-fastpilot-index-updater.sh` (dry run by default; `SOLOFORGE_CONFIRM_FASTPILOT_INDEX_UPDATER=yes-deploy-fastpilot-index-updater`)
+- **FastPilot companion PR** (founder, 6 Dec 2026: "Move it to Part 5"), merged together with this one: `deploy/docker-compose.prod.yml`, backend service, a read-only bind mount `/home/apps/fastpilot-prod/corpus-status` → `/run/fastpilot/corpus` (where `Settings.corpus_status_path` reads `status.json`). The updater writes `status.json` **world-readable (`0644`)** in a folder the backend can traverse, because the backend runs without root and with all capabilities dropped (`cap_drop: [ALL]`), so it cannot read a root-only file.
 - Modify: `scripts/deploy-fastpilot.sh` and `scripts/restore-fastpilot-index.sh` (take the shared lock `/home/apps/fastpilot-prod/.index.lock` with `flock`), `scripts/check-fastpilot-compose.py` (allow the backend's read-only `corpus-status` mount), `scripts/check-app-scripts.sh` (tests), `wiki/fastpilot-production.md` (updater, rollback, the manual check now), `wiki/log.md`, `wiki/plan/phase-22-fastpilot-production.md`
 
 **Interfaces:**
@@ -425,7 +426,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
   - `failed_tag_not_retried` (only content failures are recorded; a newer `seq` is still tried);
   - `wrong_collection_name_refused`;
   - `read_token_never_printed` (dry run and errors never show it; `r2-read.env` mode 600; passed to the S3 client container with `--env-file`, never as an argument);
-  - `status_file_written_every_run` (`ok`, `skipped: <reason>`, `failed: <reason>`);
+  - `status_file_written_every_run` (`ok`, `skipped: <reason>`, `failed: <reason>`; mode `0644`, so the backend, without root and with all capabilities dropped, can read it through its read-only mount);
   - `timer_is_daily_at_quiet_hour` (`OnCalendar=*-*-* 04:30 Europe/London`, `RandomizedDelaySec=30m`, `Persistent=true`);
   - `unit_is_hardened` (`ProtectSystem=strict`, `ReadWritePaths=/home/apps/fastpilot-prod`, `PrivateTmp=yes`, `NoNewPrivileges=yes`).
 - [ ] **Step 2: Run** `./scripts/check-app-scripts.sh`. Expected: FAIL.

@@ -77,8 +77,6 @@ services:
       ALLOW_LOCAL_EXECUTOR: "false"
     volumes:
       - runner_sock:/run/fastpilot
-      # status.json from the index updater (corpus refresh, Part 5); /health reports the tag and time from it
-      - /home/apps/fastpilot-prod/corpus-status:/run/fastpilot/corpus:ro
     networks: [fp_data, fp_app]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
