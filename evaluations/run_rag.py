@@ -1,0 +1,153 @@
+"""Score the golden questions through a running backend's ``POST /query`` (the published image in a refresh).
+
+Each valid golden question is asked with the cache off. An answer that does not count (``rate_limited``,
+``refused`` or ``fallback_used`` true in its metadata, or no contexts) is asked once more; if it happens again
+the run fails with ``EvaluationContaminated`` and the answer is never scored. Scoring uses the same
+instruments as the Week-4 baseline: the v3 decomposed Gemini judge (faithfulness, completeness) and the
+deterministic Voyage rerank metric (coverage), so a number here is comparable with the old ones.
+
+``RagResult.collection`` is the collection every answer's metadata reported (``CollectionMismatch`` when they
+disagree), so the caller can check that each backend answered from the collection it was asked about.
+Errors carry question ids only, never question or answer text.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from typing import Any
+
+import requests
+
+from evaluations import golden as golden_module
+from evaluations.golden import Golden
+
+THRESHOLD = 0.5  # Voyage rerank relevance threshold (the same as the semantic metrics)
+ANSWER_CALLS = 2  # Gemini calls behind one answer (classify and generate); the cost is read from the metadata
+JUDGE_CALLS = 4  # claim extraction and verification, criteria extraction and check
+USD_PER_JUDGE_CALL = 0.003  # an estimate; Task 2.6 Step 5 measures the real figure
+QUERY_TIMEOUT_SECONDS = 180
+
+Post = Callable[[str, dict], dict]
+Judge = Callable[[str, str, str, list[str]], dict]
+Coverage = Callable[[str, list[str]], float]
+
+
+class EvaluationContaminated(RuntimeError):
+    """An answer that does not count came back twice for the same question."""
+
+
+class CollectionMismatch(RuntimeError):
+    """The answers did not all come from one collection."""
+
+
+@dataclass(frozen=True)
+class QScore:
+    faithfulness: float
+    coverage: float
+    completeness: float  # reported only, never compared
+
+    def to_dict(self) -> dict[str, float]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class RagResult:
+    per_question: dict[str, QScore]
+    collection: str
+
+
+def http_post(url: str, payload: dict) -> dict:
+    response = requests.post(url, json=payload, timeout=QUERY_TIMEOUT_SECONDS)
+    response.raise_for_status()
+    return response.json()
+
+
+def does_not_count(body: dict[str, Any]) -> bool:
+    meta = body.get("metadata") or {}
+    return bool(meta.get("rate_limited") or meta.get("refused") or meta.get("fallback_used")) or not body.get(
+        "contexts"
+    )
+
+
+def _default_judge(judge_model: str) -> Judge:
+    from evaluations.instruments.decomposed_judge import judge_answer
+
+    def judge(question: str, answer: str, reference: str, contexts: list[str]) -> dict:
+        return judge_answer("v3", question, answer, reference, contexts, judge_model=judge_model)
+
+    return judge
+
+
+def _default_coverage() -> Coverage:
+    from evaluations.instruments import eval_common as ec
+    from evaluations.instruments.semantic_metrics import greedy_match_fraction
+
+    client = ec.voyage_client()
+
+    def coverage(reference: str, contexts: list[str]) -> float:
+        return greedy_match_fraction(client, ec.split_sentences(reference), contexts, THRESHOLD)[0]
+
+    return coverage
+
+
+def run(
+    golden: Golden,
+    *,
+    valid_ids: list[str],
+    base_url: str,
+    judge_model: str,
+    budget: Any,
+    post: Post | None = None,
+    judge: Judge | None = None,
+    coverage: Coverage | None = None,
+) -> RagResult:
+    """Ask and score every question of ``valid_ids`` against ``base_url``. ``BudgetExceeded`` is not caught."""
+    post = post or http_post
+    references = golden_module.reference_answers(golden)  # fails clearly without the private full file
+    questions = golden_module.by_id(golden)
+    judge = judge or _default_judge(judge_model)
+    coverage = coverage or _default_coverage()
+    results: dict[str, QScore] = {}
+    collections: set[str] = set()
+    for qid in valid_ids:
+        question = questions[qid]["question"]
+        for attempt in (1, 2):
+            body = post(f"{base_url}/query", {"query": question, "use_cache": False})
+            meta = body.get("metadata") or {}
+            budget.charge(
+                model_calls=ANSWER_CALLS, usd=float(meta.get("cost_usd") or 0.0)
+            )
+            if not does_not_count(body):
+                break
+            if attempt == 2:
+                raise EvaluationContaminated(f"evaluation contaminated at {qid}")
+        collections.add(str(meta.get("collection") or ""))
+        contexts = [c.get("content", "") for c in body["contexts"]]
+        judged = judge(question, body["answer"], references[qid], contexts)
+        budget.charge(model_calls=JUDGE_CALLS, usd=JUDGE_CALLS * USD_PER_JUDGE_CALL)
+        results[qid] = QScore(
+            faithfulness=float(judged["faithfulness"]),
+            coverage=float(coverage(references[qid], contexts)),
+            completeness=float(judged["completeness"]),
+        )
+    if len(collections) != 1 or "" in collections:
+        raise CollectionMismatch("the answers did not report one collection")
+    return RagResult(per_question=results, collection=collections.pop())
+
+
+class NoBudget:
+    """A budget that counts nothing: the by-hand scripts have no spend limit, only the refresh does."""
+
+    def charge(self, model_calls: int = 0, usd: float = 0, embed_tokens: int = 0) -> None:
+        return None
+
+
+def aggregate(result: RagResult) -> dict[str, float]:
+    """The mean of each metric over the questions scored."""
+    rows = list(result.per_question.values())
+    return {
+        "faithfulness": round(sum(r.faithfulness for r in rows) / len(rows), 4),
+        "answer_coverage": round(sum(r.coverage for r in rows) / len(rows), 4),
+        "completeness": round(sum(r.completeness for r in rows) / len(rows), 4),
+    }

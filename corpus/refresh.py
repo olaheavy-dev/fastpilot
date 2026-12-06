@@ -26,7 +26,7 @@ from pathlib import Path
 
 from corpus.budget import Budget, BudgetExceeded
 from corpus.config import RefreshConfig
-from corpus.manifest import STAGES, Manifest, StageNotReady, clear_from, require_ok, write
+from corpus.manifest import STAGES, Manifest, StageNotReady, clear_from, read, require_ok, write
 from corpus.schema import TAG_RE
 from corpus.store import RUN_ID_RE
 
@@ -172,7 +172,21 @@ def _run_stage(stage: str, ctx: StageContext) -> Manifest:
     if not isinstance(result, Manifest) or result.stage != stage or result.run_id != cfg.run_id:
         print(f"stage={stage} failed: it returned a manifest for another stage or run", file=sys.stderr)
         return _failed(stage, cfg, started, reason="bad-manifest")
-    return replace(result, started=started, finished=_now())
+    # Every manifest records the spend so far, so a later ``--stage`` run (another process) carries it forward (R8).
+    return replace(result, details={**result.details, "spent": ctx.budget.spent()}, started=started, finished=_now())
+
+
+def _carry_spend_forward(first: str, ctx: StageContext) -> None:
+    """Seed the budget from the ``ok`` manifest of the stage before ``first``, when this run has one (R8)."""
+    position = STAGES.index(first)
+    if position == 0:
+        return
+    try:
+        earlier = read(STAGES[position - 1], ctx.cfg.work_dir)
+    except ValueError:
+        return  # the stage's own ``require_ok`` reports an unreadable manifest
+    if earlier is not None and earlier.run_id == ctx.cfg.run_id and isinstance(earlier.details.get("spent"), dict):
+        ctx.budget.seed(earlier.details["spent"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -193,6 +207,7 @@ def main(argv: list[str] | None = None) -> int:
     if missing:
         print(f"stages not built yet: {', '.join(missing)}", file=sys.stderr)
         return EXIT_USAGE
+    _carry_spend_forward(stages[0], ctx)
     for stage in stages:
         # An interrupted earlier attempt may have left an ``ok`` for this stage or a later one; a later stage
         # must never read it as this attempt's work.

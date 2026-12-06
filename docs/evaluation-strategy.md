@@ -149,14 +149,18 @@ or agent self-correction does not fail the build.
 *Corrected 28 Nov 2026: this paragraph said the scripts "run in CI" and fail the
 build. They do not (CLAUDE.md rule 8; `wiki/log.md`).*
 
-**Run local evaluations with Opik switched off:** `OPIK_API_KEY= uv run python scripts/05_run_rag_eval.py`
-(and the same for `06_run_agent_eval.py`). `05` builds the real app, and the app's start-up registers the
+**Run local evaluations with Opik switched off:** both scripts are thin wrappers over `evaluations/run_rag.py`
+and `evaluations/run_agent.py` (the code the monthly corpus refresh runs against the published images). They
+call a **running** backend over HTTP (`--base-url`, default `http://localhost:8000`, or `FASTPILOT_EVAL_URL`),
+so start the backend with an empty Opik key: `OPIK_API_KEY= uv run uvicorn app.main:app`, then
+`uv run python scripts/05_run_rag_eval.py` (and `06_run_agent_eval.py`). The app's start-up registers the
 branch's prompt templates in Opik's prompt library as a new version. Production fetches the *latest*
-version (60-second cache), so a run from a checkout whose `.env` holds the production Opik key would put
-an unmerged prompt in front of live users within a minute. With an empty key, `configure_opik` leaves
-Opik off, `register_prompts` does nothing, and the app uses the templates in the checkout. `06` does not
-run the app's start-up, but keep its traces out of production's Opik project the same way. `05` needs no
-`QDRANT_API_KEY`, so it runs against a local Qdrant without a key.
+version (60-second cache), so a backend started from a checkout whose `.env` holds the production Opik key
+would put an unmerged prompt in front of live users within a minute. With an empty key, `configure_opik`
+leaves Opik off, `register_prompts` does nothing, and the app uses the templates in the checkout. The
+backend needs no `QDRANT_API_KEY` against a local Qdrant. Answers that hit a limit, used the fallback model
+or have no contexts are asked once more and otherwise stop the run (`/query` metadata reports `rate_limited`,
+`refused`, `fallback_used` and the `collection` that answered).
 
 ## Known Limitations
 

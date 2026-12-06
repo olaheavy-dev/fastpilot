@@ -1,0 +1,179 @@
+"""Stage 8, ``decide``: the gate. ``ok`` only when every floor holds and the new corpus is no real drop.
+
+The rules (Global Constraints):
+
+* Floors, always: RAG faithfulness and answer coverage each at least 0.90, Agent success at least 0.80.
+* Dip rule: when the new corpus scores below the baseline on any of the three, both corpora were scored once
+  more side by side (the ``evaluate`` stage did it and recorded it). The run is blocked only if the new one is
+  worse on **both** runs: faithfulness or coverage lower by more than 0.03, or Agent success lower by 2 or
+  more tasks (the ten Agent tasks move in steps of 0.10, so one chance failure never blocks).
+* Means are always taken over the same ``valid_ids`` on both sides, from the per-question scores. The Agent
+  tasks are the ``agent:<id>`` entries of ``per_question``.
+* No baseline fails closed, unless the one-off ``--bootstrap-baseline`` run asks for floors only.
+
+A ``Decision`` holds reason codes only (never question or answer text), so it is safe in an issue body.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+from corpus import manifest as manifests
+from corpus.config import RefreshConfig
+from corpus.manifest import Manifest
+from corpus.refresh import StageContext, register_stage
+from corpus.schema import MissingScore, Scores
+
+STAGE = "decide"
+AGENT_PREFIX = "agent:"
+_EPS = 1e-9
+
+
+@dataclass(frozen=True)
+class Decision:
+    status: Literal["ok", "failed"]
+    reasons: list[str] = field(default_factory=list)
+
+
+def agent_ids(scores: Scores) -> list[str]:
+    return [qid for qid in scores.per_question if qid.startswith(AGENT_PREFIX)]
+
+
+@dataclass(frozen=True)
+class _Figures:
+    faithfulness: float
+    coverage: float
+    agent_ok: int  # tasks that succeeded
+    agent_n: int
+
+    @property
+    def agent_rate(self) -> float:
+        return self.agent_ok / self.agent_n
+
+
+def _figures(scores: Scores, valid_ids: list[str], tasks: list[str]) -> _Figures:
+    if not tasks:
+        raise MissingScore("no Agent task scores")
+    rag = scores.mean(valid_ids)
+    agent = scores.mean(tasks)
+    return _Figures(
+        faithfulness=rag["faithfulness"],
+        coverage=rag["coverage"],
+        agent_ok=round(agent["success"] * len(tasks)),
+        agent_n=len(tasks),
+    )
+
+
+def figures(scores: Scores, valid_ids: list[str], tasks: list[str]) -> dict[str, float]:
+    """The three compared figures as a plain dict (the manifest records them); raises ``MissingScore``."""
+    f = _figures(scores, valid_ids, tasks)
+    return {"faithfulness": f.faithfulness, "coverage": f.coverage, "agent_success": f.agent_rate}
+
+
+def is_dip(new: Scores, current: Scores, valid_ids: list[str]) -> bool:
+    """True when the new corpus is below the baseline on any of the three compared figures, however slightly."""
+    tasks = agent_ids(new)
+    a, b = _figures(new, valid_ids, tasks), _figures(current, valid_ids, tasks)
+    return a.faithfulness < b.faithfulness - _EPS or a.coverage < b.coverage - _EPS or a.agent_ok < b.agent_ok
+
+
+def _worse(new: Scores, current: Scores, valid_ids: list[str], cfg: RefreshConfig) -> bool:
+    """A real drop: faithfulness or coverage lower by more than the margin, or the Agent lower by enough tasks."""
+    tasks = agent_ids(new)
+    a, b = _figures(new, valid_ids, tasks), _figures(current, valid_ids, tasks)
+    return (
+        b.faithfulness - a.faithfulness > cfg.dip_rag_max + _EPS
+        or b.coverage - a.coverage > cfg.dip_rag_max + _EPS
+        or b.agent_ok - a.agent_ok >= cfg.dip_agent_tasks
+    )
+
+
+def _floors(f: _Figures, cfg: RefreshConfig) -> list[str]:
+    reasons = []
+    if f.faithfulness < cfg.min_faithfulness - _EPS:
+        reasons.append("floor-faithfulness")
+    if f.coverage < cfg.min_coverage - _EPS:
+        reasons.append("floor-coverage")
+    if f.agent_rate < cfg.min_agent_success - _EPS:
+        reasons.append("floor-agent")
+    return reasons
+
+
+def _config() -> RefreshConfig:
+    return RefreshConfig(work_dir=Path("."), run_id="")  # only the gate numbers are read
+
+
+def decide(
+    new: Scores,
+    current: Scores | None,
+    rerun: Callable[[], tuple[Scores, Scores] | None],
+    *,
+    valid_ids: list[str],
+    cfg: RefreshConfig | None = None,
+    allow_no_baseline: bool = False,
+) -> Decision:
+    """Apply the gate. ``rerun()`` returns the second side-by-side ``(new, current)`` and is called at most once."""
+    cfg = cfg or _config()
+    try:
+        figs = _figures(new, valid_ids, agent_ids(new))
+        reasons = _floors(figs, cfg)
+        if reasons:
+            return Decision("failed", reasons)
+        if current is None:
+            return Decision("ok") if allow_no_baseline else Decision("failed", ["no-baseline"])
+        if not is_dip(new, current, valid_ids):
+            return Decision("ok")
+        second = rerun()  # any dip is scored side by side once more, even one that is small on this run
+        if second is None:
+            return Decision("failed", ["rerun-missing"])
+        blocked = _worse(new, current, valid_ids, cfg) and _worse(*second, valid_ids, cfg)
+        return Decision("failed", ["regression"]) if blocked else Decision("ok")
+    except MissingScore:
+        return Decision("failed", ["missing-score"])
+
+
+# --- the adapter ---
+
+
+def stage(ctx: StageContext) -> Manifest:
+    """The runner's entry: read what ``evaluate`` recorded and decide; pass the report's inputs on to publish."""
+    cfg = ctx.cfg
+    evaluated = manifests.require_ok(STAGE, cfg.work_dir, cfg.run_id)
+    if evaluated is None or evaluated.stage != "evaluate":
+        raise RuntimeError("decide needs the ok evaluate manifest of this run")
+    d: dict[str, Any] = evaluated.details
+    new = Scores.from_dict(d["scores"])
+    current = Scores.from_dict(d["baseline_scores"]) if d.get("baseline_scores") else None
+    recorded = d.get("rerun")
+
+    def rerun() -> tuple[Scores, Scores] | None:
+        if not recorded:
+            return None
+        return Scores.from_dict(recorded["new"]), Scores.from_dict(recorded["current"])
+
+    valid_ids = list(d["valid_ids"])
+    decision = decide(new, current, rerun, valid_ids=valid_ids, cfg=cfg)
+    details: dict[str, Any] = {
+        "reasons": decision.reasons,
+        "scores": d["scores"],
+        "baseline_scores": d.get("baseline_scores"),
+        "valid_ids": valid_ids,
+        "stale": d.get("stale", []),
+        "golden_sha256": d["golden_sha256"],
+        "rerun": recorded,
+    }
+    try:
+        details["means"] = figures(new, valid_ids, agent_ids(new))
+        if current is not None:
+            details["baseline_means"] = figures(current, valid_ids, agent_ids(new))
+    except MissingScore:
+        pass  # the decision already failed closed on it
+    if decision.status == "failed":
+        details["reason"] = "gate"
+    return Manifest(stage=STAGE, run_id=cfg.run_id, status=decision.status, details=details)
+
+
+register_stage(STAGE, stage)

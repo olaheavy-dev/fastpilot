@@ -226,6 +226,30 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
     )
     assert healthy.status == "ok" and healthy.details["valid"] == ["Q1"]
 
+    # evaluate (Task 2.6): the bootstrap's report has one score row and no Agent scores, and its chunker is "1".
+    # That is the settings-migration path: the baseline is rescored (not trusted) and the stage reads every field.
+    import hashlib
+
+    from test_evaluate import SNAPSHOT, TASKS, FakeBackends, FakeQdrant, World, golden
+    from test_evaluate import run as evaluate_run
+
+    from corpus.store import FakeStore as _FakeStore
+
+    snap_version = replace(previous.version, snapshot_sha256=hashlib.sha256(SNAPSHOT).hexdigest())
+    boot = replace(previous, version=snap_version)
+    fingerprint = {**previous.index_settings, "chunker_version": "2"}
+    assert previous.index_settings["chunker_version"] == "1"
+    snaps = _FakeStore()
+    snaps.put(f"corpus/{snap_version.tag}/rag_accelerator_capstone_final.snapshot", SNAPSHOT)
+    one_golden = replace(golden(), questions=golden().questions[:1])
+    world = World({"new": [(0.95, 0.95, 10)], "prev": [(0.95, 0.95, 10)]})
+    scored, _, qdrant = evaluate_run(
+        cfg, world, previous=boot, valid_ids=["q1"], backends=FakeBackends(fingerprint), store=snaps,
+        qdrant=FakeQdrant(), g=one_golden,
+    )
+    assert scored.status == "ok" and scored.details["settings_migration"] is True
+    assert scored.details["rescored_previous"] is True and len(TASKS) == 10
+
 
 # --- the adapter and the live probe ------------------------------------------------------------------------
 

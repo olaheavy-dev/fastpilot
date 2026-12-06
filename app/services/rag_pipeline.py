@@ -19,6 +19,7 @@ import asyncio
 import logging
 import os
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -32,6 +33,11 @@ logger = logging.getLogger(__name__)
 
 # Let Haystack emit content traces when Opik is wired up.
 os.environ.setdefault("HAYSTACK_CONTENT_TRACING_ENABLED", "true")
+
+
+# Whether the last ``generate`` call of the current request answered with the fallback model. A context variable
+# (not an attribute) because one pipeline serves many requests at once; each request has its own value.
+generation_fell_back: ContextVar[bool] = ContextVar("generation_fell_back", default=False)
 
 
 @dataclass
@@ -190,6 +196,7 @@ class ProductionRAGPipeline:
     async def generate(self, query: str, contexts: list[Document], prompt_messages: list[ChatMessage]) -> str:
         if not self.ready:
             raise RuntimeError("RAG pipeline not ready.")
+        generation_fell_back.set(False)
         loop = asyncio.get_running_loop()
         original_error: Optional[Exception] = None
         for attempt in range(2):
@@ -208,6 +215,7 @@ class ProductionRAGPipeline:
                 raise
         try:
             result = await loop.run_in_executor(None, lambda: self.fallback_generator.run(messages=prompt_messages))
+            generation_fell_back.set(True)
             update_current_span(metadata={"fallback_used": True, "original_error": str(original_error)})
             return result["replies"][0].text
         except Exception as exc:  # noqa: BLE001

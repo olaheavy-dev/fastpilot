@@ -221,3 +221,44 @@ def test_a_rerun_clears_stale_manifests_from_this_stage_on(tmp_path: Path):
     assert all(read(stage, tmp_path) is None for stage in STAGES[2:])
     assert refresh.main(_argv(tmp_path, "--stage", "publish")) == 1  # not ready: nothing stale to build on
     assert "publish" not in calls
+
+
+# --- R8: spend carries forward in the manifests ------------------------------------------------------------
+
+
+def test_each_manifest_records_the_spend_so_far(tmp_path: Path):
+    def spender(name: str, calls: int):
+        def stage(ctx: refresh.StageContext) -> Manifest:
+            ctx.budget.charge(model_calls=calls)
+            return Manifest(stage=name, run_id=ctx.cfg.run_id, status="ok")
+
+        return stage
+
+    for name in STAGES:
+        refresh.register_stage(name, spender(name, 3))
+    assert refresh.main(_argv(tmp_path, "--until", "fetch")) == 0
+    assert read("check-changes", tmp_path).details["spent"]["model_calls"] == 3
+    assert read("fetch", tmp_path).details["spent"]["model_calls"] == 6
+
+
+def test_a_separate_stage_run_starts_from_the_spend_already_recorded(tmp_path: Path):
+    seen: list[float] = []
+
+    def stage_for(name: str):
+        def stage(ctx: refresh.StageContext) -> Manifest:
+            seen.append(ctx.budget.spent()["model_calls"])
+            ctx.budget.charge(model_calls=100)
+            return Manifest(stage=name, run_id=ctx.cfg.run_id, status="ok")
+
+        return stage
+
+    for name in STAGES:
+        refresh.register_stage(name, stage_for(name))
+    assert refresh.main(_argv(tmp_path, "--until", "fetch")) == 0  # 200 calls spent
+    assert refresh.main(_argv(tmp_path, "--stage", "validate")) == 0
+    assert seen == [0, 100, 200]
+    assert read("validate", tmp_path).details["spent"]["model_calls"] == 300
+    # 400 is the limit: the next separate run crosses it although it spent only 100 itself
+    assert refresh.main(_argv(tmp_path, "--stage", "build")) == 0
+    assert refresh.main(_argv(tmp_path, "--stage", "index")) == 1
+    assert read("index", tmp_path).details["reason"] == "budget"

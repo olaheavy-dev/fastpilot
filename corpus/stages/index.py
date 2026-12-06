@@ -92,6 +92,22 @@ class QdrantHttp:
             self.session.delete(f"{base}/{name}", headers=self.headers, timeout=60)  # keep Qdrant's disk clear
         return size
 
+    def restore(self, collection: str, snapshot: Path) -> None:
+        """Restore a snapshot file as ``collection`` (created if absent); the snapshot wins (``priority=snapshot``)."""
+        with snapshot.open("rb") as handle:
+            response = self.session.post(
+                f"{self.url}/collections/{collection}/snapshots/upload",
+                params={"priority": "snapshot", "wait": "true"},
+                headers=self.headers,
+                files={"snapshot": (snapshot.name, handle)},
+                timeout=SNAPSHOT_TIMEOUT_SECONDS,
+            )
+        response.raise_for_status()
+
+    def delete_collection(self, collection: str) -> None:
+        response = self.session.delete(f"{self.url}/collections/{collection}", headers=self.headers, timeout=60)
+        response.raise_for_status()
+
 
 def index_dir(cfg: RefreshConfig) -> Path:
     return cfg.work_dir / "index"

@@ -45,6 +45,17 @@ class Budget:
         if over:
             raise BudgetExceeded(f"spend limit crossed: {', '.join(over)}", int(self._spent["model_calls"]))
 
+    def seed(self, spent: dict) -> None:
+        """Start from the totals an earlier process recorded (a ``--stage`` run carries the spend forward).
+
+        Unknown or non-numeric entries are ignored; the totals are not checked against the limits here, the
+        next ``charge`` does that.
+        """
+        for name in self._spent:
+            value = spent.get(name)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
+                self._spent[name] = value
+
     def spent(self) -> dict[str, float]:
         """The totals so far, for the manifest."""
         return dict(self._spent)
