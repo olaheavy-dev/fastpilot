@@ -913,3 +913,14 @@ def test_run_summary_survives_odd_manifests(tmp_path):
         refresh._summarise(RefreshConfig(work_dir=tmp_path, run_id="r"))
     finally:
         module.write = original
+
+
+def test_every_warning_code_publish_records_is_known():
+    """M-h: a warning publish records but ``WARNING_CODES`` lacks would be dropped from every output."""
+    import re
+
+    from corpus.issues import WARNING_CODES
+
+    source = Path(publish.__file__).read_text(encoding="utf-8")
+    recorded = set(re.findall(r'warnings\.append\("([a-z-]+)"\)', source))
+    assert "manifests-not-uploaded" in recorded and recorded <= WARNING_CODES

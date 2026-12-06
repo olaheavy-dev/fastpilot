@@ -23,7 +23,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from corpus.build import _parse_frontmatter
+from corpus.build import parse_frontmatter
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
@@ -99,7 +99,7 @@ def _check_docs(
         converted, _reason = process_html_file(html_file, docs_dir)
         if converted is not None:
             bodies[rel.parent.as_posix() if rel.name == "index.html" else rel.with_suffix("").as_posix()] = (
-                _parse_frontmatter(converted)[1]
+                parse_frontmatter(converted)[1]
             )
     counts = {"docs_html": len(files), "docs_pages": len(bodies)}
 

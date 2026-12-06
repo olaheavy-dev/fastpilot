@@ -8,7 +8,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from github_fakes import write_fetched  # noqa: F401
+from github_fakes import write_fetched
 
 from corpus import refresh
 from corpus.config import RefreshConfig
@@ -345,33 +345,61 @@ def test_live_probe_template_latest_is_the_release_tag(cfg):
         LiveProbe(cfg, session=FakeSession({url: FakeResponse(payload={})})).template_latest()
 
 
-def test_live_probe_docs_hashes_read_the_sitemap_and_convert(cfg):
+def mirror_probe(cfg, site) -> LiveProbe:
+    return LiveProbe(cfg, session=site, sleep=lambda _: None)
+
+
+def test_live_probe_docs_hashes_crawl_like_the_fetch_and_convert(cfg):
+    """I1: check-changes lists pages with the fetch's own mirror, so the two can never disagree on the page set."""
+    from test_docs_mirror import BASE, Site, html
+
     page = (FIXTURES / "may" / "raw" / "fastapi-docs" / "tutorial" / "first-steps" / "index.html").read_bytes()
-    base = "https://fastapi.tiangolo.com/"
-    sitemap = (
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
-        f"<url><loc>{base}tutorial/first-steps/</loc></url>"
-        f"<url><loc>{base}es/tutorial/first-steps/</loc></url>"
-        "</urlset>"
-    )
-    session = FakeSession(
-        {
-            base + "sitemap.xml": FakeResponse(sitemap.encode()),
-            base + "tutorial/first-steps/": FakeResponse(page),
-        }
-    )
-    hashes = LiveProbe(cfg, session=session).docs_markdown_hashes()
-    assert list(hashes) == ["official_docs::tutorial/first-steps/index.md"]
-    assert not any("/es/" in call for call in session.calls)
+    site = Site({BASE: html("tutorial/first-steps/", "es/tutorial/first-steps/"), BASE + "tutorial/first-steps/": page})
+    hashes = mirror_probe(cfg, site).docs_markdown_hashes()
+    assert "official_docs::tutorial/first-steps/index.md" in hashes
+    assert not any("/es/" in call for call in site.calls)
+    assert all(kwargs.get("allow_redirects") is False for kwargs in site.kwargs)  # redirects are followed by hand
+
+
+def test_check_changes_and_fetch_share_one_page_lister():
+    from corpus.sources import docs_mirror
+
+    assert check_changes.DOCS_BASE_URL is docs_mirror.DOCS_BASE_URL
+    assert not hasattr(check_changes, "_LANGUAGE_DIR") and not hasattr(check_changes, "_LOC")
+
+
+def test_live_probe_never_writes_or_asks_outside_the_docs(cfg, tmp_path, monkeypatch):
+    """A ``..`` link cannot climb out of the scratch folder, and only the docs host is ever asked."""
+    import tempfile
+
+    from test_docs_mirror import BASE, Site, html
+
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    site = Site({BASE: html("../../../../escape/", "%2e%2e/%2e%2e/escape2/", "a/../../b/"), BASE + "escape/": html()})
+    mirror_probe(cfg, site).docs_markdown_hashes()
+    assert all(call.startswith(BASE) for call in site.calls)
+    assert [p.name for p in tmp_path.iterdir()] == ["scratch"] and list(scratch.iterdir()) == []
+
+
+def test_live_probe_never_requests_an_off_host_redirect(cfg):
+    from test_docs_mirror import BASE, Page, Site, html
+
+    site = Site({BASE: html("moved/"), BASE + "moved/": Page(b"", 302, {"Location": "https://evil.example/x/"})})
+    mirror_probe(cfg, site).docs_markdown_hashes()
+    assert not any("evil.example" in call for call in site.calls)
 
 
 def test_live_probe_refuses_an_oversized_page(tmp_path: Path):
-    cfg = RefreshConfig(work_dir=tmp_path, run_id="run-1", max_page_mb=0)
-    base = "https://fastapi.tiangolo.com/"
-    sitemap = f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{base}a/</loc></url></urlset>'
-    session = FakeSession({base + "sitemap.xml": FakeResponse(sitemap.encode()), base + "a/": FakeResponse(b"x")})
-    with pytest.raises(RuntimeError, match="page"):
-        LiveProbe(cfg, session=session).docs_markdown_hashes()
+    from test_docs_mirror import BASE, Site, html
+
+    from corpus.sources.docs_mirror import MirrorError
+
+    cfg = RefreshConfig(work_dir=tmp_path, run_id="run-1", max_page_mb=1)
+    site = Site({BASE: html("big/"), BASE + "big/": b"x" * (1024 * 1024 + 1)})
+    with pytest.raises(MirrorError, match="page cap"):
+        mirror_probe(cfg, site).docs_markdown_hashes()
 
 
 def test_live_recent_selection_is_what_the_selection_rules_pick_today(cfg):

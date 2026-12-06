@@ -21,30 +21,30 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
 import tempfile
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
 
-from corpus.build import _parse_frontmatter
+from corpus.build import parse_frontmatter
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus, load
 from corpus.refresh import StageContext, register_stage
 from corpus.schema import latest_published
-from corpus.sources import template
+from corpus.sources import docs_mirror, template
 from corpus.sources.docs_html import collect_html_files, process_html_file
+from corpus.sources.docs_mirror import DOCS_BASE_URL
 from corpus.sources.github import Client, make_session
 from corpus.stages import fetch
 from corpus.store import CorpusStore, FakeStore
 
 STAGE = "check-changes"
 DOCS_PREFIX = "official_docs::"
-DOCS_BASE_URL = "https://fastapi.tiangolo.com/"
-_LANGUAGE_DIR = re.compile(r"^[a-z]{2}(-[a-z]+)?$")  # translated copies of the docs (es/, pt/, zh-hant/)
-_LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>")
+__all__ = ["DOCS_BASE_URL", "ChangeProbe", "FixtureProbe", "LiveProbe", "markdown_hashes", "run", "stage"]
 _TIMEOUT_SECONDS = 30
 _MB = 1024 * 1024
 
@@ -103,14 +103,19 @@ def markdown_hashes(raw_dir: Path) -> dict[str, str]:
         converted, _reason = process_html_file(html_file, raw_dir)
         if converted is None:
             continue  # a page the converter skips is not a docs page of the corpus either
-        _meta, body = _parse_frontmatter(converted)
+        _meta, body = parse_frontmatter(converted)
         key = DOCS_PREFIX + html_file.relative_to(raw_dir).with_suffix(".md").as_posix()
         hashes[key] = hashlib.sha256(body.encode("utf-8")).hexdigest()
     return hashes
 
 
 class LiveProbe:
-    """The network side, kept thin: the docs site, GitHub's release API and the recent thread selection."""
+    """The network side, kept thin: the docs site, GitHub's release API and the recent thread selection.
+
+    The docs pages are listed and downloaded by the fetch stage's own mirror (``corpus.sources.docs_mirror``),
+    into a temporary folder: the same host-only crawl, path normalisation, hand-followed redirects and page and
+    site caps, so check-changes and fetch can never disagree on the page set or on the safety rules.
+    """
 
     def __init__(
         self,
@@ -120,48 +125,28 @@ class LiveProbe:
         token: str | None = None,
         github: Client | None = None,
         now: datetime | None = None,
+        delay: float = 0.1,
+        sleep: Callable[[float], None] = time.sleep,
     ):
         self.cfg = cfg
         self.github = github
         self.now = now  # the recent window ends here (default: the real time)
-        if session is None:
-            import requests
-
-            session = requests.Session()
-        self.session = session
+        self.session = session if session is not None else docs_mirror.make_session()
         self.token = token if token is not None else os.environ.get("GITHUB_TOKEN", "")
-
-    def _get(self, url: str, limit_mb: int, headers: dict[str, str] | None = None) -> Any:
-        response = self.session.get(url, timeout=_TIMEOUT_SECONDS, headers=headers or {})
-        response.raise_for_status()
-        if len(response.content) > limit_mb * _MB:
-            raise RuntimeError("a page is larger than max_page_mb")
-        return response
-
-    def _page_urls(self) -> list[str]:
-        sitemap = self._get(DOCS_BASE_URL + "sitemap.xml", self.cfg.max_page_mb).text
-        urls = []
-        for loc in _LOC.findall(sitemap):
-            if not loc.startswith(DOCS_BASE_URL):
-                continue
-            first = loc[len(DOCS_BASE_URL) :].split("/", 1)[0]
-            if not _LANGUAGE_DIR.match(first):
-                urls.append(loc)
-        return urls
+        self.delay, self.sleep = delay, sleep
 
     def docs_markdown_hashes(self) -> dict[str, str]:
-        total = 0
         with tempfile.TemporaryDirectory(prefix="check-changes-") as scratch:
             raw = Path(scratch)
-            for url in self._page_urls():
-                body = self._get(url, self.cfg.max_page_mb).content
-                total += len(body)
-                if total > self.cfg.max_site_mb * _MB:
-                    raise RuntimeError("the docs site is larger than max_site_mb")
-                rel = url[len(DOCS_BASE_URL) :].strip("/")
-                target = raw / rel / "index.html" if rel else raw / "index.html"
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(body)
+            docs_mirror.mirror(
+                DOCS_BASE_URL,
+                raw,
+                session=self.session,
+                max_page_bytes=self.cfg.max_page_mb * _MB,
+                max_total_bytes=self.cfg.max_site_mb * _MB,
+                delay=self.delay,
+                sleep=self.sleep,
+            )
             return markdown_hashes(raw)
 
     def template_latest(self) -> str:

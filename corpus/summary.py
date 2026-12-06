@@ -13,9 +13,9 @@ from pathlib import Path
 
 from corpus import manifest as manifests
 from corpus.issues import KNOWN_REASONS, WARNING_CODES
+from corpus.schema import TAG_RE
 
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,60}\Z")
-_TAG_RE = re.compile(r"^corpus-\d{4}-\d{2}-\d{2}(\.\d+)?\Z")
 
 
 def _is_int(value: object) -> bool:
@@ -45,7 +45,7 @@ def render(work_dir: Path) -> str:
         if found.status == "failed" and isinstance(reason, str):
             parts.append(f"reason: {reason if reason in KNOWN_REASONS else 'unknown'}")
         tag = details.get("tag")
-        if isinstance(tag, str) and _TAG_RE.match(tag):
+        if isinstance(tag, str) and TAG_RE.match(tag):
             parts.append(f"tag: {tag}")
         lines.append(" ".join(parts))
         raw = details.get("warnings")

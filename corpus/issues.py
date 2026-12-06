@@ -51,7 +51,9 @@ STALE_REASONS = frozenset(
         "answer no longer supported", "previously stale", "previously stale, sources unchanged",
     }
 )  # fmt: skip
-WARNING_CODES = frozenset({"notice-failed", "stale-issues-failed", "retention-failed", "failure-issue-close-failed"})
+WARNING_CODES = frozenset(
+    {"notice-failed", "stale-issues-failed", "retention-failed", "failure-issue-close-failed", "manifests-not-uploaded"}
+)
 
 
 class GitHubIssues:

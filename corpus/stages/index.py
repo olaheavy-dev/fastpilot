@@ -39,6 +39,7 @@ from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
 from corpus.refresh import StageContext, register_stage
 from corpus.stages.build import documents_path, processed_dir
+from corpus.store import file_digest
 
 STAGE = "index"
 TARGET_URL_VARIABLE = "CORPUS_QDRANT_URL"  # the index stage's own target: there is no fallback to Settings.qdrant_url
@@ -225,7 +226,7 @@ def run(
         snapshot.unlink(missing_ok=True)
         failure = {"check": "snapshot-size", "max_mb": cfg.max_snapshot_mb}
         return _failed(cfg, counts, **details, reason="invalid-index", failures=[failure])
-    digest = hashlib.sha256(snapshot.read_bytes()).hexdigest() if size else hashlib.sha256(b"").hexdigest()
+    digest = file_digest(snapshot)[1] if size else hashlib.sha256(b"").hexdigest()  # read in chunks, never whole
     (out / f"{snapshot.name}.sha256").write_text(f"{digest}  {snapshot.name}\n", encoding="utf-8")
     counts["snapshot_bytes"] = size
     details |= {"snapshot": snapshot.name, "snapshot_sha256": digest}
