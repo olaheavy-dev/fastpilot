@@ -5,6 +5,12 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-06 — Corpus refresh Part 2: Task 2.1 done (draft PR #105)
+
+- Task 2.1 built subagent-driven on `feat/corpus-refresh-part2`: `corpus/schema.py`, `config.py`, `manifest.py`, `store.py` (R2 with create-only and `If-Match` writes, plus `FakeStore`), `budget.py`, `refresh.py` (the stage runner). Task review: no Critical or Important; five Minor fixed, three left as Task 2.6 follow-ups. 803 tests, coverage 96.85%.
+- Founder, 6 Dec 2026: "let just do 2.1 only and document the rest as handover and next steps". The rulings (R1–R9) and the next tasks are in the plan's "Part 2 progress (6 Dec 2026)" section on the branch; `docs/planning/status.md` points to it.
+- #104 merged; alerts #139–#141 closed as fixed at 01:25 UTC.
+
 ## 2026-12-06 — `soupsieve` alerts: Python floor raised to 3.11.5
 
 - Dependabot alerts #139–#141 (`soupsieve`, via `beautifulsoup4` from Part 1): `uv.lock` resolved `soupsieve` 2.10 for Python 3.11.0–3.11.4 and 4.1.4 for later versions. Production (3.12) ran 4.1.4. Dependabot's security job failed because it checked only 4.1.4.
