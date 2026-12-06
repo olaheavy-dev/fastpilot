@@ -28,10 +28,11 @@ class Page:
 
 class Site:
     def __init__(self, pages: dict[str, bytes | Page]):
-        self.pages, self.calls, self.headers = pages, [], {}
+        self.pages, self.calls, self.headers, self.kwargs = pages, [], {}, []
 
     def get(self, url: str, **kwargs):
         self.calls.append(url)
+        self.kwargs.append(kwargs)
         page = self.pages.get(url)
         if page is None:
             return Page(b"", 404, url=url)
@@ -114,10 +115,27 @@ def test_the_site_cap_stops_the_mirror(tmp_path: Path):
         run(site, tmp_path / "docs", max_total_bytes=one + 5)
 
 
-def test_a_redirect_off_the_host_is_not_saved(tmp_path: Path):
-    site = Site({BASE: html("moved/"), BASE + "moved/": Page(html(), url="https://example.com/landing")})
+class Redirect(Page):
+    def __init__(self, location: str, status: int = 301):
+        super().__init__(b"", status, {"Location": location})
+
+
+def test_an_off_host_redirect_is_never_requested(tmp_path: Path):
+    site = Site(
+        {
+            BASE: html("moved/", "loop/", "same/", "chain/"),
+            BASE + "moved/": Redirect("https://example.com/landing"),
+            BASE + "loop/": Redirect("/loop/"),
+            BASE + "same/": Redirect("/target/"),
+            BASE + "target/": html(),
+            BASE + "chain/": Redirect("https://evil.example/x"),
+        }
+    )
     files = run(site, tmp_path / "docs")
-    assert [p.name for p in files] == ["index.html"]
+    assert sorted(p.parent.name for p in files) == ["docs", "same"]  # saved under the linked path
+    assert not any("example" in c for c in site.calls)  # never requested, not merely never saved
+    assert all(kw.get("allow_redirects") is False for kw in site.kwargs)
+    assert site.calls.count(BASE + "loop/") <= docs_mirror.MAX_REDIRECTS + 1
 
 
 def test_paths_are_normalised_and_cannot_escape(tmp_path: Path):

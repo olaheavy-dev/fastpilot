@@ -9,7 +9,8 @@ Which threads are kept is decided by ``corpus.selection``: only maintainer-answe
 for all-time and recent (see ``RefreshConfig``). Comments are fetched lazily, best candidate first, and at most
 ``3 x target`` candidates are examined. Every kept thread passes the app's ``InputGuard``; a thread that does
 not is dropped and listed by id. Threads the golden set cites are always kept (``pinned``); one that no
-longer exists upstream is listed in ``details["missing_pinned"]`` (as ``github_issue::<n>``).
+cannot be kept is listed in ``details["pinned_problems"]``: ``{"id": "github_issue::<n>", "reason": ...}`` with
+reason ``source removed``, ``dropped by input guard`` or ``missing required fields`` (ids and reasons only).
 
 The manifest holds counts, ids and the number of GitHub calls: never a title, a body or a user name.
 """
@@ -40,6 +41,7 @@ EXAMINE_FACTOR = 3  # comments are fetched for at most this many candidates per 
 ISSUE_POOL_PAGES = 15  # list pages (100 issues each) read for the all-time ranking
 RECENT_POOL_PAGES = 20  # list pages read for the recent ranking (most of a year's updates are pull requests)
 DISCUSSION_SCAN_PAGES = 80  # light pages (50 answered discussions each)
+REASON_REMOVED, REASON_GUARD, REASON_FIELDS = "source removed", "dropped by input guard", "missing required fields"
 _MB = 1024 * 1024
 
 
@@ -78,11 +80,11 @@ def _discussion_text(d: dict[str, Any]) -> str:
 
 @dataclass
 class Gathered:
-    """The threads of one source: ``records`` by id, ids dropped by the guard, ids missing upstream."""
+    """The threads of one source: ``records`` by id, ids dropped by the guard, pinned threads left out with a reason."""
 
     records: dict[str, dict[str, Any]] = field(default_factory=dict)
     dropped: list[str] = field(default_factory=list)
-    missing: list[str] = field(default_factory=list)
+    problems: list[dict[str, str]] = field(default_factory=list)  # pinned threads left out: {"id", "reason"}
     recent: list[str] = field(default_factory=list)  # the recent selection: the best eligible of the window
 
 
@@ -186,7 +188,7 @@ def _finish(
     recent: int,
     now: datetime,
     window_days: int,
-    missing: list[str],
+    problems: list[dict[str, str]],
     pinned: set[str],
     recent_ids: list[str],
 ) -> Gathered:
@@ -200,7 +202,7 @@ def _finish(
         now=now,
         pinned=pinned & set(pinned_items),
     )
-    result = Gathered(dropped=list(examiner.dropped), missing=missing, recent=recent_ids)
+    result = Gathered(dropped=list(examiner.dropped), problems=problems, recent=recent_ids)
     for item in chosen:
         key = selection.thread_id(item)
         result.records[key] = {"item": item, "detail": examiner.details.get(key), "reason": item["reason"]}
@@ -256,7 +258,7 @@ def gather_issues(
     if recent_only:
         return Gathered(recent=recent_ids)
     pinned_items: dict[str, dict[str, Any]] = {}
-    missing: list[str] = []
+    problems: list[dict[str, str]] = []
     for number in sorted(pinned, key=int):
         if number in examiner.details:
             issue = next((c for c in pool if selection.thread_id(c) == number), None)
@@ -264,14 +266,16 @@ def gather_issues(
             issue = client.issue(int(number))
             if issue is not None:
                 examiner.details[number] = client.issue_comments(int(number))
+        key = f"{ISSUE_SOURCE}::{number}"
         if issue is None or "pull_request" in issue:
-            missing.append(f"{ISSUE_SOURCE}::{number}")
-            continue
-        if not guard.check(_issue_text(issue, examiner.details[number]))[0]:
-            examiner.dropped.append(f"{ISSUE_SOURCE}::{number}")
-            missing.append(f"{ISSUE_SOURCE}::{number}")
-            continue
-        pinned_items[number] = issue
+            problems.append({"id": key, "reason": REASON_REMOVED})
+        elif not guard.check(_issue_text(issue, examiner.details[number]))[0]:
+            examiner.dropped.append(key)
+            problems.append({"id": key, "reason": REASON_GUARD})
+        elif selection.thread_problem({"issue": issue, "comments": examiner.details[number]}, "issues"):
+            problems.append({"id": key, "reason": REASON_FIELDS})
+        else:
+            pinned_items[number] = issue
     return _finish(
         examiner,
         candidates,
@@ -281,7 +285,7 @@ def gather_issues(
         recent=cfg.issues_recent,
         now=now,
         window_days=cfg.recent_window_days,
-        missing=missing,
+        problems=problems,
         pinned=pinned,
         recent_ids=recent_ids,
     )
@@ -308,19 +312,18 @@ def gather_discussions(
     pinned: set[str],
     guard: InputGuard,
     *,
-    light: bool = False,
     recent_only: bool = False,
 ) -> Gathered:
-    """``light`` skips the full download and the injection scan of each discussion (used by check-changes)."""
+    """Discussions are always loaded in full and scanned, so check-changes and fetch apply one rule set."""
 
     def load(item: dict[str, Any]) -> Any:
-        return None if light else client.discussion(int(item["number"]))
+        return client.discussion(int(item["number"]))
 
     def text(item: dict[str, Any], detail: Any) -> str:
         return _discussion_text(detail) if detail else ""
 
     def _discussion_ok(item: dict[str, Any], detail: Any) -> bool:
-        return light or (bool(detail) and len((detail.get("body") or "").strip()) >= selection.MIN_BODY_CHARS)
+        return bool(detail) and selection.thread_problem(detail, "discussions") is None
 
     examiner = _Examiner(DISCUSSION_SOURCE, load, _discussion_ok, text, guard)
     pool = _discussion_pool(client)
@@ -337,17 +340,18 @@ def gather_discussions(
     if recent_only:
         return Gathered(recent=recent_ids)
     pinned_items: dict[str, dict[str, Any]] = {}
-    missing: list[str] = []
+    problems: list[dict[str, str]] = []
     for number in sorted(pinned, key=int):
-        if light:
-            break  # check-changes does not need the pinned threads
         detail = examiner.details.get(number) or client.discussion(int(number))
         known = next((c for c in pool if selection.thread_id(c) == number), None)
+        key = f"{DISCUSSION_SOURCE}::{number}"
         if detail is None:
-            missing.append(f"{DISCUSSION_SOURCE}::{number}")
+            problems.append({"id": key, "reason": REASON_REMOVED})
         elif not guard.check(_discussion_text(detail))[0]:
-            examiner.dropped.append(f"{DISCUSSION_SOURCE}::{number}")
-            missing.append(f"{DISCUSSION_SOURCE}::{number}")
+            examiner.dropped.append(key)
+            problems.append({"id": key, "reason": REASON_GUARD})
+        elif selection.thread_problem(detail, "discussions"):
+            problems.append({"id": key, "reason": REASON_FIELDS})
         else:
             examiner.details[number] = detail
             pinned_items[number] = known or detail
@@ -360,7 +364,7 @@ def gather_discussions(
         recent=cfg.discussions_recent,
         now=now,
         window_days=cfg.recent_window_days,
-        missing=missing,
+        problems=problems,
         pinned=pinned,
         recent_ids=recent_ids,
     )
@@ -369,13 +373,13 @@ def gather_discussions(
 def recent_ids(client: Client, cfg: RefreshConfig, now: datetime | None = None) -> frozenset[str]:
     """The recent selection today: what check-changes compares with the last corpus's ``recent_ids``.
 
-    It examines only the window's candidates (no all-time walk, no injection scan of discussions), so it
-    costs a fraction of a fetch.
+    It examines only the window's candidates (no all-time walk), with the same eligibility, body-length and
+    injection rules as the fetch, so it costs a fraction of a fetch.
     """
     now = now or datetime.now(timezone.utc)
     guard = InputGuard()
     issues = gather_issues(client, cfg, now, set(), guard, recent_only=True)
-    discussions = gather_discussions(client, cfg, now, set(), guard, light=True, recent_only=True)
+    discussions = gather_discussions(client, cfg, now, set(), guard, recent_only=True)
     return frozenset(issues.recent + discussions.recent)
 
 
@@ -447,7 +451,7 @@ def run(
     details = {
         "github_calls": client.calls,
         "template_ref": ref,
-        "missing_pinned": sorted(set(issues.missing + discussions.missing)),
+        "pinned_problems": sorted(issues.problems + discussions.problems, key=lambda p: p["id"]),
         "dropped_injection": sorted(set(issues.dropped + discussions.dropped)),
         "recent_ids": sorted(set(recent), key=int),
     }

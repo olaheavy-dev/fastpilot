@@ -28,6 +28,7 @@ _LINKED_FIX = re.compile(
     r"\b(?:fix(?:ed|es)?|resolved?|closed)\s+(?:by|in|with)\s+(?:#\d+|https://github\.com/fastapi/fastapi/pull/\d+)",
     re.IGNORECASE,
 )
+THREAD_URL_PREFIX = "https://github.com/fastapi/fastapi/"
 MIN_BODY_CHARS = 20  # a thread whose opening post is shorter carries nothing to retrieve
 REASONS = ("pinned", "all-time", "recent", "fill")
 
@@ -130,3 +131,28 @@ def select(
     for item in [c for c in ranked if thread_id(c) not in chosen][:shortfall]:
         take(item, "fill")
     return list(chosen.values())
+
+
+def thread_problem(record: Any, source: str) -> str | None:
+    """Why a thread file is not a good record (a field name or a rule, never its text); ``None`` when fine."""
+    if not isinstance(record, dict):
+        return "not-an-object"
+    if source == "issues":
+        issue = record.get("issue")
+        if not isinstance(issue, dict) or not isinstance(record.get("comments"), list):
+            return "missing-issue-or-comments"
+        fields = {"number": issue.get("number"), "title": issue.get("title"), "html_url": issue.get("html_url")}
+        url, body = issue.get("html_url"), issue.get("body")
+    else:
+        fields = {"number": record.get("number"), "title": record.get("title"), "url": record.get("url")}
+        if not isinstance(record.get("answer"), dict):
+            return "missing-answer"
+        url, body = record.get("url"), record.get("body")
+    for name, value in fields.items():
+        if value in (None, "", 0):
+            return f"missing-{name}"
+    if not isinstance(body, str) or len(body.strip()) < MIN_BODY_CHARS:
+        return "body-too-short"
+    if not str(url).startswith(THREAD_URL_PREFIX):
+        return "other-repository"
+    return None

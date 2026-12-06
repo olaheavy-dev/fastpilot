@@ -94,7 +94,7 @@ def test_fetch_writes_each_source(cfg, docs):
     assert m.counts["docs_pages"] == 2 and m.counts["template_files"] == 2
     assert m.details["template_ref"] == "v1.2.3"
     assert m.details["github_calls"] > 0
-    assert m.details["missing_pinned"] == [] and m.details["dropped_injection"] == [str(f"github_issue::{number(32)}")]
+    assert m.details["pinned_problems"] == [] and m.details["dropped_injection"] == [str(f"github_issue::{number(32)}")]
 
 
 def test_only_eligible_threads_are_selected_by_score_then_recency(cfg, docs):
@@ -158,7 +158,7 @@ def test_pinned_threads_always_selected(cfg, docs):
     assert written(cfg, "issues")[str(weak["number"])]["reason"] == "pinned"
     assert written(cfg, "discussions")[str(low_discussion[0]["number"])]["reason"] == "pinned"
     assert m.counts["issues_pinned"] == 1 and m.counts["issues"] == 6  # pinned sit on top of the targets
-    assert m.details["missing_pinned"] == []
+    assert m.details["pinned_problems"] == []
 
 
 def test_a_pinned_thread_already_in_the_ranking_is_not_fetched_twice(cfg, docs):
@@ -170,15 +170,32 @@ def test_a_pinned_thread_already_in_the_ranking_is_not_fetched_twice(cfg, docs):
 
 
 def test_missing_pinned_thread_marks_question_stale(cfg, docs):
-    """Golden health reads ``missing_pinned`` to mark the question stale ("source removed")."""
+    """Golden health reads ``pinned_problems``: only "source removed" marks a question stale."""
     github = world()
-    pinned = {"github_issue": {"123", str(number(32)), str(number(30))}, "github_discussion": {"456"}}
+    short = issue(60, body="tiny but pinned")  # too short for validate
+    github.issues.append(short)
+    github.comments[short["number"]] = [comment("MEMBER")]
+    unanswered = discussion(61, association=None)
+    github.discussions.append(unanswered)
+    pinned = {
+        "github_issue": {"123", str(number(32)), str(number(30)), str(short["number"])},
+        "github_discussion": {"456", str(unanswered[0]["number"])},
+    }
     m = go(cfg, github, docs, pinned)
     assert m.status == "ok"
-    assert m.details["missing_pinned"] == sorted(
-        ["github_issue::123", f"github_issue::{number(32)}", f"github_issue::{number(30)}", "github_discussion::456"]
-    )  # gone upstream, a pull request, dropped by the guard
+    assert m.details["pinned_problems"] == sorted(
+        [
+            {"id": "github_issue::123", "reason": "source removed"},
+            {"id": f"github_issue::{number(32)}", "reason": "dropped by input guard"},
+            {"id": f"github_issue::{number(30)}", "reason": "source removed"},  # a pull request
+            {"id": f"github_issue::{short['number']}", "reason": "missing required fields"},
+            {"id": "github_discussion::456", "reason": "source removed"},
+            {"id": f"github_discussion::{unanswered[0]['number']}", "reason": "missing required fields"},
+        ],
+        key=lambda p: p["id"],
+    )
     assert "123" not in written(cfg, "issues") and "456" not in written(cfg, "discussions")
+    assert str(short["number"]) not in written(cfg, "issues")  # validate stays strict, so it is not written
 
 
 def test_a_release_less_template_uses_main(cfg, docs):
@@ -265,3 +282,15 @@ def test_a_tarball_with_several_top_entries_is_kept_whole(tmp_path: Path):
             info.size = 1
             archive.addfile(info, io.BytesIO(b"x"))
     assert template.extract_tarball(buffer.getvalue(), tmp_path / "t") == 2
+
+
+def test_probe_and_manifest_recent_ids_agree_on_guard_and_short_bodies(cfg, docs):
+    github = world()
+    bad = discussion(70, votes=999, answer_body=INJECTION)
+    tiny = discussion(71, votes=998, body="tiny")
+    github.discussions += [bad, tiny]
+    ids = recent_ids(Client(github, sleep=lambda _: None), cfg, NOW)
+    m = go(cfg, github, docs)
+    assert set(m.details["recent_ids"]) == ids
+    for node in (bad, tiny):
+        assert str(node[0]["number"]) not in ids

@@ -28,13 +28,13 @@ from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
 from corpus.refresh import StageContext, register_stage
-from corpus.selection import MIN_BODY_CHARS
+from corpus.selection import thread_problem
 from corpus.sources import docs_mirror, template
 from corpus.sources.docs_html import collect_html_files, process_html_file
-from corpus.stages.fetch import DOCS_DIR, GITHUB_DIR, TEMPLATE_DIR, fetched_dir
+from corpus.stages.fetch import DOCS_DIR, GITHUB_DIR, TEMPLATE_DIR
+from corpus.stages.fetch import fetched_dir as fetched_path
 
 STAGE = "validate"
-THREAD_URL_PREFIX = "https://github.com/fastapi/fastapi/"
 MAX_EMPTY_SHARE = 0.10  # share of pages the converter drops as empty
 MAX_NAVIGATION_MEAN = 0.25  # mean link-only share of a page's text
 MAX_NAVIGATION_PAGE = 0.50  # a page above this is link-heavy
@@ -147,31 +147,6 @@ def _check_template(cfg: RefreshConfig, template_dir: Path, failures: _Failures)
     return {"template_files": kept}
 
 
-def _thread_problem(record: Any, source: str) -> str | None:
-    """Why a thread file is not a good record (a field name or a rule, never its text); ``None`` when fine."""
-    if not isinstance(record, dict):
-        return "not-an-object"
-    if source == "issues":
-        issue = record.get("issue")
-        if not isinstance(issue, dict) or not isinstance(record.get("comments"), list):
-            return "missing-issue-or-comments"
-        fields = {"number": issue.get("number"), "title": issue.get("title"), "html_url": issue.get("html_url")}
-        url, body = issue.get("html_url"), issue.get("body")
-    else:
-        fields = {"number": record.get("number"), "title": record.get("title"), "url": record.get("url")}
-        if not isinstance(record.get("answer"), dict):
-            return "missing-answer"
-        url, body = record.get("url"), record.get("body")
-    for name, value in fields.items():
-        if value in (None, "", 0):
-            return f"missing-{name}"
-    if not isinstance(body, str) or len(body.strip()) < MIN_BODY_CHARS:
-        return "body-too-short"
-    if not str(url).startswith(THREAD_URL_PREFIX):
-        return "other-repository"
-    return None
-
-
 def _check_threads(cfg: RefreshConfig, github_dir: Path, failures: _Failures) -> dict[str, int]:
     counts: dict[str, int] = {}
     urls: list[str] = []
@@ -186,7 +161,7 @@ def _check_threads(cfg: RefreshConfig, github_dir: Path, failures: _Failures) ->
                 record = json.loads(file.read_text(encoding="utf-8"))
             except ValueError:
                 record = None
-            problem = _thread_problem(record, source)
+            problem = thread_problem(record, source)
             if problem:
                 problems[problem] = problems.get(problem, 0) + 1
             else:
@@ -199,13 +174,13 @@ def _check_threads(cfg: RefreshConfig, github_dir: Path, failures: _Failures) ->
     return counts
 
 
-def run(cfg: RefreshConfig, fetched: Path, previous: PreviousCorpus | None) -> Manifest:
+def run(cfg: RefreshConfig, fetched_dir: Path, previous: PreviousCorpus | None) -> Manifest:
     """``ok`` when every check passes; else ``failed`` with ``details["failures"]`` naming source and check."""
     failures = _Failures()
     counts: dict[str, int] = {}
-    counts |= _check_docs(cfg, fetched / DOCS_DIR, previous, failures)
-    counts |= _check_template(cfg, fetched / TEMPLATE_DIR, failures)
-    counts |= _check_threads(cfg, fetched / GITHUB_DIR, failures)
+    counts |= _check_docs(cfg, fetched_dir / DOCS_DIR, previous, failures)
+    counts |= _check_template(cfg, fetched_dir / TEMPLATE_DIR, failures)
+    counts |= _check_threads(cfg, fetched_dir / GITHUB_DIR, failures)
     if failures.items:
         details = {"reason": "invalid-source", "failures": failures.items}
         return Manifest(stage=STAGE, run_id=cfg.run_id, status="failed", counts=counts, details=details)
@@ -221,7 +196,7 @@ def stage(ctx: StageContext) -> Manifest:
     store = open_store()
     version = latest_published(store.read_index()[0])
     previous = load(store, version) if version is not None else None
-    return run(ctx.cfg, fetched_dir(ctx.cfg), previous)
+    return run(ctx.cfg, fetched_path(ctx.cfg), previous)
 
 
 register_stage(STAGE, stage)

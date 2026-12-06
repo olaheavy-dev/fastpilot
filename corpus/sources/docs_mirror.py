@@ -31,6 +31,7 @@ _ASSET_DIRS = frozenset({"assets", "css", "js", "img", "search"})
 _HREF = re.compile(r"""href\s*=\s*["']([^"'#?][^"']*)["']""", re.IGNORECASE)
 _TIMEOUT_SECONDS = 30
 _CHUNK = 64 * 1024
+MAX_REDIRECTS = 5
 
 
 class MirrorError(RuntimeError):
@@ -89,6 +90,24 @@ def _read_capped(response: Any, cap: int) -> bytes:
     return bytes(body)
 
 
+def _get(session: Any, url: str, base_url: str) -> Any:
+    """GET ``url``, following redirects by hand: a hop that leaves the host is never requested.
+
+    Returns the final response, or ``None`` when a redirect goes off the host, loops or has too many hops.
+    """
+    for _ in range(MAX_REDIRECTS + 1):
+        response = session.get(url, timeout=_TIMEOUT_SECONDS, stream=True, allow_redirects=False)
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = (getattr(response, "headers", None) or {}).get("Location", "")
+        response.close()
+        target = normalise(urljoin(url, location), base_url) if location else None
+        if target is None:
+            return None
+        url = target[0]
+    return None
+
+
 def mirror(
     base_url: str,
     dest: Path,
@@ -114,10 +133,9 @@ def mirror(
         url, rel = queue.popleft()
         if written:
             sleep(delay)
-        response = session.get(url, timeout=_TIMEOUT_SECONDS, stream=True)
+        response = _get(session, url, base_url)
         try:
-            final = normalise(getattr(response, "url", url) or url, base_url)
-            if response.status_code != 200 or final is None:
+            if response is None or response.status_code != 200:
                 if not written and url == start[0]:
                     raise MirrorError("the base page did not load")
                 continue
@@ -125,7 +143,8 @@ def mirror(
                 continue
             body = _read_capped(response, max_page_bytes)
         finally:
-            response.close()
+            if response is not None:
+                response.close()
         total += len(body)
         if total > max_total_bytes:
             raise MirrorError("the docs site is larger than the site cap")

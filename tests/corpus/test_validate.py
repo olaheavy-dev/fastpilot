@@ -279,7 +279,7 @@ def test_stage_is_registered_and_uses_the_latest_published_version(cfg, fetched,
 
     monkeypatch.setattr(check_changes, "open_store", lambda: Store())
     monkeypatch.setattr("corpus.previous.load", lambda store, version: previous)
-    monkeypatch.setattr(validate, "fetched_dir", lambda c: fetched)
+    monkeypatch.setattr(validate, "fetched_path", lambda c: fetched)
     m = validate.stage(StageContext(cfg=cfg, budget=None))  # type: ignore[arg-type]
     assert m.status == "ok"
     monkeypatch.setattr("corpus.previous.load", lambda store, version: pytest.fail("no version to load"))
