@@ -4,7 +4,7 @@ Some test fixtures are verbatim copies (or Markdown conversions) of files from t
 projects. Their copyright and licence notices follow, as the MIT licence requires.
 
 1. FastAPI documentation (https://github.com/fastapi/fastapi)
-   Files: may/raw/fastapi-docs/ and may/processed/fastapi-docs/
+   Files: may/raw/fastapi-docs/, may/processed/fastapi-docs/ and docs_now/ (five pages recorded 6 Dec 2026)
 
    The MIT License (MIT)
 
