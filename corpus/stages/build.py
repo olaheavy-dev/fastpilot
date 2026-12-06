@@ -98,6 +98,15 @@ def _redact_threads(github_dir: Path) -> None:
         manifest.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
 
 
+_DIRECTORY_LINE = re.compile(r"(?m)^Directory: .*$")
+
+
+def _stabilise_overview(path: Path) -> None:
+    """Remove the local folder path Gitingest writes, so the overview's hash does not change with the machine."""
+    text = path.read_text(encoding="utf-8")
+    path.write_text(_DIRECTORY_LINE.sub(f"Directory: {TEMPLATE_DIR}", text), encoding="utf-8")
+
+
 def process_fetched(cfg: RefreshConfig, template_ref: str) -> Path:
     """Build ``processed/`` from ``fetched/`` (replacing what an earlier attempt left); returns its path."""
     fetched, out = fetched_path(cfg), processed_dir(cfg)
@@ -118,7 +127,9 @@ def process_fetched(cfg: RefreshConfig, template_ref: str) -> Path:
     template_in, template_out = fetched / TEMPLATE_DIR, out / documents_build.SUBFOLDERS[1]
     with contextlib.redirect_stdout(io.StringIO()):  # the helpers print file names; nothing is printed here
         template.preprocess(template_in, template_out, commit=template_ref)
-        template.write_overview(template_in, template_out / template.OVERVIEW_NAME, ref=template_ref)
+        overview = template_out / template.OVERVIEW_NAME
+        template.write_overview(template_in, overview, ref=template_ref)
+        _stabilise_overview(overview)
         github_out = out / documents_build.SUBFOLDERS[2]
         github_source.preprocess(
             fetched / GITHUB_DIR / "issues", fetched / GITHUB_DIR / "discussions", github_out
@@ -215,6 +226,9 @@ def run(
     A budget crossing raises ``BudgetExceeded``, which the runner turns into a failed "budget" run.
     """
     fetch_details = _fetch_details(cfg)
+    shutil.rmtree(documents_path(cfg).parent, ignore_errors=True)  # an earlier attempt's output is never this run's
+    if cache is None:  # answers for documents that did not change cost no model call
+        cache = dict(previous.categories) if previous else {}
     template_ref = str(fetch_details["template_ref"])
     processed = process_fetched(cfg, template_ref)
     docs = documents_build.load_documents(processed, require_all_sources=True)
@@ -233,7 +247,7 @@ def run(
         result = categorise_documents(
             [categoriser_input(d) for d in docs],
             call=call,
-            cache={} if cache is None else cache,
+            cache=cache,
             max_calls=allowed,
         )
     except (BudgetExceeded, CategoriseError) as error:

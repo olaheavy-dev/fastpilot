@@ -197,7 +197,11 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
 
     # index reads what an ok build wrote; the same fetch builds ok when no category share is compared
     no_shares = replace(previous, category_counts={})
-    assert build_stage.run(cfg, no_shares, call=lambda prompt: "routing", budget=Budget(cfg)).status == "ok"
+    ok_build = build_stage.run(cfg, no_shares, call=lambda prompt: "routing", budget=Budget(cfg))
+    assert ok_build.status == "ok"
+    from corpus import manifest as manifests
+
+    manifests.write(ok_build, cfg.work_dir)
     indexed = index_stage.run(
         cfg, previous, qdrant_url="http://q", api_key="", budget=Budget(cfg),
         qdrant=FakeQdrant(), build=fake_build(4241),

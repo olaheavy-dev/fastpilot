@@ -9,7 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from github_fakes import issue, write_fetched
+from github_fakes import BASE, issue, write_fetched
 
 import corpus.index as index_module
 from app.components.vector_names import index_settings
@@ -40,7 +40,8 @@ def _offline_overview(monkeypatch):
     """Gitingest is not part of these tests: the overview is a one-line file."""
 
     def fake(clone_dir, overview_path, *, ref=None):
-        overview_path.write_text(f"# Overview\n\nRelease {ref}.\n", encoding="utf-8")
+        # like Gitingest, the text names the local folder
+        overview_path.write_text(f"# Overview\n\nRelease {ref}.\nDirectory: {clone_dir}\n", encoding="utf-8")
 
     monkeypatch.setattr(template, "write_overview", fake)
 
@@ -292,15 +293,19 @@ def fake_build(points: int, tokens: int = 1000):
 @pytest.fixture
 def built(cfg):
     fetch_ok(cfg)
-    assert build(cfg).status == "ok"
+    manifest = build(cfg)
+    assert manifest.status == "ok"
+    manifests.write(manifest, cfg.work_dir)
     return cfg
 
 
-def run_index(cfg, previous=None, *, points=100, qdrant=None, budget=None, build_fn=None, **kw) -> Manifest:
+def run_index(
+    cfg, previous=None, *, points=100, qdrant=None, budget=None, build_fn=None, qdrant_url="http://q", **kw
+) -> Manifest:
     return index_stage.run(
         cfg,
         previous,
-        qdrant_url="http://q",
+        qdrant_url=qdrant_url,
         api_key="k",
         budget=budget or Budget(cfg),
         qdrant=qdrant or FakeQdrant(),
@@ -500,3 +505,116 @@ def test_qdrant_image_read_from_compose():
     assert "qdrant/qdrant:" in compose
     # it reads the image from the Compose file and pins none of its own
     assert "qdrant/qdrant:" not in text and "docker-compose.prod.yml" in text
+
+
+# --- fix round 1 ---
+
+
+def test_unchanged_documents_cost_no_model_call_on_the_next_run(cfg):
+    """The previous version's categories are the cache: a second run asks only about what changed."""
+    from corpus.previous import _categories
+
+    fetch_ok(cfg)
+    first = Gemini()
+    build(cfg, call=first)
+    assert first.prompts  # the first run asks the model about what no rule places
+    cached = _categories(build_stage.documents_path(cfg).read_text(encoding="utf-8"))
+    previous = previous_corpus(categories=cached)
+    second = Gemini()
+    build(cfg, previous, call=second)
+    assert second.prompts == []
+    # one thread changes: exactly one new question
+    path = cfg.work_dir / "fetched" / "github" / "issues" / f"{BASE}.json"
+    record = json.loads(path.read_text())
+    record["issue"]["body"] = "Invented text that is new this month, long enough to keep."
+    path.write_text(json.dumps(record))
+    third = Gemini()
+    build(cfg, previous, call=third)
+    assert len(third.prompts) == 1
+
+
+def test_categories_load_from_documents_and_skip_records_without_one(seed_store, bootstrap_version):
+    from corpus.previous import load
+
+    docs = (
+        b'{"file_path": "a", "content_sha256": "' + b"a" * 64 + b'", "category": "routing"}\n'
+        b'{"file_path": "b", "content_sha256": "' + b"b" * 64 + b'"}\n'
+        b'{"file_path": "c", "content_sha256": "' + b"c" * 64 + b'", "category": "not-a-category"}\n'
+    )
+    loaded = load(seed_store(documents=docs), bootstrap_version)
+    assert loaded.categories == {"a" * 64: "routing"}
+    assert load(seed_store(), bootstrap_version).categories == {}  # the bootstrap's records have no category
+
+
+def test_a_failed_build_leaves_no_documents_file(cfg):
+    fetch_ok(cfg)
+    assert build(cfg).status == "ok"
+    assert build_stage.documents_path(cfg).exists()
+    assert build(cfg, call=Gemini("general")).status == "failed"
+    assert not build_stage.documents_path(cfg).exists()  # the earlier run's file is gone, not left to be indexed
+
+
+def test_index_needs_the_ok_build_manifest_of_this_run(cfg):
+    fetch_ok(cfg)
+    manifest = build(cfg)
+    with pytest.raises(RuntimeError, match="build manifest"):
+        run_index(cfg)  # no build manifest written
+    manifests.write(replace(manifest, run_id="another-run"), cfg.work_dir)
+    with pytest.raises(RuntimeError, match="build manifest"):
+        run_index(cfg)
+    manifests.write(replace(manifest, status="failed"), cfg.work_dir)
+    with pytest.raises(RuntimeError, match="build manifest"):
+        run_index(cfg)
+
+
+def test_the_overview_does_not_depend_on_where_the_build_ran(tmp_path):
+    hashes = []
+    for name in ("one", "two"):
+        run_cfg = RefreshConfig(work_dir=tmp_path / name / "deeper", run_id="run-1")
+        fetch_ok(run_cfg)
+        build(run_cfg)
+        overview = build_stage.processed_dir(run_cfg) / "fastapi-template" / "_repo_overview.md"
+        hashes.append(hashlib.sha256(overview.read_bytes()).hexdigest())
+        assert str(tmp_path) not in overview.read_text()
+    assert hashes[0] == hashes[1]
+
+
+# --- the index target ---
+
+
+def test_the_index_stage_has_no_target_without_its_own_env(built, monkeypatch):
+    monkeypatch.delenv("CORPUS_QDRANT_URL", raising=False)
+    monkeypatch.setattr(get_settings(), "qdrant_url", "http://production.example.com:6333")  # never a fallback
+    called = []
+    monkeypatch.setattr(index_stage, "run", lambda *a, **k: called.append(k) or Manifest("index", "run-1", "ok"))
+    refresh_ctx = refresh.StageContext(cfg=built, budget=Budget(built))
+    store = SimpleNamespace(read_index=lambda: (None, None))
+    monkeypatch.setattr("corpus.stages.check_changes.open_store", lambda: store)
+    monkeypatch.setattr("corpus.schema.latest_published", lambda index: None)
+    index_stage.stage(refresh_ctx)
+    assert called[0]["qdrant_url"] == ""
+
+
+def test_no_target_fails_the_run(built):
+    manifest = run_index(built, qdrant_url="")
+    assert manifest.status == "failed" and manifest.details["reason"] == "unsafe qdrant target"
+
+
+def test_a_remote_host_is_refused_and_not_echoed(built):
+    build_fn = fake_build(100)
+    url = "https://user:secret@qdrant.example.com:6333"
+    manifest = run_index(built, qdrant_url=url, build_fn=build_fn)
+    assert manifest.status == "failed" and manifest.details["reason"] == "unsafe qdrant target"
+    assert "example.com" not in json.dumps(manifest.__dict__) and "secret" not in json.dumps(manifest.__dict__)
+    assert build_fn.seen == {}  # nothing was replaced
+    assert run_index(built, qdrant_url="http://10.0.0.5:6333").status == "failed"
+    allowed = run_index(built, qdrant_url=url, allow_remote=True)
+    assert allowed.status == "ok"
+
+
+LOCAL_URLS = ["http://localhost:6333", "http://127.0.0.1:6333", "http://[::1]:6333", "http://qdrant:6333"]
+
+
+@pytest.mark.parametrize("url", LOCAL_URLS)
+def test_local_targets_are_allowed(built, url):
+    assert run_index(built, qdrant_url=url).status == "ok"

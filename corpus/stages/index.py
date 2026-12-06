@@ -20,14 +20,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import requests
 
 from app.components.vector_names import UNKNOWN, index_settings
 from app.config import get_settings
+from corpus import manifest as manifests
 from corpus.budget import Budget, BudgetExceeded
 from corpus.build import load_documents
 from corpus.config import RefreshConfig
@@ -38,6 +41,11 @@ from corpus.refresh import StageContext, register_stage
 from corpus.stages.build import documents_path, processed_dir
 
 STAGE = "index"
+TARGET_URL_VARIABLE = "CORPUS_QDRANT_URL"  # the index stage's own target: there is no fallback to Settings.qdrant_url
+TARGET_KEY_VARIABLE = "CORPUS_QDRANT_API_KEY"
+ALLOW_REMOTE_VARIABLE = "CORPUS_ALLOW_REMOTE_QDRANT"  # set to 1 to index into a Qdrant that is not local
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+REASON_TARGET = "unsafe qdrant target"
 _MB = 1024 * 1024
 CHARS_PER_TOKEN = 4  # a low estimate of Voyage tokens per character, used only to refuse an obvious overspend
 SNAPSHOT_TIMEOUT_SECONDS = 600
@@ -104,6 +112,25 @@ def settings_migration(previous: PreviousCorpus | None, current: dict[str, Any])
     return old == {k: v for k, v in current.items() if k != "chunker_version"}
 
 
+def target_problem(url: str, *, allow_remote: bool = False) -> str | None:
+    """Why ``url`` may not be replaced by the refresh, or ``None``. The host is never echoed (it may hold a key).
+
+    The stage drops and rebuilds the collection it is pointed at, so by default only a local Qdrant is allowed:
+    ``localhost``, ``127.0.0.1``, ``::1`` or a plain Docker service name (no dot).
+    """
+    if not url:
+        return f"no target: set {TARGET_URL_VARIABLE}"
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return "unreadable target"
+    if not host:
+        return "unreadable target"
+    if allow_remote or host in LOCAL_HOSTS or ("." not in host and ":" not in host):
+        return None
+    return f"remote host refused: set {ALLOW_REMOTE_VARIABLE}=1 to allow it"
+
+
 def _load_documents(cfg: RefreshConfig) -> list:
     """The processed documents with the category ``build`` gave each, keyed by ``file_path``."""
     categories: dict[str, str] = {}
@@ -130,8 +157,15 @@ def run(
     budget: Budget,
     qdrant: Any = None,
     build: Callable[..., int] = build_index,
+    allow_remote: bool = False,
 ) -> Manifest:
     """Index, check and snapshot. ``qdrant`` and ``build`` are injected so tests use fakes."""
+    problem = target_problem(qdrant_url, allow_remote=allow_remote)
+    if problem:
+        return _failed(cfg, {}, reason=REASON_TARGET, problem=problem)
+    built = manifests.read("build", cfg.work_dir)
+    if built is None or built.run_id != cfg.run_id or built.status != "ok":
+        raise RuntimeError("index needs the ok build manifest of this run")
     settings = get_settings()
     qdrant = qdrant or QdrantHttp(qdrant_url, api_key)
     fingerprint = index_settings(settings, qdrant.version())
@@ -183,7 +217,7 @@ def run(
 
 
 def stage(ctx: StageContext) -> Manifest:
-    """The runner's entry: the Qdrant of the settings (the job's own container), against the latest version."""
+    """The runner's entry: the target is ``CORPUS_QDRANT_URL`` only (never ``Settings.qdrant_url``)."""
     from corpus.previous import load
     from corpus.schema import latest_published
     from corpus.stages.check_changes import open_store
@@ -191,8 +225,14 @@ def stage(ctx: StageContext) -> Manifest:
     store = open_store()
     version = latest_published(store.read_index()[0])
     previous = load(store, version) if version is not None else None
-    settings = get_settings()
-    return run(ctx.cfg, previous, qdrant_url=settings.qdrant_url, api_key=settings.qdrant_api_key, budget=ctx.budget)
+    return run(
+        ctx.cfg,
+        previous,
+        qdrant_url=os.environ.get(TARGET_URL_VARIABLE, ""),
+        api_key=os.environ.get(TARGET_KEY_VARIABLE, ""),
+        budget=ctx.budget,
+        allow_remote=os.environ.get(ALLOW_REMOTE_VARIABLE) == "1",
+    )
 
 
 register_stage(STAGE, stage)

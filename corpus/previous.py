@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import json
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from corpus.categorise import CATEGORIES
 from corpus.schema import Scores, Version
 from corpus.store import CORPUS_PREFIX, CorpusStore, FakeStore, StoreError
 
@@ -39,6 +40,8 @@ class PreviousCorpus:
     scores: Scores
     golden_sha256: str
     index_settings: dict[str, Any]
+    # content_sha256 -> category, from the documents.jsonl lines that have one (the categoriser's cache)
+    categories: dict[str, str] = field(default_factory=dict)
 
 
 def _read(store: CorpusStore | FakeStore, version: Version, name: str, scratch: Path) -> str:
@@ -80,6 +83,23 @@ def _doc_hashes(text: str) -> dict[str, str]:
     return hashes
 
 
+def _categories(text: str) -> dict[str, str]:
+    """The known categories by ``content_sha256``; lines without a valid category (the bootstrap's) are skipped."""
+    found: dict[str, str] = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue  # _doc_hashes has already named a line that is not JSON
+        if isinstance(record, dict) and record.get("category") in CATEGORIES and isinstance(
+            record.get("content_sha256"), str
+        ):
+            found[record["content_sha256"]] = record["category"]
+    return found
+
+
 def load(store: CorpusStore | FakeStore, version: Version) -> PreviousCorpus:
     """The ``PreviousCorpus`` of ``version``; raises ``PreviousIncomplete`` naming what is missing."""
     with tempfile.TemporaryDirectory(prefix="previous-") as scratch:
@@ -108,4 +128,5 @@ def load(store: CorpusStore | FakeStore, version: Version) -> PreviousCorpus:
         scores=scores,
         golden_sha256=_field(report, "golden_sha256", str),
         index_settings=_field(report, "index_settings", dict),
+        categories=_categories(documents_text),
     )
