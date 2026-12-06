@@ -2,10 +2,11 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 6 Dec 2026 (production deployed to `sha-11f3052` at about 01:10 UTC: Qdrant v1.18.3 and corpus refresh Part 1; Part 0 merged as infra #182; R2 tokens created; no open pull requests)
+**Updated:** 6 Dec 2026 (production deployed to `sha-11f3052` at about 01:10 UTC: Qdrant v1.18.3 and corpus refresh Part 1; Part 0 merged as infra #182; R2 tokens created; fix for `soupsieve` alerts #139–#141 in review on `fix/soupsieve-alerts`)
 
 ## Start of the next session
 
+0. **`soupsieve` alerts #139–#141 (6 Dec):** the fix PR (`fix/soupsieve-alerts`) raises `requires-python` to `>=3.11.5` (your choice: ">=3.11.5 (Recommended)"). Production was not exposed (Python 3.12 had `soupsieve` 4.1.4). Merge it, then check the alerts close.
 1. **Website video, personal-website #161 stage 2:** your choice "Cut inline + demo link (Recommended)". First re-render the cut in personal-website on `main` (`pnpm --filter explainers prepare-footage ~/source/code/portfolio/fastpilot/tools/demo/out`, then `pnpm --filter explainers render:fastpilot-cut`): the rendered cut files were lost when the merge removed the worktree (agent-workflows#69). The demo itself is in `docs/assets/demo/`.
 2. **Deployed 6 Dec** (`sha-11f3052`, Qdrant v1.18.3): watch the site and the backend log over the next day; the answer cache (24-hour lifetime) can serve answers made with the old prompt until about 01:10 UTC on 7 Dec.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
@@ -15,7 +16,7 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-- None open (6 Dec). A Dependabot update job for `soupsieve` (a dependency of `beautifulsoup4`, new with Part 1) failed on `main` on 6 Dec: check its log; it is a Dependabot job, not CI.
+- The `soupsieve` alert fix (`fix/soupsieve-alerts`, agent PR). Dependabot's own security job for `soupsieve` failed on 6 Dec: the alerts were for 2.10, which the lock kept only for Python 3.11.0–3.11.4, and the job checked 4.1.4 instead (`wiki/dependency-updates.md`).
 - **New kind, from #77:** one grouped weekly PR moves the `python:3.12-slim` digest in the backend, frontend and runner Dockerfiles together. Merge on green checks. Check that the first one really is a single PR (Dependabot run logs).
 
 Merged on 6 Dec: #99 (corpus refresh Part 1, squash 9760cc9; three Codex rounds, five P2s fixed, one deferred to #100). Infra #182 (Part 0) merged 5 Dec.
@@ -26,7 +27,7 @@ Merged on 28 Nov: #53, #54, #55, #56, #80 (image-publishing actions; each publis
 
 Merged on 26 Nov: #51, #57, #58, #59, #60 (Dependabot); #73, #74, #75, #77, #78, #81, #82, #83, #84.
 
-Infra: #182 merged 5 Dec (Part 0, not yet applied).
+Infra: #182 merged 5 Dec (Part 0), applied 5 Dec.
 
 ## Where we are
 
@@ -38,7 +39,7 @@ Infra: #182 merged 5 Dec (Part 0, not yet applied).
 - **Showcase video (26 Nov):** one route for #20 and personal-website#135 (#81; your choices: "Remotion for everything", Remotion in personal-website, "Cloned voice, labelled", replaced on 28 Nov by the built-in voice). Part A built (#82): `tools/demo/` narration, live-site recorder and manifest; script approved with four ports from the Loom demo and Foresight (#83, #84). **Finished 28 Nov:** a 2 min 16 s narrated demo in `docs/assets/demo/` (dark mode, four explainers, long waits sped up and labelled, `.vtt` captions, AI label in the first and last 5 seconds) and a 20.5 s silent cut for the website, made with Remotion in personal-website (#168). README links the demo instead of Loom.
 - **Model:** `gemini-3.8-flash` with `gemini-3.5-flash-lite` as fallback (#32), running in production.
 - **Qdrant (6 Dec):** v1.18.3 deployed; the collection kept its 4,241 points.
-- **Corpus (5 Dec):** Part 1 moved the corpus code and the evaluation instruments into FastPilot (`corpus/`, `evaluations/`). The new chunker gives 3,296 chunks on May's documents against 4,241 in production, so the first refresh re-baselines. Categories now come from eight reliable rules plus Gemini. The golden set's public file holds ids, questions and sources only; the reference answers are private. Production is unchanged until the PR merges and deploys.
+- **Corpus (5 Dec):** Part 1 moved the corpus code and the evaluation instruments into FastPilot (`corpus/`, `evaluations/`). The new chunker gives 3,296 chunks on May's documents against 4,241 in production, so the first refresh re-baselines. Categories now come from eight reliable rules plus Gemini. The golden set's public file holds ids, questions and sources only; the reference answers are private. Merged as #99 and deployed 6 Dec (`sha-11f3052`).
 - **Corpus:** the May 2026 corpus. It is only on the founder's Mac until the refresh moves it into a private R2 bucket. The index snapshot (4,241 chunks, SHA-256 `762a6402…`) is in `~/source/code/portfolio/fastpilot-index-snapshots/`.
 
 ## Planned work
@@ -60,7 +61,7 @@ flowchart LR
 | 2 | #33 corpus refresh design, plan and this file | merged 24 Nov after five Codex rounds; the three plan follow-ups (#34, #35, #36) folded into the plan and design on 25 Nov | done |
 | 3 | Phase 22c go live (infra plan) | done 24 Nov: steps 1 to 7 passed; live at fastpilot.olaheavy.dev | done |
 | 4 | Phase 22d watch, 22e uptime (infra #102) | 22d done 26 Nov (infra#128); 22e step 5 next | founder (infra) |
-| 5 | Corpus refresh build (#29), seven PRs: [plan](../superpowers/plans/2026-11-24-corpus-refresh.md), [diagrams](https://claude.ai/artifact/Wjm2iHjE9zDAYvH1taet5R); plan reworked on 24 Nov after two fresh reviews | Part 0 (infra #182) and Part 1 (this PR) in review since 5 Dec; Part 2 next; subagent-driven | founder for Parts 0, 1, 2, 3, 5 and the bootstrap lock; agent for Part 4 |
+| 5 | Corpus refresh build (#29), seven PRs: [plan](../superpowers/plans/2026-11-24-corpus-refresh.md), [diagrams](https://claude.ai/artifact/Wjm2iHjE9zDAYvH1taet5R); plan reworked on 24 Nov after two fresh reviews | Part 0 (infra #182) merged and applied 5 Dec; Part 1 (#99) merged and deployed 6 Dec; Part 2 next; subagent-driven | founder for Parts 0, 1, 2, 3, 5 and the bootstrap lock; agent for Part 4 |
 | 6 | MCP server (#30), with the "About & connect" page in the app, `docs/mcp.md`, and the search-engine work (README, repository topics, a project page on the personal website, the MCP Registry listing) | after the refresh; design first | founder for the hosted part |
 | 7 | Model follow-ups (#31): cost per call, router fallback | backlog | agent |
 | 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | done 28 Nov: demo in `docs/assets/demo/` (#91), the Remotion tool in personal-website (#168); next, the website cut on the FastPilot page (#161 stage 2) | agent for #161 stage 2 (personal-website); founder merge if it adds a dependency |

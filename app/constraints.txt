@@ -26,8 +26,6 @@ anyio==4.14.2
     #   starlette
     #   streamlit
     #   watchfiles
-async-timeout==5.0.1 ; python_full_version < '3.11.3'
-    # via redis
 attrs==26.1.0
     # via
     #   aiohttp
@@ -413,9 +411,7 @@ sniffio==1.3.1
     # via
     #   google-genai
     #   openai
-soupsieve==2.10 ; python_full_version < '3.11.5'
-    # via beautifulsoup4
-soupsieve==4.1.4 ; python_full_version >= '3.11.5'
+soupsieve==4.1.4
     # via beautifulsoup4
 starlette==1.3.1
     # via

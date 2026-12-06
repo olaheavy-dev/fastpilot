@@ -8,7 +8,7 @@ A production **RAG** system that closes the loop from reading to running:
 **Understand → Watch → Practice.**
 
 [![CI](https://github.com/olaheavy-dev/fastpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/olaheavy-dev/fastpilot/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/python-3.11–3.13-blue)
+![Python](https://img.shields.io/badge/python-3.11.5–3.13-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Tests](https://img.shields.io/badge/tests-213%20passing-brightgreen)
 ![Coverage gate](https://img.shields.io/badge/coverage-≥90%25-brightgreen)
@@ -124,7 +124,7 @@ guardrail does real work. The full limitations list lives in [`wiki/feature-cove
 
 ## Quickstart
 
-**Prerequisites:** Python 3.11–3.13, [`uv`](https://github.com/astral-sh/uv), and accounts for the
+**Prerequisites:** Python 3.11.5–3.13, [`uv`](https://github.com/astral-sh/uv), and accounts for the
 services below (free tiers suffice).
 
 ```bash
