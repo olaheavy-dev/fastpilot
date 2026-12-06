@@ -5,6 +5,11 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-06 — Corpus refresh Part 1 merged
+
+- PR #99 squash-merged (9760cc9) after three Codex rounds: five P2s fixed (whole-path `expected_file_hit`, golden question-text check, BM25 IDF modifier, stale docs pages removed, replies to accepted answers kept); one deferred to #100 (stale raw threads). Not deployed.
+- Handover updated in `docs/planning/status.md`: next is Part 2; founder steps are the R2 apply check, the token details, the Qdrant v1.18.3 deploy and the Voyage bill.
+
 ## 2026-12-05 — Corpus refresh Part 1: live checks passed
 
 - **Smoke reindex:** 72 chunks, 72 points, `text-dense` (2,048-d, cosine) and `text-sparse`, against a local Qdrant v1.18.3 holding the 4,241-point snapshot (untouched). First real run of the rewritten `corpus/index.py`.
