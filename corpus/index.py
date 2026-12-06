@@ -34,14 +34,15 @@ from haystack_integrations.components.embedders.voyage_embedders import VoyageDo
 from haystack_integrations.document_stores.qdrant import QdrantDocumentStore
 from qdrant_client import QdrantClient, models
 
+from app.components.vector_names import DENSE, SPARSE
 from app.config import get_settings
 from corpus._network import configure_system_trust_store
 from corpus.chunkers import ASTCodeChunkerComponent
 
 logger = logging.getLogger(__name__)
 
-DENSE_VECTOR_NAME = "text-dense"
-SPARSE_VECTOR_NAME = "text-sparse"
+DENSE_VECTOR_NAME = DENSE  # the names live in app/components/vector_names.py (one source)
+SPARSE_VECTOR_NAME = SPARSE
 SIMILARITY = "cosine"
 QDRANT_TIMEOUT_SECONDS = 120  # the Voyage calls are slow; the store waits on the same connection
 VOYAGE_KEY_VARIABLE = "VOYAGE_API_KEY"
@@ -169,17 +170,27 @@ def _points_count(client: Any, collection: str) -> int:
         return 0
 
 
-def build_index(documents: list[Document], *, qdrant_url: str, api_key: str, collection: str) -> int:
+def build_index(
+    documents: list[Document],
+    *,
+    qdrant_url: str,
+    api_key: str,
+    collection: str,
+    usage: dict[str, int] | None = None,
+) -> int:
     """Chunk, embed and write ``documents`` into ``collection``, replacing what it held.
 
     Refuses an empty list before Qdrant or Voyage is touched. Spends Voyage credit. Returns the
-    collection's point count read back from Qdrant after writing.
+    collection's point count read back from Qdrant after writing. When ``usage`` is given, the Voyage tokens
+    spent are stored in it as ``usage["embed_tokens"]`` (the refresh charges them to its budget).
     """
     if not documents:
         raise ValueError(f"no documents to index; refusing to replace collection '{collection}' with nothing")
 
     pipeline, config = create_hybrid_pipeline(qdrant_url=qdrant_url, api_key=api_key, collection=collection)
-    result = pipeline.run(data={"chunker": {"documents": documents}})
+    result = pipeline.run(data={"chunker": {"documents": documents}}, include_outputs_from={"dense_embedder"})
+    if usage is not None:
+        usage["embed_tokens"] = int(result.get("dense_embedder", {}).get("meta", {}).get("total_tokens", 0) or 0)
     written = int(result.get("writer", {}).get("documents_written", 0))
     points = _points_count(_qdrant_client(qdrant_url, api_key), collection)
 

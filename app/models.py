@@ -65,10 +65,18 @@ class ConversationResponse(BaseModel):
 
 
 # --- Health / metrics ---
+class CorpusHealth(BaseModel):
+    tag: Optional[str] = None  # from the updater's status.json; None when the file is missing
+    points: int = 0  # the collection's point count; 0 when the collection is missing
+    checked_at: Optional[str] = None
+
+
 class HealthResponse(BaseModel):
     status: str  # "healthy" | "degraded"
     components: dict[str, str] = Field(default_factory=dict)
     executor: Optional[str] = None  # "runner" | "local"
+    index_settings: dict[str, Any] = Field(default_factory=dict)  # the corpus refresh's settings fingerprint
+    corpus: CorpusHealth = Field(default_factory=CorpusHealth)
 
 
 class MetricsResponse(BaseModel):
