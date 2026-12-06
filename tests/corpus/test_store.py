@@ -474,9 +474,15 @@ def test_a_lost_reply_to_complete_multipart_upload_is_our_own_write(tmp_path: Pa
     stub.add_response("put_object", {"ETag": '"c"'}, _put(f"corpus/{TAG}/.claim"))
     parts = _multipart(stub, key, data, 8)
     stub.add_client_error(
-        "complete_multipart_upload", "NoSuchUpload", http_status_code=404,
+        "complete_multipart_upload",
+        "NoSuchUpload",
+        http_status_code=404,
         expected_params={
-            "Bucket": BUCKET, "Key": key, "UploadId": "u1", "MultipartUpload": {"Parts": parts}, "IfNoneMatch": "*",
+            "Bucket": BUCKET,
+            "Key": key,
+            "UploadId": "u1",
+            "MultipartUpload": {"Parts": parts},
+            "IfNoneMatch": "*",
         },
     )
     _expect_readback(stub, key, data)  # the check that the object is ours
@@ -484,19 +490,49 @@ def test_a_lost_reply_to_complete_multipart_upload_is_our_own_write(tmp_path: Pa
     store.upload(TAG, _files(tmp_path, big_bin=data), run_id="run-1")
 
 
-def test_no_such_upload_with_another_object_there_still_fails(tmp_path: Path, real):
+def test_no_such_upload_with_no_object_there_still_fails(tmp_path: Path, real):
     store, stub = real
     data = b"0123456789ABCDEF"
     key = f"corpus/{TAG}/big.bin"
     stub.add_response("put_object", {"ETag": '"c"'}, _put(f"corpus/{TAG}/.claim"))
     parts = _multipart(stub, key, data, 8)
     stub.add_client_error(
-        "complete_multipart_upload", "NoSuchUpload", http_status_code=404,
+        "complete_multipart_upload",
+        "NoSuchUpload",
+        http_status_code=404,
         expected_params={
-            "Bucket": BUCKET, "Key": key, "UploadId": "u1", "MultipartUpload": {"Parts": parts}, "IfNoneMatch": "*",
+            "Bucket": BUCKET,
+            "Key": key,
+            "UploadId": "u1",
+            "MultipartUpload": {"Parts": parts},
+            "IfNoneMatch": "*",
         },
     )
     stub.add_client_error("get_object", "NoSuchKey", http_status_code=404)
+    stub.add_response("abort_multipart_upload", {}, {"Bucket": BUCKET, "Key": key, "UploadId": "u1"})
+    with pytest.raises(StoreError):
+        store.upload(TAG, _files(tmp_path, big_bin=data), run_id="run-1")
+
+
+def test_no_such_upload_with_a_different_object_there_still_fails(tmp_path: Path, real):
+    store, stub = real
+    data = b"0123456789ABCDEF"
+    key = f"corpus/{TAG}/big.bin"
+    stub.add_response("put_object", {"ETag": '"c"'}, _put(f"corpus/{TAG}/.claim"))
+    parts = _multipart(stub, key, data, 8)
+    stub.add_client_error(
+        "complete_multipart_upload",
+        "NoSuchUpload",
+        http_status_code=404,
+        expected_params={
+            "Bucket": BUCKET,
+            "Key": key,
+            "UploadId": "u1",
+            "MultipartUpload": {"Parts": parts},
+            "IfNoneMatch": "*",
+        },
+    )
+    _expect_readback(stub, key, b"another publisher's bigger object!")  # a different size and SHA-256
     stub.add_response("abort_multipart_upload", {}, {"Bucket": BUCKET, "Key": key, "UploadId": "u1"})
     with pytest.raises(StoreError):
         store.upload(TAG, _files(tmp_path, big_bin=data), run_id="run-1")

@@ -246,7 +246,7 @@ def _summarise(cfg: RefreshConfig) -> None:
 
     try:
         summary.write(cfg.work_dir)
-    except OSError:
+    except Exception:  # noqa: BLE001 (a summary never changes the exit code, and its error text stays out)
         print("the run summary could not be written", file=sys.stderr)
 
 

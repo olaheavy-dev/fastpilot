@@ -149,15 +149,50 @@ def _changed_pages(docs: list[dict[str, Any]], previous: PreviousCorpus | None) 
 def _run_probes(
     docs: list[dict[str, Any]], previous: PreviousCorpus | None, retrieve: Callable[[str], list[str]] | None
 ) -> dict[str, Any]:
-    """Probe results (report only). Without a ``retrieve`` function, or when it fails, nothing is asked."""
+    """Probe results (report only). ``skipped`` says why nothing was asked; a probe never blocks a publish."""
     empty: dict[str, Any] = {"asked": 0, "found": 0, "results": []}
     asked = probes_module.make_probes(_changed_pages(docs, previous))
-    if retrieve is None or not asked:
-        return empty
+    if not asked:
+        return {**empty, "skipped": "no-changed-pages"}
+    if retrieve is None:
+        return {**empty, "skipped": "no-retriever"}
     try:
         return probes_module.score(asked, retrieve)
-    except Exception:  # noqa: BLE001 (a probe never blocks a publish; the type is not even recorded)
-        return {**empty, "error": True}
+    except Exception:  # noqa: BLE001 (the type is not even recorded)
+        return {**empty, "skipped": "error"}
+
+
+def make_retriever(url: str, api_key: str, budget: Any) -> Callable[[str], list[str]]:
+    """A retrieve function over the new collection in the job's own Qdrant, from the app's own components.
+
+    Embedders are built on the first question (so a missing key becomes a probe error, not a failed publish).
+    The Voyage tokens are estimated at 4 characters each and charged to the run's budget.
+    """
+    from app.components.qdrant_hybrid_retriever import QdrantHybridRetriever
+    from app.config import get_settings
+    from corpus.probes import TOP_N
+
+    settings = get_settings()
+    parts: dict[str, Any] = {}
+
+    def retrieve(question: str) -> list[str]:
+        if not parts:
+            from haystack_integrations.components.embedders.fastembed import FastembedSparseTextEmbedder
+            from haystack_integrations.components.embedders.voyage_embedders import VoyageTextEmbedder
+
+            parts["dense"] = VoyageTextEmbedder(
+                model=settings.voyage_embed_model, output_dimension=settings.voyage_dimension
+            )
+            parts["sparse"] = FastembedSparseTextEmbedder(model=settings.sparse_model)
+            parts["sparse"].warm_up()
+            parts["retriever"] = QdrantHybridRetriever(url, api_key, settings.qdrant_collection, top_k=TOP_N)
+        budget.charge(embed_tokens=len(question) // 4 + 1)
+        dense = parts["dense"].run(text=question)["embedding"]
+        sparse = parts["sparse"].run(text=question)["sparse_embedding"]
+        found = parts["retriever"].run(query_embedding=dense, query_sparse_embedding=sparse)["documents"]
+        return [str(d.meta.get("file_path", "")) for d in found]
+
+    return retrieve
 
 
 def _load_previous(store: Store, idx: Index) -> PreviousCorpus | None:
@@ -241,16 +276,24 @@ def run(
         return _failed(STAGE, cfg.run_id, "snapshot-changed")
 
     idx, etag = store.read_index()
-    tag = next_tag(idx, today, taken=store.list_tags())
     previous = _load_previous(store, idx)
     docs = _documents(cfg)
     probes = _run_probes(docs, previous, retrieve)
-    report = _report(tag=tag, today=today, cfg=cfg, found=found, probes=probes)
-
     out = publish_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
+    files = {
+        snapshot.name: snapshot,
+        sha_file.name: sha_file,
+        "documents.jsonl": work / "build" / "documents.jsonl",
+        SOURCES_NAME: _tar(work / "fetched", out / SOURCES_NAME, "sources"),
+        MANIFESTS_NAME: _tar(work / "manifests", out / MANIFESTS_NAME, "manifests"),
+    }
+    # the slow work is done: choose the tag straight before the claim (#34)
+    tag = next_tag(idx, today, taken=store.list_tags())
+    report = _report(tag=tag, today=today, cfg=cfg, found=found, probes=probes)
     report_path = out / REPORT_NAME
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    files[REPORT_NAME] = report_path
     counts = {"chunks": report["chunks"], "documents": report["documents"]}
     if dry_run:
         return Manifest(
@@ -260,14 +303,6 @@ def run(
 
     if gh is None:
         raise ValueError("a real publish needs the issue client")
-    files = {
-        snapshot.name: snapshot,
-        sha_file.name: sha_file,
-        "documents.jsonl": work / "build" / "documents.jsonl",
-        SOURCES_NAME: _tar(work / "fetched", out / SOURCES_NAME, "sources"),
-        MANIFESTS_NAME: _tar(work / "manifests", out / MANIFESTS_NAME, "manifests"),
-        REPORT_NAME: report_path,
-    }
     try:
         store.upload(tag, files, run_id=cfg.run_id)
     except VersionExists:
@@ -344,10 +379,14 @@ def _notice_poster(
 
 
 def _stale_issues(gh: GitHubIssues, stale: list[dict[str, Any]], warnings: list[str]) -> None:
-    try:
-        for item in stale:
+    """One issue per question; a bad item or a failed call is skipped on its own, with one warning code."""
+    failed = False
+    for item in stale:
+        try:
             gh.upsert("stale", str(item["question_id"]), stale_title(item["question_id"]), stale_body(item))
-    except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
+            failed = True
+    if failed:
         warnings.append("stale-issues-failed")
 
 
@@ -497,7 +536,20 @@ def stage(ctx: StageContext) -> Manifest:
     manifests.require_ok(STAGE, cfg.work_dir, cfg.run_id)
     if not ctx.publish:
         return run(cfg, store=open_read_store(), gh=None, dry_run=True)
-    return run(cfg, store=open_write_store(), gh=GitHubIssues.from_env())
+    return run(cfg, store=open_write_store(), gh=GitHubIssues.from_env(), retrieve=_stage_retriever(ctx.budget))
+
+
+def _stage_retriever(budget: Any) -> Callable[[str], list[str]] | None:
+    """The probes' retriever on the job's own Qdrant (the index stage's target rules); ``None`` without one."""
+    import os
+
+    from corpus.stages import index as index_stage
+
+    url = os.environ.get(index_stage.TARGET_URL_VARIABLE, "")
+    allow = os.environ.get(index_stage.ALLOW_REMOTE_VARIABLE) == "1"
+    if not url or index_stage.target_problem(url, allow_remote=allow):
+        return None
+    return make_retriever(url, os.environ.get(index_stage.TARGET_KEY_VARIABLE, ""), budget)
 
 
 def rollback_mode(ctx: StageContext, args: argparse.Namespace) -> int:

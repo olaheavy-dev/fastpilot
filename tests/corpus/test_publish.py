@@ -783,3 +783,133 @@ def test_run_summary_lists_warnings_and_spend(cfg):
     )
     text = summary.render(cfg.work_dir)
     assert "notice-failed" in text and "1.25" in text and TAG in text
+
+
+# --- fix round 1 ---------------------------------------------------------------------------------------------
+
+
+def test_notice_says_why_probes_did_not_run(cfg):
+    store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
+    seed(cfg)
+    run(cfg, store, github(session))  # no retrieve function
+    assert "not run (no retriever)" in kinds(session, "published")[0]["body"]
+
+    def broken(question: str) -> list[str]:
+        raise RuntimeError("MARKER-LEAK embedder down")
+
+    cfg2 = replace(cfg, work_dir=cfg.work_dir / "two")
+    store2, session2 = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
+    seed(cfg2)
+    result = run(cfg2, store2, github(session2), retrieve=broken)
+    assert result.status == "ok"  # a probe error never fails the publish
+    body = kinds(session2, "published")[0]["body"]
+    assert "not run (error)" in body and "MARKER-LEAK" not in body
+
+
+def test_stage_wires_a_retriever_when_the_target_is_set(cfg, monkeypatch):
+    from corpus.refresh import StageContext
+
+    store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
+    monkeypatch.setattr(publish, "open_write_store", lambda: store)
+    monkeypatch.setattr(GitHubIssues, "from_env", classmethod(lambda cls: github(session)))
+    made = {}
+
+    def fake_make(url, key, budget):
+        made.update(url=url, key=key, budget=budget)
+        return lambda q: ["official_docs::tutorial/new-a/index.md"]
+
+    monkeypatch.setattr(publish, "make_retriever", fake_make)
+    monkeypatch.setenv("CORPUS_QDRANT_URL", "http://localhost:6333")
+    monkeypatch.setenv("CORPUS_QDRANT_API_KEY", "k")
+    seed(cfg)
+    publish.stage(StageContext(cfg=cfg, budget="budget", publish=True))  # type: ignore[arg-type]
+    assert made == {"url": "http://localhost:6333", "key": "k", "budget": "budget"}
+    assert "found 1 of 2" in kinds(session, "published")[0]["body"]
+
+
+@pytest.mark.parametrize("url", ["", "https://qdrant.example.com"])
+def test_stage_has_no_retriever_without_a_safe_target(cfg, monkeypatch, url):
+    monkeypatch.setenv("CORPUS_QDRANT_URL", url)
+    monkeypatch.delenv("CORPUS_ALLOW_REMOTE_QDRANT", raising=False)
+    assert publish._stage_retriever(None) is None
+
+
+def test_make_retriever_embeds_searches_and_charges_the_budget(monkeypatch):
+    from haystack_integrations.components.embedders import fastembed, voyage_embedders
+
+    import app.components.qdrant_hybrid_retriever as hybrid
+    from corpus.budget import Budget
+
+    class Dense:
+        def __init__(self, **kw): ...
+        def run(self, text):
+            return {"embedding": [0.1]}
+
+    class Sparse:
+        def __init__(self, **kw): ...
+        def warm_up(self): ...
+        def run(self, text):
+            return {"sparse_embedding": "s"}
+
+    class Retriever:
+        def __init__(self, url, key, collection, top_k): ...
+        def run(self, query_embedding, query_sparse_embedding):
+            doc = type("D", (), {"meta": {"file_path": "official_docs::a"}})()
+            return {"documents": [doc]}
+
+    monkeypatch.setattr(voyage_embedders, "VoyageTextEmbedder", Dense)
+    monkeypatch.setattr(fastembed, "FastembedSparseTextEmbedder", Sparse)
+    monkeypatch.setattr(hybrid, "QdrantHybridRetriever", Retriever)
+    budget = Budget(RefreshConfig(work_dir=Path("."), run_id="r"))
+    retrieve = publish.make_retriever("http://q", "", budget)
+    assert retrieve("a question of some length") == ["official_docs::a"]
+    assert budget.spent()["embed_tokens"] > 0
+
+
+def test_the_tag_is_chosen_after_the_slow_work_and_just_before_the_claim(cfg, monkeypatch):
+    store = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True))
+    seed(cfg)
+    events: list[str] = []
+    for name in ("_load_previous", "_run_probes", "_tar"):
+        real = getattr(publish, name)
+        monkeypatch.setattr(publish, name, lambda *a, _r=real, _n=name, **k: (events.append(_n), _r(*a, **k))[1])
+    real_tag = publish.next_tag
+    monkeypatch.setattr(publish, "next_tag", lambda *a, **k: (events.append("next_tag"), real_tag(*a, **k))[1])
+    real_upload = store.upload
+    store.upload = lambda *a, **k: (events.append("upload"), real_upload(*a, **k))[1]
+    assert run(cfg, store, github()).status == "ok"
+    assert events[-2:] == ["next_tag", "upload"] and events.count("_tar") == 2
+
+
+def test_one_bad_question_id_does_not_stop_the_other_stale_issues(cfg):
+    store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
+    bad = {"question_id": "Q 1 --> <b>", "reason": "source removed", "sources": []}
+    good = {"question_id": "Q9", "reason": "source removed", "sources": []}
+    seed(cfg, stale=[bad, good])
+    result = run(cfg, store, github(session))
+    assert result.status == "ok" and "stale-issues-failed" in result.details["warnings"]
+    assert [i["title"] for i in kinds(session, "stale")] == ["Golden question Q9 is stale"]
+
+
+def test_run_summary_survives_odd_manifests(tmp_path):
+    from corpus import refresh, summary
+
+    for stage, details, counts in (
+        ("check-changes", {"warnings": None, "spent": {"usd": None, "model_calls": "x"}}, {"a": 1}),
+        ("fetch", {"warnings": "notice-failed"}, ["not", "a", "dict"]),
+        ("validate", {"warnings": [1, None, "retention-failed"], "spent": {"usd": 1.0}}, {"n": True}),
+    ):
+        manifests.write(Manifest(stage, "r", "ok", counts, details), tmp_path)
+    text = summary.render(tmp_path)
+    assert "retention-failed" in text and "Spend: not recorded" in text
+    # a summary that cannot be built never changes the exit code of a run
+    import corpus.summary as module
+
+    def boom(path):
+        raise ValueError("MARKER-LEAK")
+
+    module.write, original = boom, module.write
+    try:
+        refresh._summarise(RefreshConfig(work_dir=tmp_path, run_id="r"))
+    finally:
+        module.write = original

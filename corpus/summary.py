@@ -33,30 +33,32 @@ def render(work_dir: Path) -> str:
             continue
         if found is None:
             continue
+        details = found.details if isinstance(found.details, dict) else {}
         parts = [f"- {stage}: {found.status}"]
-        counts = ", ".join(f"{k}={v}" for k, v in sorted(found.counts.items()) if _NAME_RE.match(k) and _is_int(v))
+        count_map = found.counts if isinstance(found.counts, dict) else {}
+        counts = ", ".join(
+            f"{k}={v}" for k, v in sorted(count_map.items()) if isinstance(k, str) and _NAME_RE.match(k) and _is_int(v)
+        )
         if counts:
             parts.append(f"({counts})")
-        reason = found.details.get("reason")
+        reason = details.get("reason")
         if found.status == "failed" and isinstance(reason, str):
             parts.append(f"reason: {reason if reason in KNOWN_REASONS else 'unknown'}")
-        tag = found.details.get("tag")
+        tag = details.get("tag")
         if isinstance(tag, str) and _TAG_RE.match(tag):
             parts.append(f"tag: {tag}")
         lines.append(" ".join(parts))
-        warnings = [w for w in found.details.get("warnings", []) if w in WARNING_CODES]
+        raw = details.get("warnings")
+        warnings = [w for w in (raw if isinstance(raw, list) else []) if isinstance(w, str) and w in WARNING_CODES]
         lines += [f"  - warning: {w}" for w in warnings]
-        if isinstance(found.details.get("spent"), dict):
-            spent = found.details["spent"]
+        if isinstance(details.get("spent"), dict):
+            spent = details["spent"]
     if spent:
-        usd = spent.get("usd")
-        lines += [
-            "",
-            f"Spend: ${usd:.2f}, {int(spent.get('model_calls') or 0)} model calls, "
-            f"{int(spent.get('embed_tokens') or 0)} embedding tokens"
-            if isinstance(usd, (int, float))
-            else "Spend: not recorded",
-        ]
+        usd, calls, tokens = spent.get("usd"), spent.get("model_calls"), spent.get("embed_tokens")
+        if all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (usd, calls, tokens)):
+            lines += ["", f"Spend: ${usd:.2f}, {int(calls)} model calls, {int(tokens)} embedding tokens"]
+        else:
+            lines += ["", "Spend: not recorded"]
     return "\n".join(lines) + "\n"
 
 

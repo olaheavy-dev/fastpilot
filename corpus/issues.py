@@ -30,6 +30,7 @@ _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/#-]{0,120}\Z")
 _NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,60}\Z")
 _RUN_RE = re.compile(r"^(\d+)-\d+\Z")
 _PAGE = 100
+_PROBE_SKIPS = frozenset({"no-retriever", "error", "no-changed-pages"})
 _TIMEOUT = 30
 
 # Every reason code a stage records. Anything else is shown as "unknown".
@@ -273,7 +274,8 @@ def notice_body(
                 rank = result.get("rank")
                 lines.append(f"  - `{path}`: {'rank ' + str(rank) if isinstance(rank, int) else 'not found'}")
     else:
-        lines.append("- not run")
+        why = (probes or {}).get("skipped")
+        lines.append(f"- not run ({why.replace('-', ' ')})" if why in _PROBE_SKIPS else "- not run")
     links = [f"- {UPSTREAM_ISSUES}/{n}" for n in (str(x) for x in new_threads) if n.isdigit()]
     lines += ["", "New threads"] + (links or ["- none"])
     lines += [
