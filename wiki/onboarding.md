@@ -51,7 +51,7 @@ flowchart LR
 ## Get productive in ~15 minutes
 
 ```bash
-# 1. Install (Python 3.11–3.13 + uv)
+# 1. Install (Python 3.11.5–3.13 + uv)
 uv sync --extra dev
 
 # 2. Run the hermetic test suite — no keys needed, proves your setup

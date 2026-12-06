@@ -3,7 +3,7 @@ name = "fastpilot"
 version = "1.0.0"
 description = "FastPilot — a production RAG learning companion for FastAPI (Chat / Agent / Playground)."
 readme = "README.md"
-requires-python = ">=3.11,<3.14"
+requires-python = ">=3.11.5,<3.14"
 authors = [{ name = "Sunkanmi Olawuwo" }]
 license = { text = "MIT" }
 dependencies = [
