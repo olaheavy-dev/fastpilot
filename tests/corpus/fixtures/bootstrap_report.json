@@ -1,0 +1,52 @@
+{
+  "tag": "corpus-2026-05-14",
+  "date": "2026-05-14",
+  "chunks": 4241,
+  "documents": 10,
+  "counts": {
+    "official_docs": 8,
+    "template_repo": 1,
+    "github_issues": 1,
+    "github_discussions": 1
+  },
+  "category_counts": {
+    "tutorial": 8,
+    "general": 0,
+    "template": 1,
+    "threads": 2
+  },
+  "template_ref": "v0.8.0",
+  "recent_ids": [
+    "9000001",
+    "9000002"
+  ],
+  "golden_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "stale": [],
+  "index_settings": {
+    "collection": "rag_accelerator_capstone_final",
+    "voyage_embed_model": "voyage-4-lite",
+    "voyage_dimension": 2048,
+    "sparse_model": "Qdrant/bm25",
+    "fastembed_version": "0.7.1",
+    "dense": "text-dense",
+    "sparse": "text-sparse",
+    "chunker_version": "1",
+    "qdrant_version": "1.18.3"
+  },
+  "scores": {
+    "model": "gemini-3.8-flash",
+    "fallback_model": "gemini-3.8-flash-lite",
+    "judge_model": "gemini-3.8-flash",
+    "voyage_embed_model": "voyage-4-lite",
+    "rerank_model": "rerank-2.5",
+    "backend_image": "ghcr.io/olaheavy-dev/fastpilot-backend:sha-0000000",
+    "golden_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "per_question": {
+      "q1": {
+        "faithfulness": 0.9,
+        "coverage": 1.0
+      }
+    }
+  },
+  "health_queries": []
+}

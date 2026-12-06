@@ -207,5 +207,10 @@ def main(argv: list[str] | None = None) -> int:
     return EXIT_OK
 
 
+import corpus.stages  # noqa: E402,F401  (registers every built stage; last, as the stages import this module)
+
 if __name__ == "__main__":  # pragma: no cover
-    sys.exit(main())
+    # Run the importable module, not this ``__main__`` copy: the stages register into ``corpus.refresh``.
+    from corpus.refresh import main as _main
+
+    sys.exit(_main())

@@ -1,0 +1,280 @@
+"""``check-changes``: build only when something worth a month's work changed; a broken probe is never quiet."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+
+from corpus import refresh
+from corpus.config import RefreshConfig
+from corpus.manifest import Manifest
+from corpus.previous import load
+from corpus.refresh import StageContext
+from corpus.schema import Index
+from corpus.stages import check_changes
+from corpus.stages.check_changes import FixtureProbe, LiveProbe, markdown_hashes, run
+from corpus.store import FakeStore
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+LAST = date(2026, 5, 14)  # the bootstrap version's date
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> RefreshConfig:
+    return RefreshConfig(work_dir=tmp_path, run_id="run-1")
+
+
+@pytest.fixture
+def previous(seed_store, bootstrap_version):
+    return load(seed_store(), bootstrap_version)
+
+
+def docs_now(previous, changed: int = 0, added: int = 0, removed: int = 0) -> dict[str, str]:
+    """Today's docs hashes: the previous docs with some pages changed, added or removed."""
+    docs = {k: v for k, v in previous.doc_hashes.items() if k.startswith("official_docs::")}
+    names = sorted(docs)
+    for name in names[:changed]:
+        docs[name] = "f" * 64
+    for name in names[changed : changed + removed]:
+        del docs[name]
+    for i in range(added):
+        docs[f"official_docs::new/page-{i}/index.md"] = "e" * 64
+    return docs
+
+
+def probe(previous, *, docs=None, template=None, recent_new: int = 0, **kwargs) -> FixtureProbe:
+    recent = frozenset(previous.recent_ids | {f"new-{i}" for i in range(recent_new)})
+    return FixtureProbe(
+        docs=docs if docs is not None else docs_now(previous),
+        template=template if template is not None else previous.template_ref,
+        recent=recent,
+        **kwargs,
+    )
+
+
+def today(days: int) -> date:
+    return LAST + timedelta(days=days)
+
+
+def test_no_change_below_every_threshold(cfg, previous):
+    p = probe(previous, docs=docs_now(previous, changed=4), recent_new=19)
+    m = run(cfg, previous, p, today=today(89))
+    assert m.status == "no-change"
+    assert m.stage == "check-changes" and m.run_id == "run-1"
+    assert m.counts["docs_changed"] == 4 and m.counts["threads_entered"] == 19
+
+
+def test_five_docs_pages_trigger(cfg, previous):
+    m = run(cfg, previous, probe(previous, docs=docs_now(previous, changed=2, added=2, removed=1)), today=today(1))
+    assert m.status == "ok"
+    assert m.counts["docs_changed"] == 2 and m.counts["docs_added"] == 2 and m.counts["docs_removed"] == 1
+    assert "docs" in m.details["triggers"]
+
+
+def test_new_template_release_triggers(cfg, previous):
+    m = run(cfg, previous, probe(previous, template="v0.9.0"), today=today(1))
+    assert m.status == "ok" and m.details["triggers"] == ["template"]
+
+
+def test_twenty_new_recent_ids_trigger(cfg, previous):
+    m = run(cfg, previous, probe(previous, recent_new=20), today=today(1))
+    assert m.status == "ok" and m.details["triggers"] == ["threads"]
+
+
+def test_ninety_days_trigger(cfg, previous):
+    m = run(cfg, previous, probe(previous), today=today(90))
+    assert m.status == "ok" and m.details["triggers"] == ["age"]
+    assert m.details["days_since_last"] == 90
+
+
+def test_thresholds_come_from_the_config(tmp_path: Path, previous):
+    cfg = RefreshConfig(work_dir=tmp_path, run_id="run-1", min_docs_changed=2)
+    assert run(cfg, previous, probe(previous, docs=docs_now(previous, changed=2)), today=today(1)).status == "ok"
+
+
+def test_html_build_noise_is_not_a_change(tmp_path: Path):
+    source = FIXTURES / "may" / "raw" / "fastapi-docs" / "tutorial" / "first-steps" / "index.html"
+    html = source.read_text(encoding="utf-8")
+    assert "main.484c7ddc.min.css" in html
+    noisy = html.replace("main.484c7ddc.min.css", "main.0badc0de.min.css").replace(
+        "bundle.79ae519e.min.js", "bundle.deadbeef.min.js"
+    ).replace("mkdocs-material-9.7.6", "mkdocs-material-9.9.9")
+    assert noisy != html
+    for name, text in (("a", html), ("b", noisy)):
+        page = tmp_path / name / "tutorial" / "first-steps"
+        page.mkdir(parents=True)
+        (page / "index.html").write_text(text, encoding="utf-8")
+    one, two = markdown_hashes(tmp_path / "a"), markdown_hashes(tmp_path / "b")
+    assert list(one) == ["official_docs::tutorial/first-steps/index.md"]
+    assert one == two
+
+
+def test_a_real_content_change_is_a_change(tmp_path: Path):
+    source = FIXTURES / "may" / "raw" / "fastapi-docs" / "tutorial" / "first-steps" / "index.html"
+    html = source.read_text(encoding="utf-8")
+    changed = html.replace("<h1", "<p>A new sentence about FastAPI first steps.</p><h1", 1)
+    assert changed != html
+    for name, text in (("a", html), ("b", changed)):
+        page = tmp_path / name
+        page.mkdir()
+        (page / "index.html").write_text(text, encoding="utf-8")
+    assert markdown_hashes(tmp_path / "a") != markdown_hashes(tmp_path / "b")
+
+
+@pytest.mark.parametrize("broken", ["docs", "template", "recent"])
+def test_probe_error_fails_not_no_change(cfg, previous, broken: str):
+    p = probe(previous, **{f"{broken}_error": RuntimeError("boom: secret page text")})
+    m = run(cfg, previous, p, today=today(1))
+    assert m.status == "failed"
+    assert m.details["reason"] == "probe-error"
+    assert m.details["probe"] == broken
+    assert m.details["error_type"] == "RuntimeError"
+    assert "secret" not in json.dumps(m.details)
+
+
+def test_force_always_builds(cfg, previous):
+    m = run(cfg, previous, probe(previous), today=today(1), force=True)
+    assert m.status == "ok" and m.details["triggers"] == ["forced"]
+
+
+def test_force_builds_even_when_a_probe_is_down(cfg, previous):
+    p = probe(previous, docs_error=RuntimeError("down"))
+    assert run(cfg, previous, p, today=today(1), force=True).status == "ok"
+
+
+def test_no_previous_corpus_builds(cfg, previous):
+    m = run(cfg, None, probe(previous), today=today(1))
+    assert m.status == "ok" and m.details["triggers"] == ["no-previous-corpus"]
+
+
+def test_manifest_holds_counts_not_corpus_text(cfg, previous):
+    m = run(cfg, previous, probe(previous, docs=docs_now(previous, changed=5), recent_new=3), today=today(1))
+    text = json.dumps([m.counts, m.details])
+    assert "official_docs::" not in text and "new-" not in text
+
+
+def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_version):
+    """R2: the bootstrap's ``PreviousCorpus`` (a bootstrap-shaped report.json) satisfies check-changes.
+
+    Tasks 2.3 (validate), 2.4 (build), 2.5 (golden-health) and 2.6 (evaluate) each add their stage here.
+    """
+    assert bootstrap_version.bootstrap
+    previous = load(seed_store(), bootstrap_version)
+    same = probe(previous)
+    assert run(cfg, previous, same, today=today(1)).status == "no-change"
+
+
+# --- the adapter and the live probe ------------------------------------------------------------------------
+
+
+def test_stage_is_registered_by_name():
+    assert refresh._STAGE_FUNCS["check-changes"] is check_changes.stage
+
+
+def test_adapter_uses_the_latest_published_version(cfg, seed_store, bootstrap_version, monkeypatch):
+    store = seed_store()
+    store.write_index(Index(schema_version=1, versions=[bootstrap_version]), if_match=None)
+    seen = {}
+
+    def fake_run(cfg, prev, probe_, *, force=False, today=None):
+        seen["previous"], seen["force"] = prev, force
+        return Manifest(stage="check-changes", run_id=cfg.run_id, status="ok")
+
+    monkeypatch.setattr(check_changes, "run", fake_run)
+    monkeypatch.setattr(check_changes, "open_store", lambda: store)
+    monkeypatch.setattr(check_changes, "LiveProbe", lambda cfg: "probe")
+    ctx = StageContext(cfg=cfg, budget=None, force=True)  # type: ignore[arg-type]
+    assert check_changes.stage(ctx).status == "ok"
+    assert seen["previous"].version.tag == "corpus-2026-05-14"
+    assert seen["force"] is True
+
+
+def test_adapter_passes_none_when_nothing_is_published(cfg, monkeypatch):
+    seen = {}
+
+    def fake_run(cfg, prev, probe_, *, force=False, today=None):
+        seen["previous"] = prev
+        return Manifest(stage="check-changes", run_id=cfg.run_id, status="ok")
+
+    monkeypatch.setattr(check_changes, "run", fake_run)
+    monkeypatch.setattr(check_changes, "open_store", lambda: FakeStore())
+    monkeypatch.setattr(check_changes, "LiveProbe", lambda cfg: "probe")
+    check_changes.stage(StageContext(cfg=cfg, budget=None))  # type: ignore[arg-type]
+    assert seen["previous"] is None
+
+
+def test_open_store_needs_the_read_secrets(monkeypatch):
+    for name in ("R2_ENDPOINT", "R2_READ_ACCESS_KEY_ID", "R2_READ_SECRET_ACCESS_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(RuntimeError, match="R2_ENDPOINT"):
+        check_changes.open_store()
+
+
+class FakeResponse:
+    def __init__(self, body: bytes = b"", status: int = 200, payload: dict | None = None):
+        self.content, self.status_code, self._payload = body, status, payload or {}
+        self.text = body.decode()
+
+    def json(self) -> dict:
+        return self._payload
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class FakeSession:
+    def __init__(self, routes: dict[str, FakeResponse]):
+        self.routes, self.calls = routes, []
+
+    def get(self, url: str, **kwargs) -> FakeResponse:
+        self.calls.append(url)
+        return self.routes.get(url, FakeResponse(status=404))
+
+
+def test_live_probe_template_latest_is_the_release_tag(cfg):
+    url = "https://api.github.com/repos/fastapi/full-stack-fastapi-template/releases/latest"
+    session = FakeSession({url: FakeResponse(payload={"tag_name": "v0.9.0"})})
+    assert LiveProbe(cfg, session=session).template_latest() == "v0.9.0"
+    with pytest.raises(RuntimeError):
+        LiveProbe(cfg, session=FakeSession({})).template_latest()
+    with pytest.raises(RuntimeError, match="tag"):
+        LiveProbe(cfg, session=FakeSession({url: FakeResponse(payload={})})).template_latest()
+
+
+def test_live_probe_docs_hashes_read_the_sitemap_and_convert(cfg):
+    page = (FIXTURES / "may" / "raw" / "fastapi-docs" / "tutorial" / "first-steps" / "index.html").read_bytes()
+    base = "https://fastapi.tiangolo.com/"
+    sitemap = (
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"<url><loc>{base}tutorial/first-steps/</loc></url>"
+        f"<url><loc>{base}es/tutorial/first-steps/</loc></url>"
+        "</urlset>"
+    )
+    session = FakeSession(
+        {
+            base + "sitemap.xml": FakeResponse(sitemap.encode()),
+            base + "tutorial/first-steps/": FakeResponse(page),
+        }
+    )
+    hashes = LiveProbe(cfg, session=session).docs_markdown_hashes()
+    assert list(hashes) == ["official_docs::tutorial/first-steps/index.md"]
+    assert not any("/es/" in call for call in session.calls)
+
+
+def test_live_probe_refuses_an_oversized_page(tmp_path: Path):
+    cfg = RefreshConfig(work_dir=tmp_path, run_id="run-1", max_page_mb=0)
+    base = "https://fastapi.tiangolo.com/"
+    sitemap = f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>{base}a/</loc></url></urlset>'
+    session = FakeSession({base + "sitemap.xml": FakeResponse(sitemap.encode()), base + "a/": FakeResponse(b"x")})
+    with pytest.raises(RuntimeError, match="page"):
+        LiveProbe(cfg, session=session).docs_markdown_hashes()
+
+
+def test_live_recent_selection_waits_for_task_2_3(cfg):
+    with pytest.raises(NotImplementedError, match="Task 2.3"):
+        LiveProbe(cfg, session=FakeSession({})).recent_selection()
