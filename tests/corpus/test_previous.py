@@ -74,3 +74,14 @@ def test_load_raises_when_report_is_not_json(seed_store, bootstrap_version):
     store.put(f"corpus/{bootstrap_version.tag}/report.json", b"[1]")
     with pytest.raises(PreviousIncomplete, match="report.json"):
         load(store, bootstrap_version)
+
+
+def test_stale_list_is_read_and_optional(seed_store, bootstrap_version):
+    import json
+    from pathlib import Path
+
+    report = json.loads((Path(__file__).parent / "fixtures" / "bootstrap_report.json").read_text())
+    stale = [{"question_id": "Q4", "reason": "source removed"}]
+    assert load(seed_store(report={**report, "stale": stale}), bootstrap_version).stale == stale
+    report.pop("stale")
+    assert load(seed_store(report=report), bootstrap_version).stale == []

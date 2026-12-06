@@ -208,6 +208,24 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
     )
     assert indexed.status == "ok" and indexed.counts["chunks"] == 4241
 
+    # golden-health (Task 2.5): the bootstrap's doc_hashes and its (empty) stale list satisfy the stage. The
+    # bootstrap's golden set is not the repository's, so a question that cites a thread the bootstrap lacks
+    # fails the run clearly instead of passing; what matters here is that nothing is missing from the load.
+    from corpus.stages import golden_health
+
+    assert previous.stale == []
+    from evaluations.golden import Golden
+
+    cited = next(iter(previous.doc_hashes))
+    source = {"file_path": cited, "source_id": "x", "content_sha256": "x"}
+    one = Golden([{"id": "Q1", "question": "q", "sources": [source]}], "g")
+    healthy = golden_health.run(
+        cfg, one, previous.doc_hashes, dict(previous.doc_hashes), still_true=lambda q, c: True, budget=Budget(cfg),
+        previous_stale=previous.stale, golden_changed=one.sha256 != previous.golden_sha256,
+        floor=1,
+    )
+    assert healthy.status == "ok" and healthy.details["valid"] == ["Q1"]
+
 
 # --- the adapter and the live probe ------------------------------------------------------------------------
 

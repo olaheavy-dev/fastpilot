@@ -42,6 +42,9 @@ class PreviousCorpus:
     index_settings: dict[str, Any]
     # content_sha256 -> category, from the documents.jsonl lines that have one (the categoriser's cache)
     categories: dict[str, str] = field(default_factory=dict)
+    # golden questions the previous version marked stale: [{"question_id", "reason"}]; empty when report.json
+    # has no ``stale`` key (the bootstrap's older shape is still readable)
+    stale: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _read(store: CorpusStore | FakeStore, version: Version, name: str, scratch: Path) -> str:
@@ -100,6 +103,14 @@ def _categories(text: str) -> dict[str, str]:
     return found
 
 
+def _stale(report: dict[str, Any]) -> list[dict[str, Any]]:
+    stale = report.get("stale", [])
+    valid = isinstance(stale, list) and all(isinstance(s, dict) and "question_id" in s for s in stale)
+    if not valid:
+        raise PreviousIncomplete(f"{REPORT_NAME}: stale must be a list of question ids and reasons")
+    return stale
+
+
 def load(store: CorpusStore | FakeStore, version: Version) -> PreviousCorpus:
     """The ``PreviousCorpus`` of ``version``; raises ``PreviousIncomplete`` naming what is missing."""
     with tempfile.TemporaryDirectory(prefix="previous-") as scratch:
@@ -129,4 +140,5 @@ def load(store: CorpusStore | FakeStore, version: Version) -> PreviousCorpus:
         golden_sha256=_field(report, "golden_sha256", str),
         index_settings=_field(report, "index_settings", dict),
         categories=_categories(documents_text),
+        stale=_stale(report),
     )

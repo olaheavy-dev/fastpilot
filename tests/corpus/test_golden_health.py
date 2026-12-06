@@ -1,0 +1,297 @@
+"""Golden-question health (Task 2.5): which golden questions are still valid against the new corpus.
+
+All data is synthetic: question ids, invented file paths and one-letter hashes. No judge model is called;
+``still_true`` is a recording fake.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from corpus import manifest as manifests
+from corpus import refresh
+from corpus.budget import Budget, BudgetExceeded
+from corpus.config import RefreshConfig
+from corpus.manifest import Manifest
+from corpus.refresh import StageContext
+from corpus.stages import golden_health
+from evaluations.golden import Golden
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> RefreshConfig:
+    return RefreshConfig(work_dir=tmp_path, run_id="run-1")
+
+
+def make_golden(count: int = 12, sources: int = 2, sha: str = "g" * 64) -> Golden:
+    """``count`` questions Q1..Qn, each citing a thread and a docs page of its own."""
+    questions = []
+    for n in range(1, count + 1):
+        paths = [f"github_issue::{n}", f"official_docs::page-{n}/index.md"][:sources]
+        questions.append(
+            {
+                "id": f"Q{n}",
+                "question": f"question {n}",
+                "sources": [{"file_path": p, "source_id": p.split("::")[1], "content_sha256": "x"} for p in paths],
+            }
+        )
+    return Golden(questions, sha)
+
+
+def corpus_for(golden: Golden, hash_: str = "a") -> dict[str, str]:
+    return {s["file_path"]: hash_ * 64 for q in golden.questions for s in q["sources"]}
+
+
+class Judge:
+    """A fake ``still_true``: records its calls, answers from ``verdicts`` (default True)."""
+
+    def __init__(self, verdicts: dict[str, bool] | None = None):
+        self.calls: list[tuple[str, list[str]]] = []
+        self.verdicts = verdicts or {}
+
+    def __call__(self, question_id: str, changed: list[str]) -> bool:
+        self.calls.append((question_id, changed))
+        return self.verdicts.get(question_id, True)
+
+
+def run(cfg, golden, old, new, judge=None, **kw) -> Manifest:
+    return golden_health.run(cfg, golden, old, new, still_true=judge or Judge(), budget=Budget(cfg), **kw)
+
+
+def stale_ids(m: Manifest) -> dict[str, str]:
+    return {s["question_id"]: s["reason"] for s in m.details["stale"]}
+
+
+def test_unchanged_sources_stay_valid(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    judge = Judge()
+    m = run(cfg, golden, old, dict(old), judge)
+    assert m.status == "ok" and m.stage == "golden-health" and m.run_id == "run-1"
+    assert m.details["valid"] == [f"Q{n}" for n in range(1, 13)] and m.details["stale"] == []
+    assert judge.calls == [] and m.counts["judged"] == 0 and m.counts["valid"] == 12
+
+
+def test_changed_source_still_true_stays_valid(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    new = {**old, "github_issue::3": "b" * 64}
+    judge = Judge({"Q3": True})
+    m = run(cfg, golden, old, new, judge)
+    assert "Q3" in m.details["valid"] and m.details["stale"] == []
+    assert judge.calls == [("Q3", ["github_issue::3"])]
+
+
+def test_changed_source_not_true_is_stale(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    new = {**old, "github_issue::3": "b" * 64}
+    m = run(cfg, golden, old, new, Judge({"Q3": False}))
+    assert "Q3" not in m.details["valid"]
+    assert stale_ids(m) == {"Q3": "answer no longer supported"}
+    assert m.status == "ok"  # 11 of 12
+
+
+def test_removed_source_is_stale(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    new = {k: v for k, v in old.items() if k != "official_docs::page-2/index.md"}
+    judge = Judge()
+    m = run(cfg, golden, old, new, judge)
+    assert stale_ids(m) == {"Q2": "source removed"}
+    assert judge.calls == []
+
+
+def test_pinned_problem_reasons_are_told_apart(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    new = {k: v for k, v in old.items() if k not in ("github_issue::1", "github_issue::2")}
+    problems = [
+        {"id": "github_issue::1", "reason": "dropped by input guard"},
+        {"id": "github_issue::2", "reason": "source removed"},
+    ]
+    m = run(cfg, golden, old, new, pinned_problems=problems)
+    assert stale_ids(m) == {"Q1": "source dropped by input guard", "Q2": "source removed"}
+
+
+def test_source_missing_from_old_docs_fails_run(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    del old["github_issue::5"]
+    judge = Judge()
+    m = run(cfg, golden, old, corpus_for(golden), judge)
+    assert m.status == "failed" and m.details["reason"] == "source-missing-from-previous"
+    assert m.details["questions"] == ["Q5"]
+    assert "valid" not in m.details and judge.calls == []
+
+
+def test_source_ids_compared_as_strings(cfg):
+    """R4: matching is on ``file_path`` strings, so a golden source_id "1" and a loaded integer 1 never differ."""
+
+    class IntegerId:  # an id whose text is the file_path, as a loader that keeps the integer would give
+        def __str__(self) -> str:
+            return "github_issue::1"
+
+    golden = make_golden(count=1)
+    golden.questions[0]["sources"][0]["source_id"] = "1"  # the golden file stores the id as a string
+    old = corpus_for(golden)
+    new = {k: v for k, v in old.items() if k != "github_issue::1"}
+    problems = [{"id": IntegerId(), "reason": "dropped by input guard"}]
+    m = run(cfg, golden, old, new, pinned_problems=problems)
+    assert stale_ids(m) == {"Q1": "source dropped by input guard"}
+
+
+def test_floor_10_of_12(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+
+    def without(n: int) -> dict[str, str]:
+        gone = {f"official_docs::page-{i}/index.md" for i in range(1, n + 1)}
+        return {k: v for k, v in old.items() if k not in gone}
+
+    two = run(cfg, golden, old, without(2))
+    assert two.status == "ok" and two.counts["valid"] == 10
+    three = run(cfg, golden, old, without(3))
+    assert three.status == "failed" and three.counts["valid"] == 9
+    assert three.details["reason"] == "golden-floor" and len(three.details["valid"]) == 9
+
+
+def test_previously_stale_stays_excluded_until_sources_change(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    before = [{"question_id": "Q4", "reason": "answer no longer supported"}]
+    judge = Judge()
+    m = run(cfg, golden, old, dict(old), judge, previous_stale=before)
+    assert "Q4" not in m.details["valid"] and judge.calls == []
+    assert stale_ids(m) == {"Q4": "previously stale, sources unchanged"}
+
+    # a source changes: it is re-checked, and comes back when the judge agrees
+    new = {**old, "official_docs::page-4/index.md": "b" * 64}
+    back = run(cfg, golden, old, new, judge, previous_stale=before)
+    assert "Q4" in back.details["valid"] and judge.calls == [("Q4", ["official_docs::page-4/index.md"])]
+
+
+def test_previously_stale_is_rechecked_when_golden_hash_changes(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    before = [{"question_id": "Q4", "reason": "answer no longer supported"}]
+    judge = Judge({"Q4": False})
+    m = run(cfg, golden, old, dict(old), judge, previous_stale=before, golden_changed=True)
+    assert [c[0] for c in judge.calls] == ["Q4"] and "Q4" in stale_ids(m)
+    assert stale_ids(m)["Q4"] == "answer no longer supported"
+
+
+def test_previously_stale_with_a_source_gone_from_the_old_corpus_is_not_a_failure(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    del old["github_issue::4"]
+    before = [{"question_id": "Q4", "reason": "source removed"}]
+    m = run(cfg, golden, old, corpus_for(golden), previous_stale=before)
+    assert m.status == "ok" and "Q4" in m.details["valid"]  # the source is back: judged true by the fake
+
+
+def test_budget_exceeded_propagates(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+
+    def over(question_id, changed):
+        raise BudgetExceeded("spend limit crossed: model_calls", 1)
+
+    with pytest.raises(BudgetExceeded):
+        run(cfg, golden, old, {**old, "github_issue::1": "b" * 64}, over)
+
+
+def test_manifest_holds_ids_and_reasons_only(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    m = run(cfg, golden, old, {**old, "github_issue::1": "b" * 64}, Judge({"Q1": False}))
+    assert "question 1" not in json.dumps([m.counts, m.details])
+
+
+# --- the adapter ----------------------------------------------------------------------------------------
+
+
+def test_stage_is_registered_by_name():
+    assert refresh._STAGE_FUNCS["golden-health"] is golden_health.stage
+
+
+def write_build(cfg: RefreshConfig, hashes: dict[str, str]) -> None:
+    path = golden_health.build_stage.documents_path(cfg)
+    path.parent.mkdir(parents=True)
+    path.write_text("".join(json.dumps({"file_path": k, "content_sha256": v}) + "\n" for k, v in hashes.items()))
+
+
+def ok(stage: str, cfg: RefreshConfig, **details) -> Manifest:
+    return Manifest(stage=stage, run_id=cfg.run_id, status="ok", details=details)
+
+
+def test_adapter_wires_golden_previous_build_and_fetch(cfg, monkeypatch):
+    from dataclasses import replace
+
+    from test_build_stage import previous_corpus
+
+    golden = make_golden()
+    old = corpus_for(golden)
+    new = {**old, "github_issue::2": "b" * 64}
+    for stage in manifests.STAGES[: manifests.STAGES.index("golden-health")]:
+        manifests.write(
+            ok(stage, cfg, pinned_problems=[{"id": "github_issue::7", "reason": "dropped by input guard"}]),
+            cfg.work_dir,
+        )
+    write_build(cfg, {k: v for k, v in new.items() if k != "github_issue::7"})
+    prev = replace(
+        previous_corpus(doc_hashes=old, golden_sha256="z" * 64),
+        stale=[{"question_id": "Q9", "reason": "source removed"}],
+    )
+    monkeypatch.setattr(golden_health, "load_previous", lambda: prev)
+    monkeypatch.setattr(golden_health, "load_golden", lambda: golden)
+    monkeypatch.setattr(golden_health, "live_judge", lambda cfg, golden, budget: Judge())
+    m = golden_health.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
+    assert m.status == "ok"
+    assert stale_ids(m)["Q7"] == "source dropped by input guard"
+    assert m.details["golden_changed"] is True  # "z" * 64 is not the golden's hash
+
+
+def test_adapter_needs_the_build_of_this_run(cfg):
+    with pytest.raises(manifests.StageNotReady):
+        golden_health.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
+
+
+def test_adapter_fails_without_a_previous_corpus(cfg, monkeypatch):
+    for stage in manifests.STAGES[: manifests.STAGES.index("golden-health")]:
+        manifests.write(ok(stage, cfg, pinned_problems=[]), cfg.work_dir)
+    write_build(cfg, {})
+    monkeypatch.setattr(golden_health, "load_previous", lambda: None)
+    monkeypatch.setattr(golden_health, "load_golden", lambda: make_golden())
+    m = golden_health.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
+    assert m.status == "failed" and m.details["reason"] == "no-previous-corpus"
+
+
+# --- the live judge (fake model) -------------------------------------------------------------------------
+
+
+def test_live_judge_charges_the_budget_and_reads_the_verdict(cfg, tmp_path):
+    golden = Golden(make_golden(2).questions, "g" * 64, {"Q1": "answer one", "Q2": "answer two"})
+    texts = {"github_issue::1": "new thread text", "official_docs::page-1/index.md": "docs text"}
+    prompts: list[str] = []
+
+    def model(prompt: str) -> str:
+        prompts.append(prompt)
+        return "YES" if "answer one" in prompt else "no, it is not"
+
+    budget = Budget(cfg)
+    judge = golden_health.make_judge(golden, texts.get, model, budget)
+    assert judge("Q1", ["github_issue::1"]) is True
+    assert judge("Q2", ["github_issue::2"]) is False
+    assert budget.spent()["model_calls"] == 2
+    assert "new thread text" in prompts[0] and "question 1" in prompts[0]
+
+
+def test_live_judge_needs_the_full_golden_file(cfg):
+    golden = make_golden(1)
+    judge = golden_health.make_judge(golden, lambda p: "text", lambda prompt: "YES", Budget(cfg))
+    with pytest.raises(RuntimeError, match="FASTPILOT_GOLDEN_FULL"):
+        judge("Q1", ["github_issue::1"])
