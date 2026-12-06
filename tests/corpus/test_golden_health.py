@@ -166,12 +166,33 @@ def test_previously_stale_stays_excluded_until_sources_change(cfg):
     judge = Judge()
     m = run(cfg, golden, old, dict(old), judge, previous_stale=before)
     assert "Q4" not in m.details["valid"] and judge.calls == []
-    assert stale_ids(m) == {"Q4": "previously stale, sources unchanged"}
+    assert stale_ids(m) == {"Q4": "answer no longer supported"}  # the recorded reason is kept, not re-labelled
 
     # a source changes: it is re-checked, and comes back when the judge agrees
     new = {**old, "official_docs::page-4/index.md": "b" * 64}
     back = run(cfg, golden, old, new, judge, previous_stale=before)
     assert "Q4" in back.details["valid"] and judge.calls == [("Q4", ["official_docs::page-4/index.md"])]
+
+
+def test_carried_entry_keeps_reason_and_sources_over_two_runs(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    new = {k: v for k, v in old.items() if k != "github_issue::6"}
+    problems = [{"id": "github_issue::6", "reason": "dropped by input guard"}]
+    first = run(cfg, golden, old, new, pinned_problems=problems)
+    entry = next(s for s in first.details["stale"] if s["question_id"] == "Q6")
+    assert entry["reason"] == "source dropped by input guard" and entry["sources"] == ["github_issue::6"]
+    # next month: the thread is still missing from the old corpus and the new one; nothing else changed
+    second = run(cfg, golden, new, dict(new), previous_stale=first.details["stale"], pinned_problems=problems)
+    assert next(s for s in second.details["stale"] if s["question_id"] == "Q6") == entry
+
+    # a judged entry: its reason and the sources it was judged on are carried while nothing changes
+    changed = {**old, "official_docs::page-7/index.md": "b" * 64}
+    judged = run(cfg, golden, old, changed, Judge({"Q7": False}))
+    kept = next(s for s in judged.details["stale"] if s["question_id"] == "Q7")
+    again = run(cfg, golden, changed, dict(changed), Judge(), previous_stale=judged.details["stale"])
+    carried = next(s for s in again.details["stale"] if s["question_id"] == "Q7")
+    assert carried == {**kept, "carried": True}
 
 
 def test_previously_stale_is_rechecked_when_golden_hash_changes(cfg):
@@ -182,6 +203,37 @@ def test_previously_stale_is_rechecked_when_golden_hash_changes(cfg):
     m = run(cfg, golden, old, dict(old), judge, previous_stale=before, golden_changed=True)
     assert [c[0] for c in judge.calls] == ["Q4"] and "Q4" in stale_ids(m)
     assert stale_ids(m)["Q4"] == "answer no longer supported"
+
+
+def test_new_source_with_changed_golden_is_judged(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    del old["github_issue::5"]  # the golden set now cites a thread the previous corpus lacks
+    judge = Judge({"Q5": False})
+    m = run(cfg, golden, old, corpus_for(golden), judge, golden_changed=True)
+    assert m.status == "ok" and judge.calls == [("Q5", ["github_issue::5"])]
+    assert stale_ids(m) == {"Q5": "answer no longer supported"}
+    # absent from the new corpus too: stale as removed, no judge call
+    judge2 = Judge()
+    gone = {k: v for k, v in corpus_for(golden).items() if k != "github_issue::5"}
+    m2 = run(cfg, golden, old, gone, judge2, golden_changed=True)
+    assert stale_ids(m2) == {"Q5": "source removed"} and judge2.calls == []
+
+
+def test_redaction_only_change_is_judged(cfg):
+    """R3: a thread whose hash changed only because build-time redaction rewrote it goes through still_true."""
+    golden = make_golden()
+    old = corpus_for(golden)
+    judge = Judge()
+    m = run(cfg, golden, old, {**old, "github_issue::8": "r" * 64}, judge)
+    assert judge.calls == [("Q8", ["github_issue::8"])] and "Q8" in m.details["valid"]
+
+
+def test_unknown_pinned_reason_raises(cfg):
+    golden = make_golden()
+    old = corpus_for(golden)
+    with pytest.raises(ValueError, match="unknown pinned-problem reason"):
+        run(cfg, golden, old, dict(old), pinned_problems=[{"id": "github_issue::1", "reason": "weird"}])
 
 
 def test_previously_stale_with_a_source_gone_from_the_old_corpus_is_not_a_failure(cfg):
@@ -275,7 +327,8 @@ def test_adapter_fails_without_a_previous_corpus(cfg, monkeypatch):
 
 def test_live_judge_charges_the_budget_and_reads_the_verdict(cfg, tmp_path):
     golden = Golden(make_golden(2).questions, "g" * 64, {"Q1": "answer one", "Q2": "answer two"})
-    texts = {"github_issue::1": "new thread text", "official_docs::page-1/index.md": "docs text"}
+    texts = {"github_issue::1": "new thread text", "official_docs::page-1/index.md": "docs text",
+             "github_issue::2": "other text"}
     prompts: list[str] = []
 
     def model(prompt: str) -> str:
@@ -288,6 +341,15 @@ def test_live_judge_charges_the_budget_and_reads_the_verdict(cfg, tmp_path):
     assert judge("Q2", ["github_issue::2"]) is False
     assert budget.spent()["model_calls"] == 2
     assert "new thread text" in prompts[0] and "question 1" in prompts[0]
+    # the unchanged second source is in the prompt too (the judge sees all the question's sources)
+    assert "docs text" in prompts[0]
+
+
+def test_live_judge_with_no_text_asks_nothing(cfg):
+    golden = Golden(make_golden(1).questions, "g" * 64, {"Q1": "answer"})
+    asked: list[str] = []
+    judge = golden_health.make_judge(golden, lambda p: None, lambda prompt: asked.append(prompt) or "YES", Budget(cfg))
+    assert judge("Q1", ["github_issue::1"]) is False and asked == []
 
 
 def test_live_judge_needs_the_full_golden_file(cfg):

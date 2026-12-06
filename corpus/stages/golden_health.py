@@ -9,7 +9,8 @@ A golden question cites sources (``file_path``). For each question:
   (``still_true``) decides whether the reference answer is still supported; if not, the question is stale.
   Hashes that change only because build-time redaction rewrote a thread count as changed too (ruling R3), so
   the first run makes a few extra judge calls.
-* A source absent from the previous corpus fails the run (the golden set was written against another corpus).
+* A source absent from the previous corpus fails the run (the golden set was written against another corpus),
+  unless the golden set itself changed: then it is a newly cited source, judged like a changed one.
 * A question the previous version marked stale stays excluded while its sources and the golden set are
   unchanged, and is judged again only when one of them changes.
 
@@ -42,7 +43,7 @@ STAGE = "golden-health"
 STILL_TRUE = Callable[[str, list[str]], bool]
 
 REASON_JUDGED = "answer no longer supported"
-REASON_CARRIED = "previously stale, sources unchanged"
+REASON_CARRIED = "previously stale"  # only when the previous entry has no reason
 REASON_REMOVED = "source removed"
 _PINNED_REASONS = {
     "source removed": REASON_REMOVED,
@@ -54,7 +55,13 @@ MAX_TEXT = 12_000  # characters of one source's text sent to the judge
 
 def _problems(pinned: Iterable[dict[str, Any]]) -> dict[str, str]:
     """``file_path -> stale reason`` from the fetch manifest's pinned problems (ids compared as strings)."""
-    return {str(p["id"]): _PINNED_REASONS.get(str(p.get("reason")), REASON_REMOVED) for p in pinned}
+    found: dict[str, str] = {}
+    for p in pinned:
+        reason = str(p.get("reason"))
+        if reason not in _PINNED_REASONS:  # fetch and golden health must agree on the reason codes
+            raise ValueError(f"unknown pinned-problem reason {reason!r}")
+        found[str(p["id"])] = _PINNED_REASONS[reason]
+    return found
 
 
 def run(
@@ -72,15 +79,22 @@ def run(
 ) -> Manifest:
     """Sort the golden questions into valid and stale; ``failed`` below the floor or with a source unknown before.
 
-    ``still_true(question_id, changed_file_paths)`` is the judge; ``BudgetExceeded`` from it is not caught.
+    ``still_true(question_id, changed_file_paths)`` is the judge (the live one reads all the
+    question's sources). ``BudgetExceeded`` from it is not caught.
     ``previous_stale`` and ``golden_changed`` come from the previous version's ``report.json``.
     """
     floor = cfg.golden_valid_min if floor is None else floor
     sources = golden_module.sources_by_question(golden)
     problems = _problems(pinned_problems)
-    before = {s["question_id"] for s in previous_stale}
+    before = {s["question_id"]: s for s in previous_stale}
 
-    unknown = [qid for qid, paths in sources.items() if qid not in before and any(p not in old_docs for p in paths)]
+    # A source the previous corpus lacks means the golden set was written against another corpus, unless the
+    # golden set itself changed: then it is a newly cited source and is judged like a changed one.
+    unknown = (
+        []
+        if golden_changed
+        else [qid for qid, paths in sources.items() if qid not in before and any(p not in old_docs for p in paths)]
+    )
     if unknown:
         return Manifest(
             stage=STAGE,
@@ -101,7 +115,15 @@ def run(
             continue
         changed = [p for p in paths if old_docs.get(p) != new_docs[p]]
         if qid in before and not changed and not golden_changed:
-            stale.append({"question_id": qid, "reason": REASON_CARRIED, "sources": []})
+            kept = before[qid]  # keep the precise reason and sources the previous version recorded
+            stale.append(
+                {
+                    "question_id": qid,
+                    "reason": kept.get("reason", REASON_CARRIED),
+                    "sources": list(kept.get("sources", [])),
+                    "carried": True,
+                }
+            )
         elif not changed and qid not in before:
             valid.append(qid)
         else:
@@ -123,6 +145,7 @@ def run(
 
 
 def judge_prompt(question: str, answer: str, texts: dict[str, str]) -> str:
+    """The prompt: the question, the reference answer and every cited source's (truncated) text."""
     sources = "\n\n".join(f"--- {path} ---\n{text[:MAX_TEXT]}" for path, text in texts.items())
     return (
         "You check a reference answer against updated source documents.\n"
@@ -138,12 +161,19 @@ def make_judge(
     model: Callable[[str], str],
     budget: Budget,
 ) -> STILL_TRUE:
-    """A ``still_true`` that asks ``model`` and charges one model call each. It needs the private full golden file."""
+    """A ``still_true`` that asks ``model`` and charges one model call each. It needs the private full golden file.
+
+    The judge sees every source of the question that is in the new corpus (changed or not), so an unchanged
+    supporting source is not missing. With no text at all it asks nothing and answers False.
+    """
     questions = golden_module.by_id(golden)
+    cited = golden_module.sources_by_question(golden)
 
     def still_true(question_id: str, changed: list[str]) -> bool:
         answer = golden_module.reference_answers(golden)[question_id]  # fails clearly without the full file
-        texts = {p: t for p in changed if (t := text_of(p)) is not None}
+        texts = {p: t for p in cited[question_id] if (t := text_of(p)) is not None}
+        if not texts:
+            return False
         reply = model(judge_prompt(questions[question_id]["question"], answer, texts))
         budget.charge(model_calls=1)
         return reply.strip().upper().startswith("YES")
