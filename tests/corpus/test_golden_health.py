@@ -298,7 +298,7 @@ def test_adapter_wires_golden_previous_build_and_fetch(cfg, monkeypatch):
         previous_corpus(doc_hashes=old, golden_sha256="z" * 64),
         stale=[{"question_id": "Q9", "reason": "source removed"}],
     )
-    monkeypatch.setattr(golden_health, "load_previous", lambda: prev)
+    monkeypatch.setattr(golden_health, "load_previous", lambda cfg_: prev)
     monkeypatch.setattr(golden_health, "load_golden", lambda: golden)
     monkeypatch.setattr(golden_health, "live_judge", lambda cfg, golden, budget: Judge())
     m = golden_health.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
@@ -316,7 +316,7 @@ def test_adapter_fails_without_a_previous_corpus(cfg, monkeypatch):
     for stage in manifests.STAGES[: manifests.STAGES.index("golden-health")]:
         manifests.write(ok(stage, cfg, pinned_problems=[]), cfg.work_dir)
     write_build(cfg, {})
-    monkeypatch.setattr(golden_health, "load_previous", lambda: None)
+    monkeypatch.setattr(golden_health, "load_previous", lambda cfg_: None)
     monkeypatch.setattr(golden_health, "load_golden", lambda: make_golden())
     m = golden_health.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
     assert m.status == "failed" and m.details["reason"] == "no-previous-corpus"

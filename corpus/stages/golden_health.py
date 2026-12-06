@@ -19,7 +19,9 @@ document has the integer 791). At least ``cfg.golden_valid_min`` questions must 
 
 The manifest holds question ids and reason codes only: never question text, answer text or document text.
 ``details``: ``valid`` (ids), ``stale`` (``question_id``, ``reason``, ``sources``), ``golden_changed``, and on a
-failure ``reason`` (``golden-floor``, ``source-missing-from-previous`` or ``no-previous-corpus``).
+failure ``reason`` (``golden-floor``, ``source-missing-from-previous`` or ``no-previous-corpus``). With nothing
+published and the local ``--bootstrap-baseline`` flag, every question is valid with no judge call
+(``bootstrap_baseline: true``).
 """
 
 from __future__ import annotations
@@ -214,14 +216,20 @@ def load_golden() -> Golden:
     return golden_module.load_with_env_full()
 
 
-def load_previous() -> PreviousCorpus | None:
-    from corpus.previous import load
-    from corpus.schema import latest_published
+def load_previous(cfg: RefreshConfig) -> PreviousCorpus | None:
+    """The baseline check-changes pinned for this run (``None`` when nothing was published)."""
+    from corpus.previous import load_baseline
     from corpus.stages.check_changes import open_store
 
-    store = open_store()
-    version = latest_published(store.read_index()[0])
-    return load(store, version) if version is not None else None
+    return load_baseline(open_store(), cfg.work_dir, cfg.run_id)
+
+
+def bootstrap_baseline(cfg: RefreshConfig, golden: Golden) -> Manifest:
+    """``--bootstrap-baseline`` with nothing published: every golden question is valid, and no judge is asked."""
+    valid = list(golden_module.sources_by_question(golden))
+    counts = {"questions": len(valid), "valid": len(valid), "stale": 0, "judged": 0}
+    details = {"valid": valid, "stale": [], "golden_changed": False, "bootstrap_baseline": True}
+    return Manifest(stage=STAGE, run_id=cfg.run_id, status="ok", counts=counts, details=details)
 
 
 def _new_docs(cfg: RefreshConfig) -> dict[str, str]:
@@ -235,13 +243,19 @@ def _new_docs(cfg: RefreshConfig) -> dict[str, str]:
 
 
 def stage(ctx: StageContext) -> Manifest:
-    """The runner's entry: the latest published version is the old corpus, ``build`` wrote the new one."""
+    """The runner's entry: the baseline check-changes pinned is the old corpus, ``build`` wrote the new one.
+
+    With nothing published the stage fails closed (``no-previous-corpus``), unless the local
+    ``--bootstrap-baseline`` run asks for every question to count as valid.
+    """
     cfg = ctx.cfg
     manifests.require_ok(STAGE, cfg.work_dir, cfg.run_id)
     fetch = manifests.read("fetch", cfg.work_dir)
     pinned = fetch.details.get("pinned_problems", []) if fetch else []
-    previous = load_previous()
+    previous = load_previous(cfg)
     if previous is None:
+        if ctx.bootstrap_baseline:
+            return bootstrap_baseline(cfg, load_golden())
         return Manifest(stage=STAGE, run_id=cfg.run_id, status="failed", details={"reason": "no-previous-corpus"})
     golden = load_golden()
     return run(

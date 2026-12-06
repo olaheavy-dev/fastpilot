@@ -22,6 +22,11 @@
 opens or updates one issue from fixed templates (stage name and reason codes only) and copies the manifests to
 ``runs/<run_id>/``.
 
+Before anything is written, publish refuses (and changes nothing) when the newest ``index.json`` entry already
+has this run's snapshot hash (``already-published``: a rerun after the index write) or when the newest published
+version is no longer the baseline check-changes pinned (``baseline-moved``). The freshness-probe results come from
+the evaluate manifest, so publish holds no model key and builds no retriever.
+
 Without ``--publish`` the stage only writes ``<work_dir>/publish/report.json`` and reports what it would do.
 Manifests hold ids, counts and codes only; never corpus text.
 """
@@ -41,7 +46,6 @@ from typing import Any
 
 from corpus import manifest as manifests
 from corpus import previous as previous_module
-from corpus import probes as probes_module
 from corpus.config import RefreshConfig
 from corpus.issues import (
     GitHubIssues,
@@ -130,79 +134,25 @@ def _duration(found: dict[str, Manifest]) -> float | None:
         return None
 
 
-def _documents(cfg: RefreshConfig) -> list[dict[str, Any]]:
-    path = cfg.work_dir / "build" / "documents.jsonl"
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
-
-
-def _changed_pages(docs: list[dict[str, Any]], previous: PreviousCorpus | None) -> list[dict[str, str]]:
-    """New or changed documentation pages (the freshness probes' subjects): ``file_path`` and ``title`` in memory."""
-    if previous is None:
-        return []
-    return [
-        {"file_path": d["file_path"], "title": str(d.get("title") or "")}
-        for d in docs
-        if d.get("source") == "official_docs" and previous.doc_hashes.get(d["file_path"]) != d.get("content_sha256")
-    ]
-
-
-def _run_probes(
-    docs: list[dict[str, Any]], previous: PreviousCorpus | None, retrieve: Callable[[str], list[str]] | None
-) -> dict[str, Any]:
-    """Probe results (report only). ``skipped`` says why nothing was asked; a probe never blocks a publish."""
-    empty: dict[str, Any] = {"asked": 0, "found": 0, "results": []}
-    asked = probes_module.make_probes(_changed_pages(docs, previous))
-    if not asked:
-        return {**empty, "skipped": "no-changed-pages"}
-    if retrieve is None:
-        return {**empty, "skipped": "no-retriever"}
-    try:
-        return probes_module.score(asked, retrieve)
-    except Exception:  # noqa: BLE001 (the type is not even recorded)
-        return {**empty, "skipped": "error"}
-
-
-def make_retriever(url: str, api_key: str, budget: Any) -> Callable[[str], list[str]]:
-    """A retrieve function over the new collection in the job's own Qdrant, from the app's own components.
-
-    Embedders are built on the first question (so a missing key becomes a probe error, not a failed publish).
-    The Voyage tokens are estimated at 4 characters each and charged to the run's budget.
-    """
-    from app.components.qdrant_hybrid_retriever import QdrantHybridRetriever
-    from app.config import get_settings
-    from corpus.probes import TOP_N
-
-    settings = get_settings()
-    parts: dict[str, Any] = {}
-
-    def retrieve(question: str) -> list[str]:
-        if not parts:
-            from haystack_integrations.components.embedders.fastembed import FastembedSparseTextEmbedder
-            from haystack_integrations.components.embedders.voyage_embedders import VoyageTextEmbedder
-
-            parts["dense"] = VoyageTextEmbedder(
-                model=settings.voyage_embed_model, output_dimension=settings.voyage_dimension
-            )
-            parts["sparse"] = FastembedSparseTextEmbedder(model=settings.sparse_model)
-            parts["sparse"].warm_up()
-            parts["retriever"] = QdrantHybridRetriever(url, api_key, settings.qdrant_collection, top_k=TOP_N)
-        budget.charge(embed_tokens=len(question) // 4 + 1)
-        dense = parts["dense"].run(text=question)["embedding"]
-        sparse = parts["sparse"].run(text=question)["sparse_embedding"]
-        found = parts["retriever"].run(query_embedding=dense, query_sparse_embedding=sparse)["documents"]
-        return [str(d.meta.get("file_path", "")) for d in found]
-
-    return retrieve
-
-
-def _load_previous(store: Store, idx: Index) -> PreviousCorpus | None:
-    latest = latest_published(idx)
-    if latest is None:
+def _load_previous(store: Store, idx: Index, ref: dict[str, Any] | None) -> PreviousCorpus | None:
+    """The pinned baseline (already checked to be the newest published version); only the notice's new-thread
+    list needs it, so an unreadable one is ``None`` here (the gate already used it)."""
+    version = previous_module.find_baseline(idx, ref) if ref is not None else None
+    if version is None:
         return None
     try:
-        return previous_module.load(store, latest)
+        return previous_module.load(store, version)
     except (previous_module.PreviousIncomplete, StoreError):
-        return None  # only the notice's new-thread list and the probes need it; the gate already used it
+        return None
+
+
+_NO_PROBES: dict[str, Any] = {"asked": 0, "found": 0, "results": []}
+
+
+def _probes(found: dict[str, Manifest]) -> dict[str, Any]:
+    """The probe results evaluate recorded (publish asks no probe itself: it holds no model key)."""
+    recorded = found["evaluate"].details.get("probes")
+    return recorded if isinstance(recorded, dict) else dict(_NO_PROBES)
 
 
 def _tar(source: Path, target: Path, arcname: str) -> Path:
@@ -257,7 +207,6 @@ def run(
     gh: GitHubIssues | None,
     today: date | None = None,
     now: datetime | None = None,
-    retrieve: Callable[[str], list[str]] | None = None,
     dry_run: bool = False,
 ) -> Manifest:
     now = now or datetime.now(timezone.utc)
@@ -267,6 +216,10 @@ def run(
         return _failed(STAGE, cfg.run_id, "missing-input")
     if found["decide"].status != "ok":
         return _failed(STAGE, cfg.run_id, "gate")
+    try:
+        ref = previous_module.pinned_baseline(cfg.work_dir, cfg.run_id)
+    except previous_module.BaselineGone:
+        return _failed(STAGE, cfg.run_id, "missing-input")
     index_details = found["index"].details
     work = cfg.work_dir
     snapshot = work / "index" / str(index_details["snapshot"])
@@ -276,9 +229,17 @@ def run(
         return _failed(STAGE, cfg.run_id, "snapshot-changed")
 
     idx, etag = store.read_index()
-    previous = _load_previous(store, idx)
-    docs = _documents(cfg)
-    probes = _run_probes(docs, previous, retrieve)
+    newest = max(idx.versions, key=lambda v: v.seq, default=None)
+    if newest is not None and newest.snapshot_sha256 == digest:
+        # a rerun after this snapshot's index write would list it twice (as ``.2``): refuse, change nothing
+        return _failed(STAGE, cfg.run_id, "already-published", tag=newest.tag)
+    latest = latest_published(idx)
+    if (latest.seq if latest else None) != (ref["seq"] if ref else None):
+        # the gate compared against the pinned baseline; a version published or rolled back since then means
+        # this run's comparison is not against what the server would replace
+        return _failed(STAGE, cfg.run_id, "baseline-moved")
+    previous = _load_previous(store, idx, ref)
+    probes = _probes(found)
     out = publish_dir(cfg)
     out.mkdir(parents=True, exist_ok=True)
     files = {
@@ -532,25 +493,13 @@ def report_failure(cfg: RefreshConfig, *, store: Store | None, gh: GitHubIssues)
 
 
 def stage(ctx: StageContext) -> Manifest:
-    """The runner's entry. Without ``--publish`` only the read keys are used and nothing is written."""
+    """The runner's entry. Without ``--publish`` only the read keys are used and nothing is written. Publish needs
+    no model key and builds no retriever: the probe results come from the evaluate manifest."""
     cfg = ctx.cfg
     manifests.require_ok(STAGE, cfg.work_dir, cfg.run_id)
     if not ctx.publish:
         return run(cfg, store=open_read_store(), gh=None, dry_run=True)
-    return run(cfg, store=open_write_store(), gh=GitHubIssues.from_env(), retrieve=_stage_retriever(ctx.budget))
-
-
-def _stage_retriever(budget: Any) -> Callable[[str], list[str]] | None:
-    """The probes' retriever on the job's own Qdrant (the index stage's target rules); ``None`` without one."""
-    import os
-
-    from corpus.stages import index as index_stage
-
-    url = os.environ.get(index_stage.TARGET_URL_VARIABLE, "")
-    allow = os.environ.get(index_stage.ALLOW_REMOTE_VARIABLE) == "1"
-    if not url or index_stage.target_problem(url, allow_remote=allow):
-        return None
-    return make_retriever(url, os.environ.get(index_stage.TARGET_KEY_VARIABLE, ""), budget)
+    return run(cfg, store=open_write_store(), gh=GitHubIssues.from_env())
 
 
 def rollback_mode(ctx: StageContext, args: argparse.Namespace) -> int:

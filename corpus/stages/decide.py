@@ -24,6 +24,7 @@ from typing import Any, Literal
 from corpus import manifest as manifests
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
+from corpus.previous import pinned_baseline
 from corpus.refresh import StageContext, register_stage
 from corpus.schema import MissingScore, Scores
 
@@ -155,7 +156,10 @@ def stage(ctx: StageContext) -> Manifest:
         return Scores.from_dict(recorded["new"]), Scores.from_dict(recorded["current"])
 
     valid_ids = list(d["valid_ids"])
-    decision = decide(new, current, rerun, valid_ids=valid_ids, cfg=cfg)
+    # Floors only when the local --bootstrap-baseline run has no published version to compare with (the pinned
+    # baseline is None); otherwise no baseline fails closed.
+    floors_only = ctx.bootstrap_baseline and pinned_baseline(cfg.work_dir, cfg.run_id) is None
+    decision = decide(new, current, rerun, valid_ids=valid_ids, cfg=cfg, allow_no_baseline=floors_only)
     details: dict[str, Any] = {
         "reasons": decision.reasons,
         "scores": d["scores"],
@@ -164,6 +168,7 @@ def stage(ctx: StageContext) -> Manifest:
         "stale": d.get("stale", []),
         "golden_sha256": d["golden_sha256"],
         "rerun": recorded,
+        "bootstrap_baseline": floors_only,
     }
     try:
         details["means"] = figures(new, valid_ids, agent_ids(new))

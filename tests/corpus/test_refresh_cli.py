@@ -194,7 +194,6 @@ def test_cli_rejects_bad_flag_combinations(argv: list[str]):
         (["--rollback", "corpus-2026-12-02"], "rollback"),
         (["--report-failure"], "report-failure"),
         (["--bootstrap", "--snapshot", "s", "--documents", "d", "--sources", "x", "--scores", "r"], "bootstrap"),
-        (["--bootstrap-baseline"], "bootstrap-baseline"),
     ],
 )
 def test_modes_dispatch_to_their_registered_handler(tmp_path: Path, argv: list[str], mode: str, capsys):

@@ -266,7 +266,9 @@ def test_a_failed_manifest_holds_check_names_and_numbers_never_text(cfg, fetched
     assert "SECRET" not in text and "secret-user" not in text and "tiny" not in text
 
 
-def test_stage_is_registered_and_uses_the_latest_published_version(cfg, fetched, previous, monkeypatch):
+def test_stage_is_registered_and_uses_the_pinned_baseline(cfg, fetched, previous, monkeypatch):
+    from corpus.manifest import Manifest, write
+    from corpus.previous import baseline_ref
     from corpus.refresh import StageContext
     from corpus.schema import Index
     from corpus.stages import check_changes
@@ -277,16 +279,16 @@ def test_stage_is_registered_and_uses_the_latest_published_version(cfg, fetched,
         def read_index(self):
             return Index(schema_version=1, versions=[previous.version]), None
 
+    def pin(version):
+        details = {"baseline": baseline_ref(version)}
+        write(Manifest("check-changes", cfg.run_id, "ok", details=details), cfg.work_dir)
+
+    pin(previous.version)
     monkeypatch.setattr(check_changes, "open_store", lambda: Store())
     monkeypatch.setattr("corpus.previous.load", lambda store, version: previous)
     monkeypatch.setattr(validate, "fetched_path", lambda c: fetched)
     m = validate.stage(StageContext(cfg=cfg, budget=None))  # type: ignore[arg-type]
     assert m.status == "ok"
     monkeypatch.setattr("corpus.previous.load", lambda store, version: pytest.fail("no version to load"))
-
-    class Empty:
-        def read_index(self):
-            return Index(schema_version=1, versions=[]), None
-
-    monkeypatch.setattr(check_changes, "open_store", lambda: Empty())
+    pin(None)  # nothing was published when check-changes ran
     assert validate.stage(StageContext(cfg=cfg, budget=None)).status == "ok"  # type: ignore[arg-type]

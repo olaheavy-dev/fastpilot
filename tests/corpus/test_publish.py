@@ -61,8 +61,19 @@ def cfg(tmp_path: Path) -> RefreshConfig:
     return RefreshConfig(work_dir=tmp_path / "work", run_id="run-1")
 
 
-def seed(cfg: RefreshConfig, *, decide: str = "ok", docs: list[dict] | None = None, **details: Any) -> None:
-    """The files and manifests the earlier stages leave in ``work_dir`` for an ok run."""
+NO_PROBES = {"asked": 0, "found": 0, "results": [], "skipped": "no-retriever"}
+
+
+def seed(
+    cfg: RefreshConfig,
+    *,
+    decide: str = "ok",
+    docs: list[dict] | None = None,
+    probes: dict | None = None,
+    baseline: dict | None = None,
+    **details: Any,
+) -> None:
+    """The files and manifests the earlier stages leave in ``work_dir`` for an ok run (``pin`` sets the baseline)."""
     work = cfg.work_dir
     (work / "build").mkdir(parents=True, exist_ok=True)
     lines = []
@@ -110,7 +121,10 @@ def seed(cfg: RefreshConfig, *, decide: str = "ok", docs: list[dict] | None = No
         },
     )
     health = Manifest("golden-health", cfg.run_id, "ok", {}, {"valid": ["Q1"], "stale": STALE})
-    evaluate = Manifest("evaluate", cfg.run_id, "ok", {}, {"backend_image": "ghcr.io/x/backend:sha-abc1234"})
+    evaluate = Manifest(
+        "evaluate", cfg.run_id, "ok", {},
+        {"backend_image": "ghcr.io/x/backend:sha-abc1234", "probes": probes if probes is not None else NO_PROBES},
+    )  # fmt: skip
     d = {
         "reasons": [] if decide == "ok" else ["floor-faithfulness"],
         "scores": scores(),
@@ -125,7 +139,8 @@ def seed(cfg: RefreshConfig, *, decide: str = "ok", docs: list[dict] | None = No
         **details,
     }
     decided = Manifest("decide", cfg.run_id, decide, {}, d, finished="2026-12-06T11:00:00+00:00")
-    earlier = [Manifest(n, cfg.run_id, "ok") for n in ("check-changes", "fetch", "validate")]
+    earlier = [Manifest("check-changes", cfg.run_id, "ok", {}, {"baseline": baseline})]
+    earlier += [Manifest(n, cfg.run_id, "ok") for n in ("fetch", "validate")]
     for m in (*earlier, build, index, health, evaluate, decided):
         manifests.write(m, work)
 
@@ -209,9 +224,22 @@ def kinds(session: FakeSession, kind: str) -> list[dict]:
     return [i for i in session.issues if f"<!-- corpus-refresh:{kind}:" in i["body"]]
 
 
-def run(cfg, store, gh, **kw):
+def pin(cfg: RefreshConfig, store: FakeStore) -> None:
+    """Pin the store's newest published version as this run's baseline, as check-changes would have."""
+    from corpus.previous import baseline_ref
+    from corpus.schema import latest_published
+
+    found = manifests.read("check-changes", cfg.work_dir)
+    baseline = baseline_ref(latest_published(store.read_index()[0]))
+    manifests.write(replace(found, details={**found.details, "baseline": baseline}), cfg.work_dir)
+
+
+def run(cfg, store, gh, *, pinned: bool = True, **kw):
+    """``publish.run`` with the store's newest published version pinned (``pinned=False``: as seeded)."""
     kw.setdefault("today", TODAY)
     kw.setdefault("now", NOW)
+    if pinned:
+        pin(cfg, store)
     return publish.run(cfg, store=store, gh=gh, **kw)
 
 
@@ -225,7 +253,10 @@ def index_of(store: FakeStore) -> Index:
 def test_publish_uploads_six_files_then_lists_the_version_and_opens_notice(cfg):
     store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
     seed(cfg)
-    result = run(cfg, store, github(session), retrieve=lambda q: ["official_docs::tutorial/new-a/index.md"])
+    found = {"file_path": "official_docs::tutorial/new-a/index.md", "found": True, "rank": 1}
+    missed = {"file_path": "official_docs::tutorial/new-b/index.md", "found": False, "rank": None}
+    seed(cfg, probes={"asked": 2, "found": 1, "results": [found, missed]})  # what evaluate recorded
+    result = run(cfg, store, github(session))
     assert result.status == "ok" and result.details["tag"] == TAG and result.details["seq"] == 2
     names = {k.rsplit("/", 1)[1] for k in store.objects if k.startswith(f"corpus/{TAG}/")}
     assert names == {
@@ -255,7 +286,7 @@ def test_publish_uploads_six_files_then_lists_the_version_and_opens_notice(cfg):
     assert "within a day" in body and "corpus-rollback.yml" in body
     assert "0.950" in body and "0.940" in body  # scores against the baseline
     assert "Q7" in body and "source removed" in body  # the stale question
-    assert "found 1 of 2" in body  # probe results, from the retrieve function
+    assert "found 1 of 2" in body  # probe results, from the evaluate manifest
     assert "official_docs: 2" in body and "github_issue: 1" in body
     assert "https://github.com/fastapi/fastapi/issues/9000003" in body and "9000001" not in body  # new threads only
     assert "$1.25" in body and "120 model calls" in body and "1 hour" in body  # cost and duration
@@ -698,6 +729,7 @@ def test_publish_stage_without_the_flag_makes_no_write(cfg, monkeypatch):
     monkeypatch.setattr(publish, "open_read_store", lambda: store)
     monkeypatch.setattr(publish, "open_write_store", lambda: (_ for _ in ()).throw(AssertionError("no write keys")))
     seed(cfg)
+    pin(cfg, store)
     result = publish.stage(StageContext(cfg=cfg, budget=None, publish=False))  # type: ignore[arg-type]
     assert result.status == "ok" and result.details["dry_run"] is True and store.objects == before
 
@@ -709,6 +741,7 @@ def test_publish_stage_with_the_flag_publishes(cfg, monkeypatch):
     monkeypatch.setattr(publish, "open_write_store", lambda: store)
     monkeypatch.setattr(GitHubIssues, "from_env", classmethod(lambda cls: github(session)))
     seed(cfg)
+    pin(cfg, store)
     result = publish.stage(StageContext(cfg=cfg, budget=None, publish=True))  # type: ignore[arg-type]
     assert result.status == "ok" and result.details["dry_run"] is False
     assert index_of(store).versions[-1].tag == result.details["tag"]
@@ -789,88 +822,97 @@ def test_run_summary_lists_warnings_and_spend(cfg):
 
 
 def test_notice_says_why_probes_did_not_run(cfg):
+    """The probes ran in evaluate; the notice shows its reason code, never an error's text."""
     store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
-    seed(cfg)
-    run(cfg, store, github(session))  # no retrieve function
+    seed(cfg)  # evaluate recorded "no-retriever"
+    run(cfg, store, github(session))
     assert "not run (no retriever)" in kinds(session, "published")[0]["body"]
-
-    def broken(question: str) -> list[str]:
-        raise RuntimeError("MARKER-LEAK embedder down")
 
     cfg2 = replace(cfg, work_dir=cfg.work_dir / "two")
     store2, session2 = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
-    seed(cfg2)
-    result = run(cfg2, store2, github(session2), retrieve=broken)
-    assert result.status == "ok"  # a probe error never fails the publish
-    body = kinds(session2, "published")[0]["body"]
-    assert "not run (error)" in body and "MARKER-LEAK" not in body
+    seed(cfg2, probes={"asked": 0, "found": 0, "results": [], "skipped": "error"})
+    assert run(cfg2, store2, github(session2)).status == "ok"
+    assert "not run (error)" in kinds(session2, "published")[0]["body"]
 
 
-def test_stage_wires_a_retriever_when_the_target_is_set(cfg, monkeypatch):
+def test_publish_needs_no_model_key_and_builds_no_retriever(cfg, monkeypatch):
+    """I4: the probes moved to evaluate; publish holds no Voyage or Gemini key and asks no probe itself."""
+    import inspect
+
     from corpus.refresh import StageContext
 
+    assert "retrieve" not in inspect.signature(publish.run).parameters
+    assert not hasattr(publish, "make_retriever") and not hasattr(publish, "_run_probes")
+    for name in ("VOYAGE_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
     store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
     monkeypatch.setattr(publish, "open_write_store", lambda: store)
     monkeypatch.setattr(GitHubIssues, "from_env", classmethod(lambda cls: github(session)))
-    made = {}
-
-    def fake_make(url, key, budget):
-        made.update(url=url, key=key, budget=budget)
-        return lambda q: ["official_docs::tutorial/new-a/index.md"]
-
-    monkeypatch.setattr(publish, "make_retriever", fake_make)
-    monkeypatch.setenv("CORPUS_QDRANT_URL", "http://localhost:6333")
-    monkeypatch.setenv("CORPUS_QDRANT_API_KEY", "k")
     seed(cfg)
-    publish.stage(StageContext(cfg=cfg, budget="budget", publish=True))  # type: ignore[arg-type]
-    assert made == {"url": "http://localhost:6333", "key": "k", "budget": "budget"}
-    assert "found 1 of 2" in kinds(session, "published")[0]["body"]
+    pin(cfg, store)
+    assert publish.stage(StageContext(cfg=cfg, budget=None, publish=True)).status == "ok"  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize("url", ["", "https://qdrant.example.com"])
-def test_stage_has_no_retriever_without_a_safe_target(cfg, monkeypatch, url):
-    monkeypatch.setenv("CORPUS_QDRANT_URL", url)
-    monkeypatch.delenv("CORPUS_ALLOW_REMOTE_QDRANT", raising=False)
-    assert publish._stage_retriever(None) is None
+def test_publish_refuses_when_the_baseline_moved(cfg):
+    """I2: the gate compared against the pinned version; a version published since then stops the publish."""
+    boot = version(1, BOOTSTRAP_TAG, bootstrap=True)
+    store = make_store(boot)
+    from corpus.previous import baseline_ref
+
+    seed(cfg, baseline=baseline_ref(boot))
+    newer = version(2, "corpus-2026-12-01")
+    store.write_index(Index(1, [boot, newer]), if_match=store.read_index()[1])
+    before = dict(store.objects)
+    result = run(cfg, store, github(), pinned=False)
+    assert result.status == "failed" and result.details["reason"] == "baseline-moved"
+    assert store.objects == before
+    # rolled back since: the newest published is no longer the pinned one either
+    store.write_index(Index(1, [replace(boot, status="rolled-back"), newer]), if_match=store.read_index()[1])
+    assert run(cfg, store, github(), pinned=False).details["reason"] == "baseline-moved"
 
 
-def test_make_retriever_embeds_searches_and_charges_the_budget(monkeypatch):
-    from haystack_integrations.components.embedders import fastembed, voyage_embedders
+def test_publish_with_no_baseline_needs_nothing_published(cfg):
+    seed(cfg, baseline=None)
+    empty = FakeStore(clock=lambda: NOW)
+    assert run(cfg, empty, github(), pinned=False).status == "ok"  # nothing published, nothing pinned: fine
+    cfg2 = replace(cfg, work_dir=cfg.work_dir / "two")
+    seed(cfg2, baseline=None)
+    published = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True))
+    assert run(cfg2, published, github(), pinned=False).details["reason"] == "baseline-moved"
 
-    import app.components.qdrant_hybrid_retriever as hybrid
-    from corpus.budget import Budget
 
-    class Dense:
-        def __init__(self, **kw): ...
-        def run(self, text):
-            return {"embedding": [0.1]}
+def test_publish_needs_the_pinned_baseline(cfg):
+    seed(cfg)
+    found = manifests.read("check-changes", cfg.work_dir)
+    manifests.write(replace(found, details={}), cfg.work_dir)  # a check-changes manifest that pins nothing
+    store = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True))
+    assert run(cfg, store, github(), pinned=False).details["reason"] == "missing-input"
 
-    class Sparse:
-        def __init__(self, **kw): ...
-        def warm_up(self): ...
-        def run(self, text):
-            return {"sparse_embedding": "s"}
 
-    class Retriever:
-        def __init__(self, url, key, collection, top_k): ...
-        def run(self, query_embedding, query_sparse_embedding):
-            doc = type("D", (), {"meta": {"file_path": "official_docs::a"}})()
-            return {"documents": [doc]}
+def test_a_rerun_after_the_index_write_is_refused(cfg):
+    """M-g: the newest entry already holds this snapshot; a rerun must not list it a second time as ``.2``."""
+    store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
+    seed(cfg)
+    first = run(cfg, store, github(session))
+    assert first.status == "ok"
+    seed(cfg)  # the same run's files, as a rerun of the publish step would find them
+    before = dict(store.objects)
+    found = manifests.read("check-changes", cfg.work_dir)
+    from corpus.previous import baseline_ref
 
-    monkeypatch.setattr(voyage_embedders, "VoyageTextEmbedder", Dense)
-    monkeypatch.setattr(fastembed, "FastembedSparseTextEmbedder", Sparse)
-    monkeypatch.setattr(hybrid, "QdrantHybridRetriever", Retriever)
-    budget = Budget(RefreshConfig(work_dir=Path("."), run_id="r"))
-    retrieve = publish.make_retriever("http://q", "", budget)
-    assert retrieve("a question of some length") == ["official_docs::a"]
-    assert budget.spent()["embed_tokens"] > 0
+    pinned = baseline_ref(version(1, BOOTSTRAP_TAG, bootstrap=True))
+    manifests.write(replace(found, details={"baseline": pinned}), cfg.work_dir)
+    again = run(cfg, store, github(session), pinned=False)
+    assert again.status == "failed" and again.details["reason"] == "already-published"
+    assert again.details["tag"] == TAG and store.objects == before
+    assert [v.tag for v in index_of(store).versions] == [BOOTSTRAP_TAG, TAG]
 
 
 def test_the_tag_is_chosen_after_the_slow_work_and_just_before_the_claim(cfg, monkeypatch):
     store = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True))
     seed(cfg)
     events: list[str] = []
-    for name in ("_load_previous", "_run_probes", "_tar"):
+    for name in ("_load_previous", "_tar"):
         real = getattr(publish, name)
         monkeypatch.setattr(publish, name, lambda *a, _r=real, _n=name, **k: (events.append(_n), _r(*a, **k))[1])
     real_tag = publish.next_tag

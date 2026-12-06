@@ -42,7 +42,8 @@ KNOWN_REASONS = frozenset(
         "evaluation-contaminated", "previous-snapshot-mismatch", "unsafe qdrant target", "floor-faithfulness",
         "floor-coverage", "floor-agent", "no-baseline", "missing-score", "rerun-missing", "regression",
         "version exists", "upload-mismatch", "index-conflict", "snapshot-changed", "store-error", "missing-input",
-        "bad-tag", "unknown-tag", "not-published", "only-published-version",
+        "bad-tag", "unknown-tag", "not-published", "only-published-version", "baseline-gone", "baseline-moved",
+        "already-published",
     }
 )  # fmt: skip
 STALE_REASONS = frozenset(

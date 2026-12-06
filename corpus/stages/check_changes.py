@@ -10,8 +10,8 @@ The month builds when any one trigger fires (thresholds are ``RefreshConfig`` fi
 * ``max_days_since_last`` (90) days since the last corpus.
 
 A probe that errors fails the run (``probe-error``); it never reads as ``no-change``. ``--force`` and a missing
-previous corpus build without asking the probes. The manifest holds counts, trigger names and an error type:
-no page paths, thread ids or text.
+previous corpus build without asking the probes. The manifest holds counts, trigger names, an error type and the
+pinned baseline (tag, seq, snapshot hash): no page paths, thread ids or text.
 
 ``run`` is pure over a ``ChangeProbe`` (tests pass ``FixtureProbe``); ``stage`` is the thin adapter the runner
 calls: it opens the store read-only, loads the latest published version and builds the ``LiveProbe``.
@@ -24,7 +24,7 @@ import os
 import tempfile
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol
@@ -32,7 +32,7 @@ from typing import Any, Protocol
 from corpus.build import parse_frontmatter
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
-from corpus.previous import PreviousCorpus, load
+from corpus.previous import BASELINE_KEY, PreviousCorpus, baseline_ref, load
 from corpus.refresh import StageContext, register_stage
 from corpus.schema import latest_published
 from corpus.sources import docs_mirror, template
@@ -187,7 +187,18 @@ def run(
     force: bool = False,
     today: date | None = None,
 ) -> Manifest:
-    """``ok`` when a trigger fired (``details["triggers"]`` names them), ``no-change`` when none did."""
+    """``ok`` when a trigger fired (``details["triggers"]`` names them), ``no-change`` when none did.
+
+    Every manifest pins the run's baseline (``details["baseline"]``: ``previous``'s tag, seq and snapshot hash, or
+    ``None``); every later stage loads exactly that version (``corpus.previous.load_baseline``).
+    """
+    found = _decide(cfg, previous, probe, force=force, today=today)
+    return replace(found, details={**found.details, BASELINE_KEY: baseline_ref(previous.version if previous else None)})
+
+
+def _decide(
+    cfg: RefreshConfig, previous: PreviousCorpus | None, probe: ChangeProbe, *, force: bool, today: date | None
+) -> Manifest:
     if force:
         return _built(cfg, ["forced"])
     if previous is None:

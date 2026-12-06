@@ -302,15 +302,12 @@ def run(
 
 
 def stage(ctx: StageContext) -> Manifest:
-    """The runner's entry: the latest published version is the baseline; Gemini files what no rule places."""
+    """The runner's entry: the baseline check-changes pinned; Gemini files what no rule places."""
     from corpus.categorise import gemini_call
-    from corpus.previous import load
-    from corpus.schema import latest_published
+    from corpus.previous import load_baseline
     from corpus.stages.check_changes import open_store
 
-    store = open_store()
-    version = latest_published(store.read_index()[0])
-    previous = load(store, version) if version is not None else None
+    previous = load_baseline(open_store(), ctx.cfg.work_dir, ctx.cfg.run_id)  # the version check-changes pinned
     call = gemini_call(get_settings().categoriser_model)
     return run(ctx.cfg, previous, call=call, budget=ctx.budget)
 

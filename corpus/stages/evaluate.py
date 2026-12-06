@@ -24,7 +24,13 @@ When the new corpus scores below the baseline on any compared figure, both are s
 here (the backends are up) and recorded; ``decide`` reads that second run. Errors, and so manifests, hold ids,
 field names and reason codes only: never question, answer or document text.
 
-``details``: ``scores`` (the new ``Scores`` as a dict), ``baseline_scores`` (the ``Scores`` the comparison
+The stage also asks the **freshness probes** (report only, never a gate): one question per new or changed docs
+page (at most five), through the app's own embedders and hybrid retriever over the new collection in the job's
+Qdrant, checking whether the page comes back in the top 10. Evaluate holds what that needs (the Voyage key, the
+job's Qdrant and the previous corpus), so publish needs no model key and builds no retriever; the results go to
+publish through ``details["probes"]`` (``file_path`` and ranks only, or ``skipped`` with the reason).
+
+``details``: ``probes``, ``scores`` (the new ``Scores`` as a dict), ``baseline_scores`` (the ``Scores`` the comparison
 uses, rescored or the previous report's, or ``None`` with no previous corpus), ``rescored_previous``,
 ``rescore_reasons``, ``rerun`` (``{"new", "current"}`` or ``None``), ``valid_ids``, ``stale`` and
 ``golden_sha256`` (passed on for ``report.json``), ``settings_migration``, ``backend_image``; on a failure
@@ -45,13 +51,15 @@ from typing import Any
 from app.components.vector_names import query_compat
 from app.config import get_settings
 from corpus import manifest as manifests
+from corpus import probes as probes_module
 from corpus.backends import BackendMismatch, BackendPair
-from corpus.budget import Budget
+from corpus.budget import Budget, BudgetExceeded
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
 from corpus.refresh import StageContext, register_stage
 from corpus.schema import MissingScore, Scores
+from corpus.stages import build as build_stage
 from corpus.stages import decide as decide_stage
 from corpus.stages import index as index_stage
 from corpus.stages.check_changes import open_store
@@ -163,8 +171,11 @@ def run(
     stale: list[dict[str, Any]] | None = None,
     rag_run: Callable[..., run_rag.RagResult] = run_rag.run,
     agent_run: Callable[..., run_agent.AgentResult] = run_agent.run,
+    pages: list[dict[str, str]] | None = None,
+    retrieve: Callable[[str], list[str]] | None = None,
 ) -> Manifest:
-    """Score, rescore the previous snapshot when needed, and record the side-by-side rerun of a dip."""
+    """Score, rescore the previous snapshot when needed, record the side-by-side rerun of a dip, then ask the
+    freshness probes (``pages``: the changed docs pages; ``retrieve``: over the new collection) for the report."""
     judge_model = get_settings().judge_model
     migration = False
     if previous is not None and previous.index_settings != backends.fingerprint:
@@ -209,7 +220,9 @@ def run(
         if old is not None:
             old.drop()
 
+    probes = run_probes(pages or [], retrieve)
     details = {
+        "probes": probes,
         "scores": new.to_dict(),
         "baseline_scores": baseline.to_dict() if baseline is not None else None,
         "rescored_previous": bool(reasons),
@@ -228,6 +241,78 @@ def run(
         "reruns": int(rerun is not None),
     }
     return Manifest(stage=STAGE, run_id=cfg.run_id, status="ok", counts=counts, details=details)
+
+
+# --- the freshness probes (report only) ---
+
+
+def documents(cfg: RefreshConfig) -> list[dict[str, Any]]:
+    """The build's ``documents.jsonl`` lines (no text: ids, hashes, titles, categories)."""
+    path = build_stage.documents_path(cfg)
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def changed_pages(docs: list[dict[str, Any]], previous: PreviousCorpus | None) -> list[dict[str, str]]:
+    """New or changed documentation pages (the probes' subjects): ``file_path`` and ``title``, in memory only."""
+    if previous is None:
+        return []
+    return [
+        {"file_path": d["file_path"], "title": str(d.get("title") or "")}
+        for d in docs
+        if d.get("source") == "official_docs" and previous.doc_hashes.get(d["file_path"]) != d.get("content_sha256")
+    ]
+
+
+def run_probes(pages: list[dict[str, str]], retrieve: Callable[[str], list[str]] | None) -> dict[str, Any]:
+    """Probe results (report only): ``file_path`` and ranks. ``skipped`` says why nothing was asked.
+
+    A probe never fails the stage, except by crossing the budget: ``BudgetExceeded`` is the run's one budget error
+    (ruling R1) and passes through.
+    """
+    empty: dict[str, Any] = {"asked": 0, "found": 0, "results": []}
+    asked = probes_module.make_probes(pages)
+    if not asked:
+        return {**empty, "skipped": "no-changed-pages"}
+    if retrieve is None:
+        return {**empty, "skipped": "no-retriever"}
+    try:
+        return probes_module.score(asked, retrieve)
+    except BudgetExceeded:
+        raise
+    except Exception:  # noqa: BLE001 (the type is not even recorded)
+        return {**empty, "skipped": "error"}
+
+
+def make_retriever(url: str, api_key: str, budget: Any) -> Callable[[str], list[str]]:
+    """A retrieve function over the new collection in the job's own Qdrant, from the app's own components.
+
+    Embedders are built on the first question (so a missing key becomes a probe error, not a failed stage).
+    The Voyage tokens are estimated at 4 characters each and charged to the run's budget.
+    """
+    from app.components.qdrant_hybrid_retriever import QdrantHybridRetriever
+    from corpus.probes import TOP_N
+
+    settings = get_settings()
+    parts: dict[str, Any] = {}
+
+    def retrieve(question: str) -> list[str]:
+        if not parts:
+            from haystack_integrations.components.embedders.fastembed import FastembedSparseTextEmbedder
+            from haystack_integrations.components.embedders.voyage_embedders import VoyageTextEmbedder
+
+            parts["dense"] = VoyageTextEmbedder(
+                model=settings.voyage_embed_model, output_dimension=settings.voyage_dimension
+            )
+            parts["sparse"] = FastembedSparseTextEmbedder(model=settings.sparse_model)
+            parts["sparse"].warm_up()
+            parts["retriever"] = QdrantHybridRetriever(url, api_key, settings.qdrant_collection, top_k=TOP_N)
+        budget.charge(embed_tokens=len(question) // 4 + 1)
+        dense = parts["dense"].run(text=question)["embedding"]
+        sparse = parts["sparse"].run(text=question)["sparse_embedding"]
+        found = parts["retriever"].run(query_embedding=dense, query_sparse_embedding=sparse)["documents"]
+        return [str(d.meta.get("file_path", "")) for d in found]
+
+    return retrieve
 
 
 # --- the adapter ---
@@ -254,12 +339,11 @@ def _models() -> dict[str, str]:
     }
 
 
-def load_previous(store: CorpusStore | FakeStore) -> PreviousCorpus | None:
-    from corpus.previous import load
-    from corpus.schema import latest_published
+def load_previous(store: CorpusStore | FakeStore, cfg: RefreshConfig) -> PreviousCorpus | None:
+    """The baseline check-changes pinned for this run (``None`` when nothing was published)."""
+    from corpus.previous import load_baseline
 
-    version = latest_published(store.read_index()[0])
-    return load(store, version) if version is not None else None
+    return load_baseline(store, cfg.work_dir, cfg.run_id)
 
 
 def load_golden() -> Golden:
@@ -289,6 +373,7 @@ def stage(ctx: StageContext) -> Manifest:
         return _failed(cfg, index_stage.REASON_TARGET, problem=problem)
     backend_image, runner_image = image_names()
     store = open_store()
+    previous = load_previous(store, cfg)
     backends = BackendPair(
         backend_image=backend_image,
         runner_image=runner_image,
@@ -300,7 +385,7 @@ def stage(ctx: StageContext) -> Manifest:
     return run(
         cfg,
         valid_ids=list(health.details["valid"]),
-        previous=load_previous(store),
+        previous=previous,
         backends=backends,
         store=store,
         budget=ctx.budget,
@@ -308,6 +393,8 @@ def stage(ctx: StageContext) -> Manifest:
         agent_tasks=load_agent_tasks(),
         qdrant=index_stage.QdrantHttp(url, key),
         stale=list(health.details.get("stale", [])),
+        pages=changed_pages(documents(cfg), previous),
+        retrieve=make_retriever(url, key, ctx.budget),
     )
 
 

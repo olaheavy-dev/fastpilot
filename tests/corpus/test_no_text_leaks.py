@@ -27,6 +27,7 @@ from corpus import manifest as manifests
 from corpus import refresh
 from corpus.config import BOOTSTRAP_TAG, RefreshConfig
 from corpus.manifest import Manifest
+from corpus.previous import baseline_ref
 from corpus.refresh import StageContext
 from corpus.sources import template
 from corpus.stages import build as build_stage
@@ -98,7 +99,8 @@ def test_no_corpus_text_in_outputs(tmp_path, monkeypatch, capsys, caplog):
         return Manifest("fetch", ctx.cfg.run_id, "ok", {}, details)
 
     def check(ctx: StageContext) -> Manifest:
-        return Manifest("check-changes", ctx.cfg.run_id, "ok", {"docs_changed": 5})
+        pinned = {"baseline": baseline_ref(previous_version)}
+        return Manifest("check-changes", ctx.cfg.run_id, "ok", {"docs_changed": 5}, pinned)
 
     def validate_stage(ctx: StageContext) -> Manifest:
         loose = replace(ctx.cfg, docs_tolerance=1.0, issues_expected=4, discussions_expected=3, template_min_files=5)
@@ -140,10 +142,12 @@ def test_no_corpus_text_in_outputs(tmp_path, monkeypatch, capsys, caplog):
             backends=FakeBackends(indexed.details["index_settings"]), store=store, budget=ctx.budget,
             golden=golden, agent_tasks=TASKS, qdrant=FakeEvalQdrant(), stale=healthy.details["stale"],
             rag_run=world.rag, agent_run=world.agent,
+            pages=evaluate_stage.changed_pages(evaluate_stage.documents(ctx.cfg), previous),  # titles hold the marker
+            retrieve=lambda q: ["official_docs::x"],
         )  # fmt: skip
 
     def publish_stage(ctx: StageContext) -> Manifest:
-        return publish.run(ctx.cfg, store=store, gh=github(session), retrieve=lambda q: ["official_docs::x"])
+        return publish.run(ctx.cfg, store=store, gh=github(session))
 
     assert fingerprint["chunker_version"]
     stages = {

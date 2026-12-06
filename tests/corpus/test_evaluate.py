@@ -576,8 +576,20 @@ def write_upstream(cfg, valid=IDS, stale=()):
         manifests.write(Manifest(stage=stage, run_id=cfg.run_id, status="ok", details=details), cfg.work_dir)
 
 
+def write_documents(cfg, lines):
+    path = evaluate.build_stage.documents_path(cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+
+
 def test_adapter_wires_the_inputs_from_the_earlier_manifests(cfg, monkeypatch):
     write_upstream(cfg, stale=[{"question_id": "q13", "reason": "source removed"}])
+    a, b = "official_docs::a/index.md", "official_docs::b/index.md"
+    changed = {"file_path": a, "source": "official_docs", "content_sha256": "new", "title": "A"}
+    same = {"file_path": b, "source": "official_docs", "content_sha256": "b", "title": "B"}
+    write_documents(cfg, [changed, same])
+    prev = previous_corpus()
+    prev = PreviousCorpus(**{**prev.__dict__, "doc_hashes": {a: "old", b: "b"}})
     seen = {}
 
     def fake_run(cfg_, **kw):
@@ -586,7 +598,8 @@ def test_adapter_wires_the_inputs_from_the_earlier_manifests(cfg, monkeypatch):
 
     monkeypatch.setattr(evaluate, "run", fake_run)
     monkeypatch.setattr(evaluate, "open_store", lambda: FakeStore())
-    monkeypatch.setattr(evaluate, "load_previous", lambda store: None)
+    monkeypatch.setattr(evaluate, "load_previous", lambda store, cfg_: prev)
+    monkeypatch.setattr(evaluate, "make_retriever", lambda url, key, budget: ("retriever", url, key))
     monkeypatch.setattr(evaluate, "load_golden", lambda: golden())
     monkeypatch.setenv("CORPUS_QDRANT_URL", "http://localhost:6333")
     monkeypatch.setenv("CORPUS_BACKEND_IMAGE", "ghcr.io/x/backend:sha-abc1234")
@@ -595,12 +608,16 @@ def test_adapter_wires_the_inputs_from_the_earlier_manifests(cfg, monkeypatch):
     assert seen["valid_ids"] == IDS and seen["stale"][0]["question_id"] == "q13"
     assert isinstance(seen["backends"], BackendPair) and seen["backends"].fingerprint == FINGERPRINT
     assert [t["id"] for t in seen["agent_tasks"]][:1] == ["path_param"]
+    assert seen["previous"] is prev
+    # the probes: only the changed docs page, and a retriever over the job's own Qdrant
+    assert seen["pages"] == [{"file_path": "official_docs::a/index.md", "title": "A"}]
+    assert seen["retrieve"] == ("retriever", "http://localhost:6333", "")
 
 
 def test_adapter_refuses_an_unsafe_qdrant_target(cfg, monkeypatch):
     write_upstream(cfg)
     monkeypatch.setattr(evaluate, "open_store", lambda: FakeStore())
-    monkeypatch.setattr(evaluate, "load_previous", lambda store: None)
+    monkeypatch.setattr(evaluate, "load_previous", lambda store, cfg_: None)
     monkeypatch.setattr(evaluate, "load_golden", lambda: golden())
     monkeypatch.setenv("CORPUS_QDRANT_URL", "https://cluster.example.com")
     monkeypatch.delenv("CORPUS_ALLOW_REMOTE_QDRANT", raising=False)
@@ -714,3 +731,89 @@ def test_backends_are_told_which_models_to_use_and_the_scores_record_the_same():
     for name, value in models.items():
         assert f"{name}={value}" in args
     assert models["LLM_MODEL"] == get_settings().llm_model  # what _scores records
+
+
+# --- the freshness probes (moved here from publish, I4) -----------------------------------------------------------
+
+
+PAGES = [
+    {"file_path": "official_docs::tutorial/new-a/index.md", "title": "New A"},
+    {"file_path": "official_docs::tutorial/new-b/index.md", "title": "New B"},
+]
+
+
+def test_probes_are_recorded_for_publish(cfg):
+    world = World({"new": [(0.95, 0.95, 10)]})
+    manifest = evaluate.run(
+        cfg, valid_ids=IDS, previous=None, backends=FakeBackends(), store=FakeStore(), budget=Budget(cfg),
+        golden=golden(), agent_tasks=TASKS, qdrant=FakeQdrant(), rag_run=world.rag, agent_run=world.agent,
+        pages=PAGES, retrieve=lambda q: ["official_docs::tutorial/new-a/index.md"],
+    )  # fmt: skip
+    probes = manifest.details["probes"]
+    assert probes["asked"] == 2 and probes["found"] == 1
+    assert "New A" not in json.dumps(manifest.details)  # file_path and ranks only, never a title or a question
+
+
+def test_probes_say_why_they_did_not_run():
+    assert evaluate.run_probes([], lambda q: [])["skipped"] == "no-changed-pages"
+    assert evaluate.run_probes(PAGES, None)["skipped"] == "no-retriever"
+
+    def broken(question: str) -> list[str]:
+        raise RuntimeError("MARKER-LEAK embedder down")
+
+    result = evaluate.run_probes(PAGES, broken)
+    assert result["skipped"] == "error" and "MARKER-LEAK" not in json.dumps(result)
+
+
+def test_a_probe_that_crosses_the_budget_fails_the_stage(cfg):
+    """R1: ``BudgetExceeded`` is the run's one budget error; a probe never swallows it."""
+
+    def spender(question: str) -> list[str]:
+        raise BudgetExceeded("embed tokens")
+
+    with pytest.raises(BudgetExceeded):
+        evaluate.run_probes(PAGES, spender)
+
+
+def test_changed_pages_are_new_or_changed_docs_only():
+    prev = previous_corpus()
+    prev = PreviousCorpus(**{**prev.__dict__, "doc_hashes": {"official_docs::a": "1", "official_docs::b": "2"}})
+    docs = [
+        {"file_path": "official_docs::a", "source": "official_docs", "content_sha256": "1", "title": "A"},
+        {"file_path": "official_docs::b", "source": "official_docs", "content_sha256": "x", "title": "B"},
+        {"file_path": "official_docs::c", "source": "official_docs", "content_sha256": "3", "title": "C"},
+        {"file_path": "github_issue::1", "source": "github_issue", "content_sha256": "9", "title": "T"},
+    ]
+    assert [p["file_path"] for p in evaluate.changed_pages(docs, prev)] == ["official_docs::b", "official_docs::c"]
+    assert evaluate.changed_pages(docs, None) == []
+
+
+def test_make_retriever_embeds_searches_and_charges_the_budget(monkeypatch):
+    from haystack_integrations.components.embedders import fastembed, voyage_embedders
+
+    import app.components.qdrant_hybrid_retriever as hybrid
+
+    class Dense:
+        def __init__(self, **kw): ...
+        def run(self, text):
+            return {"embedding": [0.1]}
+
+    class Sparse:
+        def __init__(self, **kw): ...
+        def warm_up(self): ...
+        def run(self, text):
+            return {"sparse_embedding": "s"}
+
+    class Retriever:
+        def __init__(self, url, key, collection, top_k): ...
+        def run(self, query_embedding, query_sparse_embedding):
+            doc = type("D", (), {"meta": {"file_path": "official_docs::a"}})()
+            return {"documents": [doc]}
+
+    monkeypatch.setattr(voyage_embedders, "VoyageTextEmbedder", Dense)
+    monkeypatch.setattr(fastembed, "FastembedSparseTextEmbedder", Sparse)
+    monkeypatch.setattr(hybrid, "QdrantHybridRetriever", Retriever)
+    budget = Budget(RefreshConfig(work_dir=Path("."), run_id="r"))
+    retrieve = evaluate.make_retriever("http://q", "", budget)
+    assert retrieve("a question of some length") == ["official_docs::a"]
+    assert budget.spent()["embed_tokens"] > 0

@@ -7,6 +7,13 @@ template release, the recent thread ids, scores, the golden set's hash and the i
 
 ``load`` refuses an incomplete version by naming the missing field, never a value: the run then fails
 instead of comparing against a guess. An error message holds field and file names only, no corpus text.
+
+**One baseline per run.** check-changes records the version it compared against in its manifest
+(``details["baseline"]``: ``{tag, seq, snapshot_sha256}``, or ``None`` when nothing is published), and every
+later stage loads exactly that version through ``load_baseline``, never "the latest" again: a version published
+or rolled back while a run is under way cannot change the yardstick halfway. A pinned version that is no longer
+listed raises ``BaselineGone`` (the runner records reason ``baseline-gone``); publish refuses with
+``baseline-moved`` when the newest published version is no longer the pinned one.
 """
 
 from __future__ import annotations
@@ -17,8 +24,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from corpus import manifest as manifests
 from corpus.categorise import CATEGORIES
-from corpus.schema import Scores, Version
+from corpus.schema import TAG_RE, Index, Scores, Version
 from corpus.store import CORPUS_PREFIX, CorpusStore, FakeStore, StoreError
 
 REPORT_NAME = "report.json"
@@ -27,6 +35,10 @@ DOCUMENTS_NAME = "documents.jsonl"
 
 class PreviousIncomplete(ValueError):
     """The previous version's files lack something a refresh needs. The message names the missing field."""
+
+
+class BaselineGone(RuntimeError):
+    """The baseline check-changes pinned for this run is unknown or no longer listed in ``index.json``."""
 
 
 @dataclass(frozen=True)
@@ -142,3 +154,66 @@ def load(store: CorpusStore | FakeStore, version: Version) -> PreviousCorpus:
         categories=_categories(documents_text),
         stale=_stale(report),
     )
+
+
+# --- the run's pinned baseline ---------------------------------------------------------------------------------
+
+BASELINE_KEY = "baseline"
+CHECK_CHANGES = "check-changes"
+
+
+def baseline_ref(version: Version | None) -> dict[str, Any] | None:
+    """What check-changes records: the compared version's ``tag``, ``seq`` and ``snapshot_sha256``, or ``None``."""
+    if version is None:
+        return None
+    return {"tag": version.tag, "seq": version.seq, "snapshot_sha256": version.snapshot_sha256}
+
+
+def pinned_baseline(work_dir: Path, run_id: str) -> dict[str, Any] | None:
+    """The baseline this run's check-changes manifest pinned (``None``: nothing was published then).
+
+    Raises ``BaselineGone`` when there is no such manifest from this run, or it pins nothing readable: the run
+    never falls back to "the latest".
+    """
+    try:
+        found = manifests.read(CHECK_CHANGES, work_dir)
+    except ValueError:
+        found = None
+    if found is None or found.run_id != run_id or BASELINE_KEY not in found.details:
+        raise BaselineGone("this run's check-changes manifest pins no baseline")
+    ref = found.details[BASELINE_KEY]
+    if ref is None:
+        return None
+    valid = (
+        isinstance(ref, dict)
+        and isinstance(ref.get("tag"), str)
+        and bool(TAG_RE.match(ref["tag"]))
+        and isinstance(ref.get("seq"), int)
+        and not isinstance(ref.get("seq"), bool)
+        and isinstance(ref.get("snapshot_sha256"), str)
+    )
+    if not valid:
+        raise BaselineGone("the pinned baseline is not a tag, seq and snapshot hash")
+    return ref
+
+
+def find_baseline(idx: Index, ref: dict[str, Any]) -> Version | None:
+    """The ``index.json`` entry with exactly the pinned tag, seq and snapshot hash, or ``None``."""
+    for version in idx.versions:
+        if (version.tag, version.seq, version.snapshot_sha256) == (ref["tag"], ref["seq"], ref["snapshot_sha256"]):
+            return version
+    return None
+
+
+def load_baseline(store: CorpusStore | FakeStore, work_dir: Path, run_id: str) -> PreviousCorpus | None:
+    """The ``PreviousCorpus`` of this run's pinned baseline, or ``None`` when check-changes pinned none.
+
+    A missing ``index.json`` reads as an empty index (R7), so a pinned version then counts as gone.
+    """
+    ref = pinned_baseline(work_dir, run_id)
+    if ref is None:
+        return None
+    version = find_baseline(store.read_index()[0], ref)
+    if version is None:
+        raise BaselineGone(f"the pinned baseline {ref['tag']} is no longer listed")
+    return load(store, version)

@@ -633,9 +633,9 @@ def test_the_index_stage_has_no_target_without_its_own_env(built, monkeypatch):
     called = []
     monkeypatch.setattr(index_stage, "run", lambda *a, **k: called.append(k) or Manifest("index", "run-1", "ok"))
     refresh_ctx = refresh.StageContext(cfg=built, budget=Budget(built))
-    store = SimpleNamespace(read_index=lambda: (None, None))
+    store = SimpleNamespace(read_index=lambda: pytest.fail("nothing pinned: the index is never read"))
     monkeypatch.setattr("corpus.stages.check_changes.open_store", lambda: store)
-    monkeypatch.setattr("corpus.schema.latest_published", lambda index: None)
+    manifests.write(Manifest("check-changes", built.run_id, "ok", details={"baseline": None}), built.work_dir)
     index_stage.stage(refresh_ctx)
     assert called[0]["qdrant_url"] == ""
 

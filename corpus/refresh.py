@@ -7,8 +7,9 @@ green and runs nothing after it), 1 when a stage failed, 2 for a usage error or 
 
 Stage functions are registered by name (``register_stage``), so each later task adds its own; until then a
 run that needs an unregistered stage fails clearly before running anything. The special modes
-(``--rollback``, ``--report-failure``, ``--bootstrap``, ``--bootstrap-baseline``) are registered the same way
-(``register_mode``) by the tasks that build them.
+(``--rollback``, ``--report-failure``, ``--bootstrap``) are registered the same way (``register_mode``) by the
+tasks that build them. ``--bootstrap-baseline`` is a flag on a stage run (local only), passed to every stage
+in ``StageContext``.
 
 Nothing printed here contains corpus text: stdout gets ``stage=<name> status=<status>`` lines, and a stage
 error is reported by its exception type only (the private manifest keeps the type too, never the message).
@@ -27,13 +28,14 @@ from pathlib import Path
 from corpus.budget import Budget, BudgetExceeded
 from corpus.config import RefreshConfig
 from corpus.manifest import STAGES, Manifest, StageNotReady, clear_from, read, require_ok, write
+from corpus.previous import BaselineGone
 from corpus.schema import TAG_RE
 from corpus.store import RUN_ID_RE
 
 __all__ = ["STAGES", "StageContext", "main", "parse_args", "register_mode", "register_stage"]
 
 DEFAULT_WORK_DIR = Path(".corpus-work")
-MODES = ("rollback", "report-failure", "bootstrap", "bootstrap-baseline")
+MODES = ("rollback", "report-failure", "bootstrap")
 EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
 
 
@@ -45,6 +47,9 @@ class StageContext:
     budget: Budget
     force: bool = False
     publish: bool = False
+    # local only (Part 3 keeps it out of every workflow): with no published version, golden-health takes every
+    # golden question as valid without a judge call and decide applies the floors only
+    bootstrap_baseline: bool = False
 
 
 StageFn = Callable[[StageContext], Manifest]
@@ -98,9 +103,13 @@ def _parser() -> argparse.ArgumentParser:
     which.add_argument("--rollback", type=_tag, metavar="TAG", help="mark a version rolled-back")
     which.add_argument("--report-failure", action="store_true", help="report a failed run (issue + manifests)")
     which.add_argument("--bootstrap", action="store_true", help="publish the bootstrap version (Task 4.1)")
-    which.add_argument("--bootstrap-baseline", action="store_true", help="local only (Task 3.1)")
     parser.add_argument("--force", action="store_true", help="refresh even when check-changes finds no change")
     parser.add_argument("--publish", action="store_true", help="really publish (else publish only reports)")
+    parser.add_argument(
+        "--bootstrap-baseline",
+        action="store_true",
+        help="local only: with nothing published yet, take every golden question as valid and gate on the floors",
+    )
     parser.add_argument("--work-dir", type=Path, default=DEFAULT_WORK_DIR)
     parser.add_argument("--run-id", type=_run_id, default=None)
     bootstrap = parser.add_argument_group("bootstrap (with --bootstrap only)")
@@ -124,6 +133,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             parser.error(f"--bootstrap needs {' '.join(missing)}")
     elif args.clean_partial or any(getattr(args, name) is not None for name in _BOOTSTRAP_INPUTS):
         parser.error("--snapshot, --documents, --sources, --scores and --clean-partial go with --bootstrap")
+    if args.bootstrap_baseline and (args.rollback or args.report_failure or args.bootstrap):
+        parser.error("--bootstrap-baseline goes with a stage run, not with a mode")
     if args.run_id is None:
         args.run_id = default_run_id()
     return args
@@ -132,7 +143,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def _mode(args: argparse.Namespace) -> str | None:
     if args.rollback:
         return "rollback"
-    for name in ("report_failure", "bootstrap", "bootstrap_baseline"):
+    for name in ("report_failure", "bootstrap"):
         if getattr(args, name):
             return name.replace("_", "-")
     return None
@@ -165,6 +176,10 @@ def _run_stage(stage: str, ctx: StageContext) -> Manifest:
     except BudgetExceeded as error:
         print(f"stage={stage} failed: {error.reason}", file=sys.stderr)
         return _failed(stage, cfg, started, reason=error.reason, spent=ctx.budget.spent())
+    except BaselineGone:
+        # the baseline check-changes pinned is gone: never fall back to "the latest" (one baseline per run)
+        print(f"stage={stage} failed: baseline-gone", file=sys.stderr)
+        return _failed(stage, cfg, started, reason="baseline-gone")
     except Exception as error:  # noqa: BLE001 (a stage failure ends the run with a failed manifest)
         # Only the type: an exception's text may quote a page or thread (no corpus text in public places).
         print(f"stage={stage} failed: {type(error).__name__}", file=sys.stderr)
@@ -200,7 +215,9 @@ def _carry_spend_forward(first: str, ctx: StageContext) -> None:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     cfg = RefreshConfig(work_dir=args.work_dir, run_id=args.run_id)
-    ctx = StageContext(cfg=cfg, budget=Budget(cfg), force=args.force, publish=args.publish)
+    ctx = StageContext(
+        cfg=cfg, budget=Budget(cfg), force=args.force, publish=args.publish, bootstrap_baseline=args.bootstrap_baseline
+    )
 
     mode = _mode(args)
     if mode is not None:
