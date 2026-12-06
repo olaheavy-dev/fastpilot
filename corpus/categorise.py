@@ -22,6 +22,8 @@ import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
+from corpus.budget import BudgetExceeded  # one class for every budget failure; re-exported here
+
 CATEGORIES: tuple[str, ...] = (
     "core_concepts",
     "routing",
@@ -64,14 +66,6 @@ class CategoriseError(RuntimeError):
 
     ``calls`` is how many model calls the batch had made when this was raised (for the spend report).
     """
-
-    def __init__(self, message: str, calls: int = 0):
-        super().__init__(message)
-        self.calls = calls
-
-
-class BudgetExceeded(RuntimeError):
-    """The next model call would pass ``max_calls``. ``calls`` is how many were made so far."""
 
     def __init__(self, message: str, calls: int = 0):
         super().__init__(message)

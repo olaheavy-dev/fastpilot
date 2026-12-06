@@ -37,6 +37,9 @@ dependencies = [
     "tree-sitter-javascript>=0.25",
     "tree-sitter-typescript>=0.23.2",
     "gitingest>=0.3.1,<0.4",  # 0.x: a minor bump counts as major
+    # R2 client for the corpus refresh (corpus/store.py). Approved 25 Nov 2026 (already in the lock through litellm).
+    # 1.36+ for request_checksum_calculation and the conditional-write parameters on PutObject/CompleteMultipartUpload.
+    "boto3>=1.36",
 ]
 
 [project.optional-dependencies]

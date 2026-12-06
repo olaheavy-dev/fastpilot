@@ -1,0 +1,209 @@
+"""``corpus.refresh``: the stage runner and its command line. Stages are fakes registered by name."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from corpus import refresh
+from corpus.manifest import STAGES, Manifest, read
+
+
+@pytest.fixture(autouse=True)
+def empty_registry(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(refresh, "_STAGE_FUNCS", {})
+    monkeypatch.setattr(refresh, "_MODE_FUNCS", {})
+
+
+def _register_all(calls: list[str], statuses: dict[str, str] | None = None, seen: list | None = None) -> None:
+    statuses = statuses or {}
+
+    def make(name: str):
+        def stage(ctx: refresh.StageContext) -> Manifest:
+            calls.append(name)
+            if seen is not None:
+                seen.append(ctx)
+            return Manifest(stage=name, run_id=ctx.cfg.run_id, status=statuses.get(name, "ok"), counts={"n": 1})
+
+        return stage
+
+    for name in STAGES:
+        refresh.register_stage(name, make(name))
+
+
+def _argv(tmp_path: Path, *extra: str) -> list[str]:
+    return ["--work-dir", str(tmp_path), "--run-id", "run-1", *extra]
+
+
+def test_cli_runs_stages_in_order_and_stops_on_failure(tmp_path: Path):
+    calls: list[str] = []
+    _register_all(calls, {"validate": "failed"})
+    assert refresh.main(_argv(tmp_path)) == 1
+    assert calls == ["check-changes", "fetch", "validate"]
+    assert read("validate", tmp_path).status == "failed"
+    assert read("build", tmp_path) is None
+
+
+def test_cli_runs_every_stage_when_all_pass(tmp_path: Path, capsys: pytest.CaptureFixture):
+    calls: list[str] = []
+    _register_all(calls)
+    assert refresh.main(_argv(tmp_path)) == 0
+    assert calls == list(STAGES)
+    manifest = read("publish", tmp_path)
+    assert manifest.started and manifest.finished  # the runner records the timings
+    assert "stage=publish status=ok" in capsys.readouterr().out
+
+
+def test_cli_until_stops_after_named_stage(tmp_path: Path):
+    calls: list[str] = []
+    _register_all(calls)
+    assert refresh.main(_argv(tmp_path, "--until", "decide")) == 0
+    assert calls == list(STAGES[:-1])
+    # Then the workflow's second step runs publish alone, on the same run's manifests.
+    assert refresh.main(_argv(tmp_path, "--stage", "publish", "--publish")) == 0
+    assert calls[-1] == "publish"
+
+
+def test_cli_stage_refuses_when_earlier_stages_are_not_ready(tmp_path: Path, capsys: pytest.CaptureFixture):
+    calls: list[str] = []
+    _register_all(calls)
+    assert refresh.main(_argv(tmp_path, "--stage", "build")) == 1
+    assert calls == []
+    assert "check-changes" in capsys.readouterr().err
+    assert read("build", tmp_path).details["reason"] == "not-ready"
+
+
+def test_cli_no_change_ends_green_without_later_stages(tmp_path: Path, capsys: pytest.CaptureFixture):
+    calls: list[str] = []
+    _register_all(calls, {"check-changes": "no-change"})
+    assert refresh.main(_argv(tmp_path)) == 0
+    assert calls == ["check-changes"]
+    assert "stage=check-changes status=no-change" in capsys.readouterr().out
+
+
+def test_budget_exceeded_writes_a_failed_manifest_with_reason_budget(tmp_path: Path):
+    def greedy(ctx: refresh.StageContext) -> Manifest:
+        ctx.budget.charge(model_calls=ctx.cfg.max_model_calls + 1)
+        raise AssertionError("not reached")
+
+    refresh.register_stage("check-changes", greedy)
+    assert refresh.main(_argv(tmp_path, "--stage", "check-changes")) == 1
+    manifest = read("check-changes", tmp_path)
+    assert manifest.status == "failed" and manifest.details["reason"] == "budget"
+    assert manifest.details["spent"]["model_calls"] == 401
+
+
+def test_stage_error_fails_without_printing_its_text(tmp_path: Path, capsys: pytest.CaptureFixture):
+    def broken(ctx: refresh.StageContext) -> Manifest:
+        raise RuntimeError("a thread title that must not reach the logs")
+
+    refresh.register_stage("check-changes", broken)
+    assert refresh.main(_argv(tmp_path, "--stage", "check-changes")) == 1
+    manifest = read("check-changes", tmp_path)
+    assert manifest.details == {"reason": "error", "error_type": "RuntimeError"}
+    captured = capsys.readouterr()
+    assert "thread title" not in captured.out + captured.err
+
+
+def test_stage_returning_a_foreign_manifest_fails(tmp_path: Path):
+    refresh.register_stage("check-changes", lambda ctx: Manifest(stage="fetch", run_id=ctx.cfg.run_id, status="ok"))
+    assert refresh.main(_argv(tmp_path, "--stage", "check-changes")) == 1
+    assert read("check-changes", tmp_path).details["reason"] == "bad-manifest"
+
+
+def test_unregistered_stage_fails_clearly_before_running_anything(tmp_path: Path, capsys: pytest.CaptureFixture):
+    calls: list[str] = []
+    _register_all(calls)
+    del refresh._STAGE_FUNCS["golden-health"]
+    assert refresh.main(_argv(tmp_path)) == 2
+    assert calls == []
+    assert "golden-health" in capsys.readouterr().err
+
+
+def test_register_refuses_unknown_names():
+    with pytest.raises(ValueError):
+        refresh.register_stage("deploy", lambda ctx: None)
+    with pytest.raises(ValueError):
+        refresh.register_mode("deploy", lambda ctx, args: 0)
+
+
+def test_flags_reach_the_stage(tmp_path: Path):
+    calls: list[str] = []
+    seen: list[refresh.StageContext] = []
+    _register_all(calls, seen=seen)
+    assert refresh.main(_argv(tmp_path, "--stage", "check-changes", "--force", "--publish")) == 0
+    assert seen[0].force is True and seen[0].publish is True
+    assert seen[0].cfg.work_dir == tmp_path and seen[0].cfg.run_id == "run-1"
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        [],
+        ["--stage", "fetch"],
+        ["--until", "decide", "--force"],
+        ["--stage", "publish", "--publish"],
+        ["--rollback", "corpus-2026-12-02.2"],
+        ["--report-failure"],
+        ["--bootstrap", "--snapshot", "s", "--documents", "d", "--sources", "src", "--scores", "r.json"],
+        [
+            "--bootstrap",
+            "--snapshot",
+            "s",
+            "--documents",
+            "d",
+            "--sources",
+            "src",
+            "--scores",
+            "r.json",
+            "--clean-partial",
+        ],
+        ["--bootstrap-baseline"],
+        ["--work-dir", "/tmp/x", "--run-id", "123-1"],
+    ],
+)
+def test_cli_accepts_every_flag_used_by_later_tasks(argv: list[str]):
+    refresh.parse_args(argv)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--stage", "deploy"],
+        ["--stage", "fetch", "--until", "decide"],
+        ["--rollback", "not-a-tag"],
+        ["--bootstrap", "--snapshot", "s"],
+        ["--clean-partial"],
+        ["--snapshot", "s"],
+        ["--run-id", "../escape"],
+    ],
+)
+def test_cli_rejects_bad_flag_combinations(argv: list[str]):
+    with pytest.raises(SystemExit) as raised:
+        refresh.parse_args(argv)
+    assert raised.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "argv, mode",
+    [
+        (["--rollback", "corpus-2026-12-02"], "rollback"),
+        (["--report-failure"], "report-failure"),
+        (["--bootstrap", "--snapshot", "s", "--documents", "d", "--sources", "x", "--scores", "r"], "bootstrap"),
+        (["--bootstrap-baseline"], "bootstrap-baseline"),
+    ],
+)
+def test_modes_dispatch_to_their_registered_handler(tmp_path: Path, argv: list[str], mode: str, capsys):
+    assert refresh.main(_argv(tmp_path, *argv)) == 2  # not built yet: a clear failure
+    assert mode in capsys.readouterr().err
+    refresh.register_mode(mode, lambda ctx, args: 0)
+    assert refresh.main(_argv(tmp_path, *argv)) == 0
+
+
+def test_run_id_defaults(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("GITHUB_RUN_ID", "987")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    assert refresh.parse_args([]).run_id == "987-2"
+    monkeypatch.delenv("GITHUB_RUN_ID")
+    assert refresh.parse_args([]).run_id.startswith("local-")

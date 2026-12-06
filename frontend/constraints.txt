@@ -40,7 +40,9 @@ beautifulsoup4==4.15.0
     #   fastpilot
     #   markdownify
 boto3==1.44.11
-    # via litellm
+    # via
+    #   fastpilot
+    #   litellm
 boto3-stubs==1.43.34
     # via opik
 botocore==1.44.11

@@ -30,7 +30,8 @@ def _run(code: str, **extra_env: str) -> str:
 
 # `corpus` first, then the telemetry modules: nothing may import Haystack or Opik before `app` has run.
 CHECK = (
-    "import corpus, corpus.index, haystack.telemetry._telemetry as t, sentry_sdk, huggingface_hub.constants as hf; "
+    "import corpus, corpus.index, corpus.refresh, corpus.store; "
+    "import haystack.telemetry._telemetry as t, sentry_sdk, huggingface_hub.constants as hf; "
     "print(t.telemetry is None, sentry_sdk.get_client().is_active(), hf.HF_HUB_DISABLE_TELEMETRY)"
 )
 
