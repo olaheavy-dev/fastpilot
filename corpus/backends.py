@@ -42,6 +42,7 @@ DOCKER_CLIENT_ENV = (
 
 RUNNER_ENV = {
     "EXECUTOR_WALL_TIMEOUT_S": "15", "EXECUTOR_CPU_SECONDS": "10", "EXECUTOR_MEM_MB": "256", "RUNNER_SLOTS": "2",
+    "RUNNER_QUEUE_WAIT_S": "8",
 }
 BACKEND_FIXED_ENV = {
     "EXECUTOR_MODE": "runner",
@@ -55,8 +56,10 @@ BACKEND_FIXED_ENV = {
     "EXECUTOR_CPU_SECONDS": "10",
     "EXECUTOR_MEM_MB": "256",
 }
-SECRET_FROM_PROCESS = ("GOOGLE_API_KEY", "VOYAGE_API_KEY", "REDIS_PASSWORD")
-PLAIN_FROM_PROCESS = ("REDIS_HOST", "REDIS_PORT", "REDIS_USERNAME", "REDIS_SSL")
+# No Redis settings reach a backend: both would share one cache. Without Redis the semantic cache is a no-op and the
+# conversation memory is in-process (both degrade, never crash), and run_rag sends use_cache false anyway.
+SECRET_FROM_PROCESS = ("GOOGLE_API_KEY", "VOYAGE_API_KEY")
+MODEL_ENV = ("LLM_MODEL", "LLM_FALLBACK_MODEL", "VOYAGE_RERANK_MODEL")
 
 Docker = Callable[[list[str], dict[str, str]], str]
 Health = Callable[[str], dict]
@@ -96,7 +99,7 @@ class BackendPair:
 
     ALLOWED_ENV = frozenset(
         {
-            *BACKEND_FIXED_ENV, *SECRET_FROM_PROCESS, *PLAIN_FROM_PROCESS,
+            *BACKEND_FIXED_ENV, *SECRET_FROM_PROCESS, *MODEL_ENV,
             "QDRANT_URL", "QDRANT_API_KEY", "QDRANT_COLLECTION",
         }
     )
@@ -117,7 +120,10 @@ class BackendPair:
         sleep: Callable[[float], None] = time.sleep,
         base_port: int = 18080,
         start_timeout_s: int = 180,
+        models: Mapping[str, str] | None = None,
     ):
+        # The models the backends must use (``LLM_MODEL`` and so on), so the recorded scores name what answered.
+        self._models = {k: v for k, v in (models or {}).items() if k in MODEL_ENV}
         self.backend_image = backend_image
         self.runner_image = runner_image
         self.fingerprint = dict(fingerprint)
@@ -172,9 +178,8 @@ class BackendPair:
         for name, value in secrets.items():
             args += ["-e", name]
             env[name] = value
-        for name in PLAIN_FROM_PROCESS:
-            if name in self._environ:
-                args += ["-e", f"{name}={self._environ[name]}"]
+        for name, value in self._models.items():
+            args += ["-e", f"{name}={value}"]
         return args, env
 
     def __enter__(self) -> BackendPair:

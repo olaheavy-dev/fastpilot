@@ -101,7 +101,10 @@ def test_stage_error_fails_without_printing_its_text(tmp_path: Path, capsys: pyt
     refresh.register_stage("check-changes", broken)
     assert refresh.main(_argv(tmp_path, "--stage", "check-changes")) == 1
     manifest = read("check-changes", tmp_path)
-    assert manifest.details == {"reason": "error", "error_type": "RuntimeError"}
+    assert {k: v for k, v in manifest.details.items() if k != "spent"} == {
+        "reason": "error", "error_type": "RuntimeError",
+    }
+    assert "spent" in manifest.details  # a failed manifest records the spend too (a retry carries it on)
     captured = capsys.readouterr()
     assert "thread title" not in captured.out + captured.err
 
@@ -262,3 +265,26 @@ def test_a_separate_stage_run_starts_from_the_spend_already_recorded(tmp_path: P
     assert refresh.main(_argv(tmp_path, "--stage", "build")) == 0
     assert refresh.main(_argv(tmp_path, "--stage", "index")) == 1
     assert read("index", tmp_path).details["reason"] == "budget"
+
+
+def test_a_retry_starts_from_the_failed_attempts_spend(tmp_path: Path):
+    attempts: list[float] = []
+
+    def check(ctx):
+        return Manifest(stage="check-changes", run_id=ctx.cfg.run_id, status="ok")
+
+    def spender(ctx):
+        attempts.append(ctx.budget.spent()["model_calls"])
+        ctx.budget.charge(model_calls=250)
+        if len(attempts) == 1:
+            raise RuntimeError("boom")  # an ordinary failure: no BudgetExceeded
+        return Manifest(stage="fetch", run_id=ctx.cfg.run_id, status="ok")
+
+    refresh.register_stage("check-changes", check)
+    refresh.register_stage("fetch", spender)
+    assert refresh.main(_argv(tmp_path, "--until", "fetch")) == 1
+    assert read("fetch", tmp_path).details["spent"]["model_calls"] == 250  # the failed manifest records it
+    # the retry (fetch alone, same run id) starts from 250, so 250 more crosses the 400 limit
+    assert refresh.main(_argv(tmp_path, "--stage", "fetch")) == 1
+    assert attempts == [0, 250]
+    assert read("fetch", tmp_path).details["reason"] == "budget"

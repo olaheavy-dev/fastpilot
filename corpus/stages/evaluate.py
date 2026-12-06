@@ -241,6 +241,16 @@ def image_names() -> tuple[str, str]:
     return backend or IMAGE_REPOSITORY.format("backend", sha), runner or IMAGE_REPOSITORY.format("runner", sha)
 
 
+def _models() -> dict[str, str]:
+    """The models the backends are told to use; the scores record the same ones."""
+    s = get_settings()
+    return {
+        "LLM_MODEL": s.llm_model,
+        "LLM_FALLBACK_MODEL": s.llm_fallback_model,
+        "VOYAGE_RERANK_MODEL": s.voyage_rerank_model,
+    }
+
+
 def load_previous(store: CorpusStore | FakeStore) -> PreviousCorpus | None:
     from corpus.previous import load
     from corpus.schema import latest_published
@@ -282,6 +292,7 @@ def stage(ctx: StageContext) -> Manifest:
         fingerprint=indexed.details["index_settings"],
         qdrant_url=url,
         qdrant_api_key=key,
+        models=_models(),
     )
     return run(
         cfg,

@@ -338,7 +338,7 @@ def test_each_collection_scored_by_its_own_backend(cfg):
     assert manifest.status == "failed" and manifest.details["reason"] == "collection-mismatch"
 
 
-@pytest.mark.parametrize("flag", ["rate_limited", "refused", "fallback_used", "empty"])
+@pytest.mark.parametrize("flag", ["rate_limited", "refused", "fallback_used", "cache_hit", "empty"])
 def test_contaminated_answers_never_scored(cfg, flag):
     backends.clear()
     backends["http://new/query"] = Backend("c", bad={"question q2": flag})
@@ -622,3 +622,71 @@ def test_real_qdrant_restore_uploads_the_snapshot_file(tmp_path):
     assert session.calls[0][:3] == ("post", url, {"priority": "snapshot", "wait": "true"})
     assert session.calls[0][4] == {"api-key": "key"}
     assert session.calls[1] == ("delete", "http://q:6333/collections/c_prev")
+
+
+def test_a_5xx_answer_is_asked_once_more_then_contaminates(cfg):
+    import requests
+
+    backend = Backend("c")
+    failures = {"question q2": 1}
+
+    def post(url, payload):
+        if failures.get(payload["query"], 0) > 0:
+            failures[payload["query"]] -= 1
+            raise requests.HTTPError("503")
+        return backend(url, payload)
+
+    kwargs = {**rag_kwargs(None, []), "post": post}
+    result = run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg), **kwargs)
+    assert result.per_question["q2"].faithfulness == 1.0
+    failures["question q2"] = 2
+    with pytest.raises(EvaluationContaminated):
+        run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg), **kwargs)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        sse(("done", {"success": False, "error": True})),
+        sse(("done", {"success": False, "refused": True})),
+        sse(("token", {"token": "partial"})),  # the stream ends with no verdict
+        [],
+    ],
+)
+def test_bad_agent_results_are_asked_once_more_then_contaminate(cfg, bad):
+    good = sse(("exec_result", {"exit_code": 0}), ("done", {"success": True, "attempts": 1}))
+    answers = [bad, good]
+    result = run_agent.run(TASKS[:1], base_url="u", budget=Budget(cfg), post_stream=lambda u, p: iter(answers.pop(0)))
+    assert result.per_task["t1"].success is True and answers == []
+    calls = []
+
+    def always_bad(u, p):
+        calls.append(1)
+        return iter(bad)
+
+    with pytest.raises(EvaluationContaminated):
+        run_agent.run(TASKS[:1], base_url="u", budget=Budget(cfg), post_stream=always_bad)
+    assert len(calls) == 2  # never a third try
+
+
+def test_backends_get_no_redis_and_the_runner_gets_the_queue_wait():
+    docker = FakeDocker()
+    environ = {"REDIS_HOST": "r", "REDIS_PASSWORD": "redis-secret", "GOOGLE_API_KEY": "g"}
+    with pair(docker, environ=environ) as backends:
+        backends.url("new")
+    (runner_args, _), = docker.runs("/runner:")
+    assert "RUNNER_QUEUE_WAIT_S=8" in runner_args
+    for args, env in docker.runs("/backend:"):
+        assert not any(name.startswith("REDIS_") for name in env_names(args))
+        assert "REDIS_PASSWORD" not in env
+
+
+def test_backends_are_told_which_models_to_use_and_the_scores_record_the_same():
+    docker = FakeDocker()
+    models = evaluate._models()
+    with pair(docker, models=models) as backends:
+        backends.url("new")
+    ((args, _),) = docker.runs("/backend:")
+    for name, value in models.items():
+        assert f"{name}={value}" in args
+    assert models["LLM_MODEL"] == get_settings().llm_model  # what _scores records

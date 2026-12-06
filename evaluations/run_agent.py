@@ -43,9 +43,9 @@ def http_stream(url: str, payload: dict) -> Iterable[str]:
 
 
 def _read(lines: Iterable[str]) -> tuple[TaskResult, bool]:
-    """The task's result and whether it was rate limited, from the SSE lines."""
+    """The task's result and whether it does not count (rate limited, errored, refused, no verdict)."""
     first_exit: int | None = None
-    done: dict[str, Any] = {}
+    done: dict[str, Any] | None = None
     event = ""
     for line in lines:
         if line.startswith("event:"):
@@ -59,10 +59,12 @@ def _read(lines: Iterable[str]) -> tuple[TaskResult, bool]:
                 first_exit = data.get("exit_code")
             elif event == "done":
                 done = data
+    if done is None:  # the stream ended without a verdict
+        return TaskResult(False, False, 0), True
     result = TaskResult(
         success=bool(done.get("success")), first_attempt_ok=first_exit == 0, attempts=int(done.get("attempts", 0))
     )
-    return result, bool(done.get("rate_limited"))
+    return result, bool(done.get("rate_limited") or done.get("error") or done.get("refused"))
 
 
 def run(tasks: list[dict], *, base_url: str, budget: Any, post_stream: PostStream | None = None) -> AgentResult:

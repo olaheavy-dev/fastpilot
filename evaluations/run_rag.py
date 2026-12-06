@@ -65,9 +65,8 @@ def http_post(url: str, payload: dict) -> dict:
 
 def does_not_count(body: dict[str, Any]) -> bool:
     meta = body.get("metadata") or {}
-    return bool(meta.get("rate_limited") or meta.get("refused") or meta.get("fallback_used")) or not body.get(
-        "contexts"
-    )
+    flags = ("rate_limited", "refused", "fallback_used", "cache_hit")  # a cache hit was not made by this corpus run
+    return any(meta.get(flag) for flag in flags) or not body.get("contexts")
 
 
 def _default_judge(judge_model: str) -> Judge:
@@ -113,11 +112,12 @@ def run(
     for qid in valid_ids:
         question = questions[qid]["question"]
         for attempt in (1, 2):
-            body = post(f"{base_url}/query", {"query": question, "use_cache": False})
+            try:
+                body = post(f"{base_url}/query", {"query": question, "use_cache": False})
+            except requests.RequestException:  # a 5xx or a dropped connection is not a score
+                body = {}
             meta = body.get("metadata") or {}
-            budget.charge(
-                model_calls=ANSWER_CALLS, usd=float(meta.get("cost_usd") or 0.0)
-            )
+            budget.charge(model_calls=ANSWER_CALLS, usd=float(meta.get("cost_usd") or 0.0))
             if not does_not_count(body):
                 break
             if attempt == 2:

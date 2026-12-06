@@ -179,14 +179,22 @@ def _run_stage(stage: str, ctx: StageContext) -> Manifest:
 def _carry_spend_forward(first: str, ctx: StageContext) -> None:
     """Seed the budget from the ``ok`` manifest of the stage before ``first``, when this run has one (R8)."""
     position = STAGES.index(first)
-    if position == 0:
-        return
-    try:
-        earlier = read(STAGES[position - 1], ctx.cfg.work_dir)
-    except ValueError:
-        return  # the stage's own ``require_ok`` reports an unreadable manifest
-    if earlier is not None and earlier.run_id == ctx.cfg.run_id and isinstance(earlier.details.get("spent"), dict):
-        ctx.budget.seed(earlier.details["spent"])
+    # The stage before, and this stage and every later one when this run id already has manifests for them (a
+    # retry, which would otherwise start again from a lower total and could pass a limit in pieces). The
+    # largest total wins, because each manifest records the cumulative spend.
+    names = (*STAGES[max(position - 1, 0) : position], *STAGES[position:])
+    totals: dict[str, float] = {}
+    for name in names:
+        try:
+            found = read(name, ctx.cfg.work_dir)
+        except ValueError:
+            continue  # the stage's own ``require_ok`` reports an unreadable manifest
+        if found is None or found.run_id != ctx.cfg.run_id or not isinstance(found.details.get("spent"), dict):
+            continue
+        for key, value in found.details["spent"].items():
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                totals[key] = max(totals.get(key, 0), value)
+    ctx.budget.seed(totals)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -213,6 +221,8 @@ def main(argv: list[str] | None = None) -> int:
         # must never read it as this attempt's work.
         clear_from(stage, cfg.work_dir)
         manifest = _run_stage(stage, ctx)
+        if "spent" not in manifest.details:  # a failed manifest records the spend too, so a retry carries it on
+            manifest = replace(manifest, details={**manifest.details, "spent": ctx.budget.spent()})
         write(manifest, cfg.work_dir)
         print(f"stage={stage} status={manifest.status}")
         if manifest.status == "failed":
