@@ -5,6 +5,11 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-06 — Production deployed: Qdrant v1.18.3 and corpus refresh Part 1
+
+- `sha-11f3052` deployed with infra's `deploy-fastpilot.sh` (dry run, then apply) over WireGuard. Qdrant moved from v1.18.0 to v1.18.3 (digest-pinned); the volume kept all 4,241 points. Part 1's prompt line is live.
+- Checks: five containers healthy; `/health` healthy, `executor: runner`; site 200; WebSocket 101; runner `NetworkMode none`, read-only, four capabilities, no keys; memory within caps; one live `/query` answered with 10 contexts; no backend errors.
+
 ## 2026-12-06 — Corpus refresh Part 1 merged
 
 - PR #99 squash-merged (9760cc9) after three Codex rounds: five P2s fixed (whole-path `expected_file_hit`, golden question-text check, BM25 IDF modifier, stale docs pages removed, replies to accepted answers kept); one deferred to #100 (stale raw threads). Not deployed.
