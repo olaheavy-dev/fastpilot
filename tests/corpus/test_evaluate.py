@@ -236,6 +236,30 @@ def test_a_chunker_only_difference_rebases_the_baseline(cfg):
     assert len(qdrant.restored) == 1
 
 
+@pytest.mark.parametrize("field", ["qdrant_version", "fastembed_version"])
+def test_a_provenance_only_difference_takes_the_migration_path(cfg, field):
+    """I3: provenance (Qdrant, FastEmbed, chunker versions) never blocks; the baseline is rescored instead."""
+    world = World({"new": [(0.95, 0.95, 10)], "prev": [(0.95, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=previous_corpus(settings={**FINGERPRINT, field: "0.0.1"}))
+    assert manifest.status == "ok" and manifest.details["settings_migration"] is True
+    assert "settings-migration" in manifest.details["rescore_reasons"]
+
+
+@pytest.mark.parametrize("field", ["collection", "voyage_dimension", "sparse_model", "dense", "sparse"])
+def test_a_query_compatibility_difference_still_fails_closed(cfg, field):
+    world = World({"new": []})
+    other = {**FINGERPRINT, field: 1 if field == "voyage_dimension" else "other"}
+    manifest, _, _ = run(cfg, world, previous=previous_corpus(settings=other))
+    assert manifest.status == "failed" and manifest.details["reason"] == "settings-migration"
+
+
+def test_a_backend_differing_only_in_provenance_is_accepted():
+    docker = FakeDocker()
+    older = {**FINGERPRINT, "qdrant_version": "1.17.0", "fastembed_version": "0.6.0", "chunker_version": "1"}
+    with pair(docker, health=lambda url: {"index_settings": {**older, "collection": COLLECTIONS[url]}}) as backends:
+        assert backends.url("new") and backends.url("prev")
+
+
 # --- no baseline ----------------------------------------------------------------------------------------------
 
 

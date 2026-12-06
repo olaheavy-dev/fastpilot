@@ -13,8 +13,9 @@ the command line (where ``ps`` would show them).
 
 The images are parameters (``sha-<7>`` of the workflow commit, or built locally from the branch commit for the
 local run, ruling R5); the only dependency is the ``docker`` binary, run through an injectable function so
-tests never need docker. Each backend's ``/health.index_settings`` must equal the index stage's fingerprint,
-except ``collection``, which must equal the collection that backend was assigned.
+tests never need docker. Each backend's ``/health.index_settings`` must match the index stage's fingerprint in
+the query-compatibility fields (``vector_names.QUERY_COMPAT_FIELDS``; provenance never blocks), with
+``collection`` equal to the collection that backend was assigned.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ from typing import Any
 from urllib.parse import urlparse, urlunparse
 
 import requests
+
+from app.components.vector_names import query_compat
 
 BACKEND_PORT = 8000
 SOCKET_DIR = "/run/fastpilot"
@@ -241,8 +244,10 @@ class BackendPair:
                     raise BackendMismatch(f"the {which} backend is not ready", kind="not-ready") from None
                 self._sleep(POLL_SECONDS)
                 waited += POLL_SECONDS
-        got = reported.get("index_settings") or {}
-        want = {**self.fingerprint, "collection": self.collection(which)}
-        differing = sorted(name for name in {*got, *want} if got.get(name) != want.get(name))
+        # Only the query-compatibility fields must match (provenance never blocks); ``collection`` must be the
+        # collection this backend was assigned.
+        got = query_compat(reported.get("index_settings") or {})
+        want = query_compat({**self.fingerprint, "collection": self.collection(which)})
+        differing = sorted(name for name in want if got[name] != want[name])
         if differing:
             raise BackendMismatch(f"the {which} backend's index settings differ in: {', '.join(differing)}", differing)

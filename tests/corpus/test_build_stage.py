@@ -388,6 +388,14 @@ def test_a_chunker_version_change_skips_the_tolerance_but_not_the_cap(built):
     assert [f["check"] for f in capped.details["failures"]] == ["max-chunks"]
 
 
+@pytest.mark.parametrize("field", ["qdrant_version", "fastembed_version", "chunker_version"])
+def test_a_provenance_only_difference_is_a_migration(field):
+    """I3 (founder, 6 Dec 2026, "Split the list"): provenance is recorded, never blocks; it takes the migration path."""
+    current = index_settings(get_settings(), "1.18.3")
+    previous = replace(previous_corpus(), index_settings={**current, field: "older"})
+    assert index_stage.settings_migration(previous, current) is True
+
+
 def test_another_settings_change_is_not_a_migration():
     previous = previous_corpus()
     current = index_settings(get_settings(), "1.18.3")

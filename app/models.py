@@ -76,6 +76,9 @@ class HealthResponse(BaseModel):
     components: dict[str, str] = Field(default_factory=dict)
     executor: Optional[str] = None  # "runner" | "local"
     index_settings: dict[str, Any] = Field(default_factory=dict)  # the corpus refresh's settings fingerprint
+    # The subset the server's updater compares with a version's index_settings (founder, 6 Dec 2026: "Split the
+    # list"); the other index_settings fields are provenance and never block an install.
+    query_compat: dict[str, Any] = Field(default_factory=dict)
     corpus: CorpusHealth = Field(default_factory=CorpusHealth)
 
 

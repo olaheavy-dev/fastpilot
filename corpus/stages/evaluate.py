@@ -10,9 +10,11 @@ The previous version's snapshot is downloaded, checked against its recorded SHA-
 ``<collection>_prev`` and scored by its own backend **before** ``decide`` when any of these hold, so a change
 in the yardstick never passes for a change in quality:
 
-* the settings migration (the previous index settings differ only by ``chunker_version``): the baseline is
-  rebased, that is, rescored with the same judge and model, never trusted from the old report. Any other
-  difference in the index settings fails closed (``settings-migration``; runbook in ``wiki/corpus-refresh.md``);
+* the settings migration (the previous index settings differ only in provenance: ``chunker_version``,
+  ``qdrant_version`` or ``fastembed_version``; founder, 6 Dec 2026: "Split the list"): the baseline is rebased,
+  that is, rescored with the same judge and model, never trusted from the old report. A difference in a
+  query-compatibility field (``vector_names.QUERY_COMPAT_FIELDS``) fails closed (``settings-migration``;
+  runbook in ``wiki/corpus-refresh.md``);
 * the judge model, FastPilot's model, the fallback or the rerank model differs from the recorded scores, or the
   golden set's hash does;
 * a valid question (or Agent task) has no score in the previous ``report.json``: a stale question that is
@@ -40,6 +42,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from app.components.vector_names import query_compat
 from app.config import get_settings
 from corpus import manifest as manifests
 from corpus.backends import BackendMismatch, BackendPair
@@ -165,9 +168,9 @@ def run(
     judge_model = get_settings().judge_model
     migration = False
     if previous is not None and previous.index_settings != backends.fingerprint:
-        migration = index_stage.settings_migration(previous, backends.fingerprint)
-        if not migration:
-            return _failed(cfg, "settings-migration")
+        if query_compat(previous.index_settings) != query_compat(backends.fingerprint):
+            return _failed(cfg, "settings-migration")  # a query-compatibility field differs: fail closed
+        migration = index_stage.settings_migration(previous, backends.fingerprint)  # provenance only
     old = _Previous(cfg, previous, backends, store, qdrant) if previous is not None else None
 
     def score(which: str) -> Scores:

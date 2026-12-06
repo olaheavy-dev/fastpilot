@@ -36,6 +36,7 @@ from app.augmentations.client_identity import PROXY_KEY_HEADER, client_key
 from app.augmentations.code_executor import get_executor
 from app.augmentations.rate_limit import DAY, MINUTE, Decision, RateLimiter
 from app.augmentations.security import REFUSAL_MESSAGE, get_input_guard
+from app.components.vector_names import query_compat
 from app.config import get_settings
 from app.formatting import source_label, source_title, source_url
 from app.logging_config import configure_logging
@@ -845,6 +846,7 @@ def create_app() -> FastAPI:
             components=comps,
             executor="runner" if mode == "runner" else "local",
             index_settings=fingerprint,
+            query_compat=query_compat(fingerprint),
             corpus=CorpusHealth(**corpus),
         )
 

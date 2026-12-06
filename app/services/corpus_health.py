@@ -1,10 +1,11 @@
 """What ``/health`` reports about the index: its settings fingerprint and the corpus version it holds.
 
 * ``index_settings``: built from the running settings and Qdrant's own version (``GET /``), the same object the
-  corpus refresh records, so the server can refuse a version built with other settings.
+  corpus refresh records. ``/health`` also reports its ``query_compat`` subset, the fields the server compares
+  with a version's before installing it (founder, 6 Dec 2026: "Split the list"; provenance never blocks).
 * ``corpus``: ``tag`` and ``checked_at`` come from ``status.json``, which the server's index updater writes
-  (a read-only bind mount, see ``deploy/docker-compose.prod.yml``); ``points`` is the collection's point count
-  from Qdrant, ``0`` when the collection is missing.
+  (a read-only bind mount added with the updater in Part 5); ``points`` is the collection's point count from
+  Qdrant, ``0`` when the collection is missing.
 
 Degrade, don't crash (#36): Qdrant being unreachable, the collection missing or ``status.json`` absent never
 makes ``/health`` fail. A missing collection is exactly the state the updater repairs, so the backend must

@@ -125,5 +125,28 @@ def test_retriever_and_indexer_share_vector_names():
     assert 'using="text-' not in source
 
 
+async def test_health_reports_the_query_compatibility_subset(monkeypatch, status_file):
+    """I3 (founder, 6 Dec 2026, "Split the list"): the updater compares ``query_compat`` only."""
+    qdrant(monkeypatch)
+    async with build_client() as client:
+        body = (await client.get("/health")).json()
+    assert body["query_compat"] == vector_names.query_compat(body["index_settings"])
+    assert set(body["query_compat"]) == {
+        "collection", "voyage_embed_model", "voyage_dimension", "sparse_model", "dense", "sparse"
+    }
+
+
+def test_the_fingerprint_splits_into_query_compat_and_provenance():
+    from corpus.schema import INDEX_SETTINGS_FIELDS
+
+    compat, provenance = set(vector_names.QUERY_COMPAT_FIELDS), set(vector_names.PROVENANCE_FIELDS)
+    assert provenance == {"chunker_version", "qdrant_version", "fastembed_version"}
+    assert not compat & provenance and compat | provenance == set(INDEX_SETTINGS_FIELDS)
+    full = vector_names.index_settings(get_settings(), QDRANT_VERSION)
+    assert vector_names.query_compat(full) == {name: full[name] for name in vector_names.QUERY_COMPAT_FIELDS}
+    # a missing field never matches a present one
+    assert vector_names.query_compat({}) != vector_names.query_compat(full)
+
+
 def test_chunker_version_is_two():
     assert vector_names.CHUNKER_VERSION == "2"

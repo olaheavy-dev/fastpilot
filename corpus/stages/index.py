@@ -9,8 +9,9 @@ Checks, in this order; each failure ends the run with the check named and the nu
 * the embedding estimate must fit what is left of ``max_embed_tokens`` (checked before any Voyage call);
 * the point count Qdrant reports (``counts["chunks"]``, not what the writer says it wrote) must be at most
   ``max_chunks`` and within ``chunk_tolerance`` of the previous corpus. When the previous index settings differ
-  only by ``chunker_version`` (the settings-migration path), the previous count is not a baseline for a new
-  chunker, so that one run skips the tolerance and keeps the ``max_chunks`` cap;
+  only in provenance (``chunker_version``, ``qdrant_version`` or ``fastembed_version``: the settings-migration
+  path), the previous count is not a baseline, so that one run skips the tolerance and keeps the ``max_chunks``
+  cap;
 * the snapshot must be at most ``max_snapshot_mb``. The download stops at the cap, so a runaway never fills the disk.
 
 The Voyage tokens spent are charged to the run's ``Budget``. The manifest holds counts and settings only.
@@ -28,7 +29,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from app.components.vector_names import UNKNOWN, index_settings
+from app.components.vector_names import UNKNOWN, index_settings, query_compat
 from app.config import get_settings
 from corpus import manifest as manifests
 from corpus.budget import Budget, BudgetExceeded
@@ -119,14 +120,12 @@ def snapshot_name(collection: str) -> str:
 
 
 def settings_migration(previous: PreviousCorpus | None, current: dict[str, Any]) -> bool:
-    """True when the previous settings differ from ``current`` in ``chunker_version`` and nothing else."""
+    """True when the previous settings differ from ``current`` in provenance only (founder, 6 Dec 2026: "Split the
+    list"): the query-compatibility fields match and a chunker, Qdrant or FastEmbed version differs."""
     if previous is None:
         return False
     old = dict(previous.index_settings)
-    if old.get("chunker_version") == current["chunker_version"]:
-        return False
-    old.pop("chunker_version", None)
-    return old == {k: v for k, v in current.items() if k != "chunker_version"}
+    return query_compat(old) == query_compat(current) and old != dict(current)
 
 
 def target_problem(url: str, *, allow_remote: bool = False) -> str | None:
