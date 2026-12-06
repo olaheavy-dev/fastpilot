@@ -5,7 +5,7 @@
 > **(lint)**. See also [[testing-strategy]] and [[component-architecture]].
 
 ## Language + typing
-- **Python 3.11–3.13.** Every module starts with `from __future__ import annotations`.
+- **Python 3.11.5–3.13** (`requires-python = ">=3.11.5,<3.14"`; the floor was 3.11 until 6 Dec 2026, see [[Dependency Updates]]). Every module starts with `from __future__ import annotations`.
 - Modern type hints throughout: `str | None`, `list[dict[str, Any]]`, `tuple[bool, Optional[str]]`.
 - Public functions and dataclasses are fully annotated. Internal one-liners may use `# noqa: ANN`.
 - **Telemetry off: import `app` first.** `app/__init__.py` forces Haystack, Opik-Sentry and Hugging Face telemetry off, and those libraries decide when first imported. Any entry point that imports `haystack`, `opik` or `huggingface_hub` (a script, a new package such as `corpus/`, a test module) imports `app` before them (#64).

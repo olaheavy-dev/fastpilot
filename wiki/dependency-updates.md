@@ -12,6 +12,8 @@ How FastPilot's packages stay current and safe. The config is `.github/dependabo
 
 The first alert scan found 138 open alerts, all in **indirect** packages; PR #47 cleared all of them (see [[log]], 25 Nov 2026). Weekly version updates do not cover indirect packages. Security updates now open a pull request for such an alert; if one cannot (for example when a parent package caps the version), fix it by hand with `uv lock --upgrade-package <name>`, then follow the steps below.
 
+**An alert that only an old Python version gets.** `uv.lock` can hold two versions of one package, each with an *environment marker* (a condition such as `python_full_version < '3.11.5'`) that says which Python gets which. If only the old version has the flaw, the alert stays open, but Dependabot's security job fails: it checks the newer version, finds it safe and gives up. Fix it by raising `requires-python` in `pyproject.toml` past the old range, then `uv lock` and the constraints step. This happened with `soupsieve` on 6 Dec 2026 (alerts #139–#141; the floor moved from 3.11 to 3.11.5).
+
 ## What the config does
 
 - **7-day cooldown:** a new release is proposed only 7 days after it comes out. This gives the maintainers time to withdraw a bad release.

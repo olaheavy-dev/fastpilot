@@ -5,6 +5,12 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-06 — `soupsieve` alerts: Python floor raised to 3.11.5
+
+- Dependabot alerts #139–#141 (`soupsieve`, via `beautifulsoup4` from Part 1): `uv.lock` resolved `soupsieve` 2.10 for Python 3.11.0–3.11.4 and 4.1.4 for later versions. Production (3.12) ran 4.1.4. Dependabot's security job failed because it checked only 4.1.4.
+- `requires-python` raised from `>=3.11` to `>=3.11.5` (founder, 6 Dec 2026: ">=3.11.5 (Recommended)"). The relock also dropped `async-timeout` and `tomli`, which only older Pythons used; the 3.12 images install the same packages as before.
+- Pages touched: [[Coding Conventions]], [[Onboarding]], [[Dependency Updates]] (new note on alerts that only an old Python gets); README; `docs/production-decisions.md`; `docs/planning/status.md` (also stale Part 0/1 lines corrected).
+
 ## 2026-12-06 — Production deployed: Qdrant v1.18.3 and corpus refresh Part 1
 
 - `sha-11f3052` deployed with infra's `deploy-fastpilot.sh` (dry run, then apply) over WireGuard. Qdrant moved from v1.18.0 to v1.18.3 (digest-pinned); the volume kept all 4,241 points. Part 1's prompt line is live.
