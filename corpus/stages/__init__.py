@@ -8,5 +8,6 @@ from corpus.stages import (
     fetch,  # noqa: F401
     golden_health,  # noqa: F401
     index,  # noqa: F401
+    publish,  # noqa: F401
     validate,  # noqa: F401
 )

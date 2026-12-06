@@ -26,7 +26,8 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -61,6 +62,10 @@ class UploadMismatch(StoreError):
 
 
 class _NotFound(StoreError):
+    pass
+
+
+class _NoSuchUpload(StoreError):
     pass
 
 
@@ -109,6 +114,10 @@ class _Store:
         raise NotImplementedError
 
     def _list_keys(self, prefix: str) -> list[str]:
+        raise NotImplementedError
+
+    def _list_objects(self, prefix: str) -> dict[str, datetime]:
+        """Every key under ``prefix`` with its ``LastModified`` (timezone-aware, UTC)."""
         raise NotImplementedError
 
     def _delete_keys(self, keys: list[str]) -> None:
@@ -168,6 +177,20 @@ class _Store:
                     raise VersionExists(f"{key} already exists; nothing was overwritten or deleted") from None
                 continue  # our own write landed and the SDK's retry hit its condition (already read back)
             self._verify(key, Path(path))
+
+    def list_objects(self, prefix: str) -> dict[str, datetime]:
+        """Every key under ``prefix`` and when it was last modified (retention reads the ages)."""
+        return self._list_objects(prefix)
+
+    def write_run_file(self, run_id: str, name: str, path: Path) -> None:
+        """Write ``runs/<run_id>/<name>`` create-only; a file already there is left alone (a repeated report)."""
+        if not RUN_ID_RE.match(run_id) or not _FILE_NAME_RE.match(name):
+            raise ValueError("not a run id and file name")
+        key = f"runs/{run_id}/{name}"
+        try:
+            self._put_file_new(key, Path(path))
+        except _PreconditionFailed:
+            pass
 
     def download(self, key: str, dest: Path) -> Path:
         """Stream ``key`` to ``dest`` (through a temporary file, so a failed download leaves nothing)."""
@@ -278,6 +301,8 @@ class CorpusStore(_Store):
             code, status = self._error(error)
             if status == 412 or code == "PreconditionFailed" or code == "ConditionalRequestConflict":
                 raise _PreconditionFailed(f"{operation}: precondition failed") from None
+            if code == "NoSuchUpload":
+                raise _NoSuchUpload(f"{operation}: no such upload") from None
             if status == 404 or code in ("NoSuchKey", "NotFound"):
                 raise _NotFound(f"{operation}: not found") from None
             raise StoreError(f"{operation} failed: {code or status}") from error
@@ -327,12 +352,22 @@ class CorpusStore(_Store):
             )
         except _PreconditionFailed:
             raise
-        except Exception:  # a failed part, a file read error, an interrupt between parts
-            try:
-                self._call("abort_multipart_upload", Bucket=self.bucket, Key=key, UploadId=upload_id)
-            except StoreError:
-                pass  # R2's default lifecycle rule aborts unfinished uploads after 7 days anyway
+        except _NoSuchUpload:
+            # The reply to CompleteMultipartUpload was lost and the SDK's retry found the upload finished. It is our
+            # own write only if the object holds exactly this file; anything else stays a failure.
+            if self._remote_digest(key) == file_digest(path):
+                return
+            self._abort(key, upload_id)
             raise
+        except Exception:  # a failed part, a file read error, an interrupt between parts
+            self._abort(key, upload_id)
+            raise
+
+    def _abort(self, key: str, upload_id: str) -> None:
+        try:
+            self._call("abort_multipart_upload", Bucket=self.bucket, Key=key, UploadId=upload_id)
+        except StoreError:
+            pass  # R2's default lifecycle rule aborts unfinished uploads after 7 days anyway
 
     def _stream(self, key: str) -> Iterator[bytes]:
         response = self._call("get_object", Bucket=self.bucket, Key=key)
@@ -360,12 +395,23 @@ class CorpusStore(_Store):
     def _list_keys(self, prefix: str) -> list[str]:
         return [entry["Key"] for page in self._pages(Prefix=prefix) for entry in page.get("Contents", [])]
 
+    def _list_objects(self, prefix: str) -> dict[str, datetime]:
+        return {
+            entry["Key"]: _utc(entry["LastModified"])
+            for page in self._pages(Prefix=prefix)
+            for entry in page.get("Contents", [])
+        }
+
     def _delete_keys(self, keys: list[str]) -> None:
         for start in range(0, len(keys), 1000):  # DeleteObjects takes at most 1,000 keys
             batch = [{"Key": key} for key in keys[start : start + 1000]]
             response = self._call("delete_objects", Bucket=self.bucket, Delete={"Objects": batch, "Quiet": True})
             if response.get("Errors"):
                 raise StoreError(f"delete_objects failed for {len(response['Errors'])} objects")
+
+
+def _utc(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
 def _chunks(handle: BinaryIO, size: int) -> Iterator[bytes]:
@@ -379,15 +425,18 @@ class FakeStore(_Store):
     without conditions (another publisher's file, say).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
         self.objects: dict[str, bytes] = {}
         self.deleted: list[str] = []
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
         self._writes = 0
         self._etags: dict[str, str] = {}
+        self._modified: dict[str, datetime] = {}
 
-    def put(self, key: str, body: bytes) -> None:
+    def put(self, key: str, body: bytes, *, modified: datetime | None = None) -> None:
         self._writes += 1
         self.objects[key] = body
+        self._modified[key] = modified or self.clock()
         self._etags[key] = f'"{self._writes}-{hashlib.sha256(body).hexdigest()[:16]}"'
 
     def _get_bytes(self, key: str) -> tuple[bytes, str]:
@@ -415,8 +464,12 @@ class FakeStore(_Store):
     def _list_keys(self, prefix: str) -> list[str]:
         return sorted(key for key in self.objects if key.startswith(prefix))
 
+    def _list_objects(self, prefix: str) -> dict[str, datetime]:
+        return {key: self._modified[key] for key in sorted(self.objects) if key.startswith(prefix)}
+
     def _delete_keys(self, keys: list[str]) -> None:
         for key in keys:
             self.objects.pop(key, None)
+            self._modified.pop(key, None)
             self._etags.pop(key, None)
             self.deleted.append(key)

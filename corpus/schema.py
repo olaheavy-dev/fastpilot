@@ -117,7 +117,11 @@ def _parse_version(raw: Any, position: int) -> Version:
         date.fromisoformat(raw["date"])
     except ValueError:
         raise IndexInvalid(f"{where}: date must be YYYY-MM-DD") from None
+    if raw["tag"].removeprefix("corpus-")[:10] != raw["date"]:
+        raise IndexInvalid(f"{where}: date does not match the tag")
     _check_fields(raw["index_settings"], INDEX_SETTINGS_FIELDS, f"{where}.index_settings")
+    if raw["qdrant_version"] != raw["index_settings"]["qdrant_version"]:
+        raise IndexInvalid(f"{where}: qdrant_version does not match index_settings.qdrant_version")
     return Version(**raw)
 
 

@@ -58,7 +58,7 @@ def test_parse_index_fixture():
         (lambda raw: raw["versions"][1].update(tag="corpus-2027-1-2"), "tag"),
         (lambda raw: raw["versions"][1].update(tag="../corpus-2027-01-02"), "tag"),
         (lambda raw: raw["versions"][1].update(seq=1), "duplicate seq"),
-        (lambda raw: raw["versions"][1].update(tag="corpus-2026-05-14"), "duplicate tag"),
+        (lambda raw: raw["versions"][1].update(tag="corpus-2026-05-14", date="2026-05-14"), "duplicate tag"),
         (lambda raw: raw["versions"][1].update(status="draft"), "status"),
         (lambda raw: raw["versions"][1].update(seq=True), "seq"),
         (lambda raw: raw["versions"][1].update(date="02/01/2027"), "date"),
@@ -163,3 +163,24 @@ def test_scores_from_dict_requires_every_recorded_field():
     raw.pop("golden_sha256")
     with pytest.raises(ValueError, match="golden_sha256"):
         Scores.from_dict(raw)
+
+
+# --- the entry must agree with itself (Task 2.6b, follow-up b) ---------------------------------------------
+
+
+def test_parse_index_refuses_a_date_that_does_not_match_the_tag():
+    entry = _entry(1, "corpus-2026-12-02")
+    entry["date"] = "2026-12-03"
+    with pytest.raises(IndexInvalid, match="date"):
+        _index(entry)
+
+
+def test_a_suffixed_tag_matches_its_base_date():
+    assert _index(_entry(1, "corpus-2026-12-02.2")).versions[0].date == "2026-12-02"
+
+
+def test_parse_index_refuses_a_qdrant_version_that_differs_from_the_settings():
+    entry = _entry(1, "corpus-2026-12-02")
+    entry["qdrant_version"] = "9.9.9"
+    with pytest.raises(IndexInvalid, match="qdrant_version"):
+        _index(entry)

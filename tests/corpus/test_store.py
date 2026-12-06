@@ -418,3 +418,85 @@ def test_fake_store_treats_identical_existing_objects_as_our_own_write(tmp_path:
     store.write_index(idx, if_match='"stale"')  # same bytes already there: success
     with pytest.raises(IndexConflict):
         store.write_index(Index(schema_version=1, versions=idx.versions[:1]), if_match='"stale"')
+
+
+# --- Task 2.6b: object ages, run files, and a lost reply to CompleteMultipartUpload ---------------------------
+
+
+def test_list_objects_reports_each_key_with_its_last_modified():
+    from datetime import datetime, timezone
+
+    store = FakeStore()
+    old = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    store.put("runs/r1/a", b"x", modified=old)
+    store.put("runs/r2/b", b"y")
+    store.put("corpus/index.json", b"z")
+    found = store.list_objects("runs/")
+    assert set(found) == {"runs/r1/a", "runs/r2/b"} and found["runs/r1/a"] == old
+
+
+def test_write_run_file_is_create_only_and_idempotent(tmp_path: Path):
+    store = FakeStore()
+    first = tmp_path / "m.tar.gz"
+    first.write_bytes(b"one")
+    store.write_run_file("run-1", "m.tar.gz", first)
+    first.write_bytes(b"two")
+    store.write_run_file("run-1", "m.tar.gz", first)  # already there: left alone, no error
+    assert store.objects["runs/run-1/m.tar.gz"] == b"one"
+    with pytest.raises(ValueError):
+        store.write_run_file("../x", "m.tar.gz", first)
+
+
+def test_real_list_objects_and_run_file(real, tmp_path: Path):
+    from datetime import datetime, timezone
+
+    store, stub = real
+    when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    stub.add_response(
+        "list_objects_v2",
+        {"Contents": [{"Key": "runs/r1/a", "LastModified": when}], "IsTruncated": False},
+        {"Bucket": BUCKET, "Prefix": "runs/"},
+    )
+    assert store.list_objects("runs/") == {"runs/r1/a": when}
+    path = tmp_path / "m.tar.gz"
+    path.write_bytes(b"data")
+    stub.add_response(
+        "put_object", {"ETag": '"a"'}, {"Bucket": BUCKET, "Key": "runs/r1/m.tar.gz", "Body": ANY, "IfNoneMatch": "*"}
+    )
+    store.write_run_file("r1", "m.tar.gz", path)
+
+
+def test_a_lost_reply_to_complete_multipart_upload_is_our_own_write(tmp_path: Path, real):
+    """The SDK retries CompleteMultipartUpload; the retry gets NoSuchUpload. Our bytes are there: success."""
+    store, stub = real
+    data = b"0123456789ABCDEF"
+    key = f"corpus/{TAG}/big.bin"
+    stub.add_response("put_object", {"ETag": '"c"'}, _put(f"corpus/{TAG}/.claim"))
+    parts = _multipart(stub, key, data, 8)
+    stub.add_client_error(
+        "complete_multipart_upload", "NoSuchUpload", http_status_code=404,
+        expected_params={
+            "Bucket": BUCKET, "Key": key, "UploadId": "u1", "MultipartUpload": {"Parts": parts}, "IfNoneMatch": "*",
+        },
+    )
+    _expect_readback(stub, key, data)  # the check that the object is ours
+    _expect_readback(stub, key, data)  # the usual read-back after every upload
+    store.upload(TAG, _files(tmp_path, big_bin=data), run_id="run-1")
+
+
+def test_no_such_upload_with_another_object_there_still_fails(tmp_path: Path, real):
+    store, stub = real
+    data = b"0123456789ABCDEF"
+    key = f"corpus/{TAG}/big.bin"
+    stub.add_response("put_object", {"ETag": '"c"'}, _put(f"corpus/{TAG}/.claim"))
+    parts = _multipart(stub, key, data, 8)
+    stub.add_client_error(
+        "complete_multipart_upload", "NoSuchUpload", http_status_code=404,
+        expected_params={
+            "Bucket": BUCKET, "Key": key, "UploadId": "u1", "MultipartUpload": {"Parts": parts}, "IfNoneMatch": "*",
+        },
+    )
+    stub.add_client_error("get_object", "NoSuchKey", http_status_code=404)
+    stub.add_response("abort_multipart_upload", {}, {"Bucket": BUCKET, "Key": key, "UploadId": "u1"})
+    with pytest.raises(StoreError):
+        store.upload(TAG, _files(tmp_path, big_bin=data), run_id="run-1")

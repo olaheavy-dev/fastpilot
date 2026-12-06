@@ -216,6 +216,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"stages not built yet: {', '.join(missing)}", file=sys.stderr)
         return EXIT_USAGE
     _carry_spend_forward(stages[0], ctx)
+    try:
+        return _run_stages(stages, ctx)
+    finally:
+        _summarise(cfg)
+
+
+def _run_stages(stages: tuple[str, ...], ctx: StageContext) -> int:
+    cfg = ctx.cfg
     for stage in stages:
         # An interrupted earlier attempt may have left an ``ok`` for this stage or a later one; a later stage
         # must never read it as this attempt's work.
@@ -230,6 +238,16 @@ def main(argv: list[str] | None = None) -> int:
         if manifest.status == "no-change":
             return EXIT_OK
     return EXIT_OK
+
+
+def _summarise(cfg: RefreshConfig) -> None:
+    """The run summary (``corpus.summary``); a summary that cannot be written never changes the exit code."""
+    from corpus import summary
+
+    try:
+        summary.write(cfg.work_dir)
+    except OSError:
+        print("the run summary could not be written", file=sys.stderr)
 
 
 import corpus.stages  # noqa: E402,F401  (registers every built stage; last, as the stages import this module)
