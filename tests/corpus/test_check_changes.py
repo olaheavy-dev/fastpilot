@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+from github_fakes import write_fetched  # noqa: F401
 
 from corpus import refresh
 from corpus.config import RefreshConfig
@@ -160,12 +162,20 @@ def test_manifest_holds_counts_not_corpus_text(cfg, previous):
 def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_version):
     """R2: the bootstrap's ``PreviousCorpus`` (a bootstrap-shaped report.json) satisfies check-changes.
 
-    Tasks 2.3 (validate), 2.4 (build), 2.5 (golden-health) and 2.6 (evaluate) each add their stage here.
+    Tasks 2.4 (build), 2.5 (golden-health) and 2.6 (evaluate) each add their stage here.
     """
     assert bootstrap_version.bootstrap
     previous = load(seed_store(), bootstrap_version)
     same = probe(previous)
     assert run(cfg, previous, same, today=today(1)).status == "no-change"
+
+    # validate (Task 2.3): a fetch the size of the bootstrap's own counts passes against the bootstrap's previous
+    from corpus.stages import validate
+
+    docs = previous.counts["official_docs"]
+    fetched = write_fetched(cfg.work_dir / "fetched", docs=docs)
+    m = validate.run(cfg, fetched, previous)
+    assert m.status == "ok" and m.counts["docs_pages"] == docs
 
 
 # --- the adapter and the live probe ------------------------------------------------------------------------
@@ -275,6 +285,76 @@ def test_live_probe_refuses_an_oversized_page(tmp_path: Path):
         LiveProbe(cfg, session=session).docs_markdown_hashes()
 
 
-def test_live_recent_selection_waits_for_task_2_3(cfg):
-    with pytest.raises(NotImplementedError, match="Task 2.3"):
-        LiveProbe(cfg, session=FakeSession({})).recent_selection()
+def test_live_recent_selection_is_what_the_selection_rules_pick_today(cfg):
+    """(a) The probe asks ``corpus.selection`` (through a fake GitHub), never a stub."""
+    from github_fakes import NOW, FakeGitHub, comment, discussion, issue
+
+    from corpus.sources.github import Client
+
+    old = [issue(n, comments=90 - n, closed_days_ago=900) for n in range(1, 5)]
+    fresh = [issue(20 + n, comments=1 + n, closed_days_ago=15) for n in range(4)]
+    github = FakeGitHub(
+        issues=old + fresh,
+        comments={i["number"]: [comment("MEMBER")] for i in old + fresh},
+        discussions=[
+            discussion(1, votes=9),
+            discussion(2, association="NONE"),
+            discussion(3, answered_days_ago=700),
+            discussion(4, votes=1, answered_days_ago=20),
+        ],
+    )
+    small = RefreshConfig(
+        work_dir=cfg.work_dir, run_id="run-1", issues_all_time=2, issues_recent=2, discussions_all_time=1,
+        discussions_recent=1,
+    )  # fmt: skip
+    probe = LiveProbe(small, session=FakeSession({}), github=Client(github, sleep=lambda _: None), now=NOW)
+    found = probe.recent_selection()
+    assert found == {str(issue(n)["number"]) for n in (23, 22)} | {str(discussion(1)[0]["number"])}
+    # the recent selection is the window's best, even a thread that is also an all-time pick (discussion 1)
+
+
+def test_live_recent_selection_builds_its_own_client_from_the_token(cfg, monkeypatch):
+    from corpus.stages import check_changes as module
+
+    seen = {}
+    monkeypatch.setattr(module, "make_session", lambda token: seen.setdefault("token", token) and "session")
+    monkeypatch.setattr(module, "Client", lambda session: ("client", session))
+    monkeypatch.setattr(module.fetch, "recent_ids", lambda client, c, now: frozenset({"1"}))
+    probe = LiveProbe(cfg, session=FakeSession({}), token="tok")
+    assert probe.recent_selection() == {"1"} and seen["token"] == "tok"
+
+
+RELEASE = "https://api.github.com/repos/fastapi/full-stack-fastapi-template/releases/latest"
+TREE = "https://api.github.com/repos/fastapi/full-stack-fastapi-template/git/trees/main"
+
+
+def test_template_uses_latest_release_tag_else_main(cfg, previous):
+    """(b) A repo with no release (404) falls back to ``main``, named by its tree, not by its commit."""
+    tag = FakeSession({RELEASE: FakeResponse(payload={"tag_name": "v0.9.0"})})
+    assert LiveProbe(cfg, session=tag).template_latest() == "v0.9.0"
+    assert TREE not in tag.calls  # a release is enough
+
+    no_release = FakeSession({TREE: FakeResponse(payload={"sha": "aaa111"})})  # the release URL answers 404
+    assert LiveProbe(cfg, session=no_release).template_latest() == "main:aaa111"
+    assert no_release.calls == [RELEASE, TREE]
+
+    # With ``main``, new commits that leave the tree alone (a revert pair) are not a change: the ref is equal.
+    same_tree = LiveProbe(cfg, session=FakeSession({TREE: FakeResponse(payload={"sha": "aaa111"})})).template_latest()
+    new_tree = LiveProbe(cfg, session=FakeSession({TREE: FakeResponse(payload={"sha": "bbb222"})})).template_latest()
+    held = replace(previous, template_ref=same_tree)
+    unchanged = run(cfg, held, probe(held, template=same_tree), today=today(1))
+    assert unchanged.status == "no-change"
+    changed = run(cfg, held, probe(held, template=new_tree), today=today(1))
+    assert changed.status == "ok" and changed.details["triggers"] == ["template"]
+
+
+def test_template_ref_errors_other_than_a_missing_release_fail(cfg):
+    class Down(FakeSession):
+        def get(self, url, **kwargs):
+            self.calls.append(url)
+            return FakeResponse(status=500)
+
+    with pytest.raises(RuntimeError, match="500"):
+        LiveProbe(cfg, session=Down({})).template_latest()
+    with pytest.raises(RuntimeError, match="tree sha"):
+        LiveProbe(cfg, session=FakeSession({TREE: FakeResponse(payload={})})).template_latest()

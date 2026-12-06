@@ -34,13 +34,15 @@ from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus, load
 from corpus.refresh import StageContext, register_stage
 from corpus.schema import latest_published
+from corpus.sources import template
 from corpus.sources.docs_html import collect_html_files, process_html_file
+from corpus.sources.github import Client, make_session
+from corpus.stages import fetch
 from corpus.store import CorpusStore, FakeStore
 
 STAGE = "check-changes"
 DOCS_PREFIX = "official_docs::"
 DOCS_BASE_URL = "https://fastapi.tiangolo.com/"
-TEMPLATE_RELEASE_URL = "https://api.github.com/repos/fastapi/full-stack-fastapi-template/releases/latest"
 _LANGUAGE_DIR = re.compile(r"^[a-z]{2}(-[a-z]+)?$")  # translated copies of the docs (es/, pt/, zh-hant/)
 _LOC = re.compile(r"<loc>\s*([^<\s]+)\s*</loc>")
 _TIMEOUT_SECONDS = 30
@@ -108,10 +110,20 @@ def markdown_hashes(raw_dir: Path) -> dict[str, str]:
 
 
 class LiveProbe:
-    """The network side, kept thin: the docs site, GitHub's release API, and (Task 2.3) the selection."""
+    """The network side, kept thin: the docs site, GitHub's release API and the recent thread selection."""
 
-    def __init__(self, cfg: RefreshConfig, *, session: Any = None, token: str | None = None):
+    def __init__(
+        self,
+        cfg: RefreshConfig,
+        *,
+        session: Any = None,
+        token: str | None = None,
+        github: Client | None = None,
+        now: datetime | None = None,
+    ):
         self.cfg = cfg
+        self.github = github
+        self.now = now  # the recent window ends here (default: the real time)
         if session is None:
             import requests
 
@@ -153,16 +165,17 @@ class LiveProbe:
             return markdown_hashes(raw)
 
     def template_latest(self) -> str:
+        """The template's latest release tag, or ``main:<tree sha>`` when it has no release."""
         headers = {"Accept": "application/vnd.github+json"}
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
-        tag = self._get(TEMPLATE_RELEASE_URL, 1, headers).json().get("tag_name")
-        if not isinstance(tag, str) or not tag:
-            raise RuntimeError("the latest template release has no tag")
-        return tag
+        return template.latest_ref(lambda url: self.session.get(url, timeout=_TIMEOUT_SECONDS, headers=headers))
 
     def recent_selection(self) -> frozenset[str]:
-        raise NotImplementedError("the recent selection rules arrive with corpus.selection (Task 2.3)")
+        """The thread ids ``corpus.selection`` would pick as recent today (the same rules the fetch uses)."""
+        if self.github is None:
+            self.github = Client(make_session(self.token))
+        return fetch.recent_ids(self.github, self.cfg, self.now)
 
 
 def _today() -> date:

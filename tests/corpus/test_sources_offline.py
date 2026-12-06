@@ -12,7 +12,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import requests
 
 from corpus.sources import docs_html, github, template
 
@@ -509,75 +508,6 @@ def test_small_text_helpers():
     assert github.is_low_signal("  ") and github.is_low_signal("👍") and not github.is_low_signal("ok")
 
 
-# =================================================================================================
-# github: HTTP (a fake session)
-# =================================================================================================
-
-
-class FakeResponse:
-    def __init__(self, status=200, payload=None, headers=None):
-        self.status_code, self._payload, self.headers = status, payload, headers or {}
-
-    def json(self):
-        return self._payload
-
-    def raise_for_status(self):
-        if self.status_code >= 400:
-            raise requests.HTTPError(f"{self.status_code}")
-
-
-class FakeSession:
-    """Answers each request from a handler; records them."""
-
-    def __init__(self, handler):
-        self.handler, self.requests = handler, []
-
-    def request(self, method, url, **kw):
-        self.requests.append((method, url, kw))
-        return self.handler(method, url, kw)
-
-
-@pytest.fixture
-def no_sleep(monkeypatch):
-    slept: list[float] = []
-    monkeypatch.setattr(github.time, "sleep", slept.append)
-    return slept
-
-
-def test_request_with_retry_waits_out_rate_limits_and_server_errors(no_sleep, capsys):
-    reset_in_10s = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(int(github.time.time()) + 10)}
-    replies = iter(
-        [
-            FakeResponse(403, headers={"Retry-After": "4"}),
-            FakeResponse(429, headers=reset_in_10s),
-            FakeResponse(502),
-            FakeResponse(200, {"ok": True}),
-        ]
-    )
-    session = FakeSession(lambda *a: next(replies))
-    assert github.request_with_retry(session, "GET", "u").json() == {"ok": True}
-    assert no_sleep[0] == 5 and 10 <= no_sleep[1] <= 12 and no_sleep[2] == 2 ** 3
-    assert all(kw["timeout"] == 30 for _, _, kw in session.requests)
-    assert "[retry]" in capsys.readouterr().err
-
-
-def test_request_with_retry_pauses_when_a_good_response_used_the_last_call(no_sleep):
-    reset = str(int(github.time.time()) + 3)
-    session = FakeSession(lambda *a: FakeResponse(200, [], {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset}))
-    github.request_with_retry(session, "GET", "u")
-    assert len(no_sleep) == 1 and no_sleep[0] >= 3
-
-
-def test_request_with_retry_gives_up_and_raises_real_errors(no_sleep):
-    with pytest.raises(RuntimeError, match="failed after 2 retries"):
-        github.request_with_retry(FakeSession(lambda *a: FakeResponse(500)), "GET", "u", max_retries=2)
-    with pytest.raises(requests.HTTPError):
-        github.request_with_retry(FakeSession(lambda *a: FakeResponse(404)), "GET", "u")
-    # a 403 with no retry hint is an error, not a wait
-    with pytest.raises(requests.HTTPError):
-        github.request_with_retry(FakeSession(lambda *a: FakeResponse(403)), "GET", "u")
-
-
 def test_load_github_token(monkeypatch, tmp_path):
     monkeypatch.setenv("GITHUB_TOKEN", "  tok  ")
     assert github.load_github_token(env_file=tmp_path / "none") == "tok"
@@ -595,94 +525,3 @@ def test_make_session_sends_the_token_and_api_version():
     session = github.make_session("tok")
     assert session.headers["Authorization"] == "Bearer tok"
     assert session.headers["X-GitHub-Api-Version"] == "2022-11-28"
-
-
-def _issue(number: int, *, comments=1, labels=("question",), pr=False, body="Body text") -> dict:
-    issue = {"number": number, "comments": comments, "labels": [{"name": n} for n in labels], "body": body}
-    if pr:
-        issue["pull_request"] = {}
-    return issue
-
-
-def test_is_useful_keeps_labelled_commented_issues_with_a_body():
-    assert github.is_useful(_issue(1))
-    assert github.is_useful(_issue(1, labels=("Bug",)))
-    assert not github.is_useful(_issue(1, pr=True))
-    assert not github.is_useful(_issue(1, comments=0))
-    assert not github.is_useful(_issue(1, body="  "))
-    assert not github.is_useful(_issue(1, labels=("enhancement",)))
-    assert not github.is_useful({"number": 1, "comments": 1})
-
-
-def test_fetch_issues_pages_through_the_rest_api(tmp_path, no_sleep):
-    pages = {1: [_issue(1), _issue(2, pr=True), _issue(3)], 2: [_issue(4)], 3: []}
-    comment_pages = {(1, 1): [{"id": n} for n in range(100)], (1, 2): [{"id": 100}]}
-
-    def handler(method, url, kw):
-        assert method == "GET"
-        if url.endswith("/issues"):
-            assert kw["params"]["state"] == "closed" and kw["params"]["per_page"] == 100
-            return FakeResponse(200, pages[kw["params"]["page"]])
-        number = int(url.split("/")[-2])
-        return FakeResponse(200, comment_pages.get((number, kw["params"]["page"]), [{"id": 0}]))
-
-    session = FakeSession(handler)
-    n = github.fetch_issues(session, tmp_path / "issues")
-    assert n == 3
-    assert sorted(p.name for p in (tmp_path / "issues").iterdir()) == ["1.json", "3.json", "4.json"]
-    record = json.loads((tmp_path / "issues" / "1.json").read_text())
-    assert len(record["comments"]) == 101 and record["issue"]["number"] == 1
-
-
-def test_fetch_issues_stops_at_the_limit_and_reports_progress(tmp_path, no_sleep, capsys):
-    session = FakeSession(
-        lambda m, url, kw: FakeResponse(200, [_issue(n) for n in range(1, 40)] if url.endswith("/issues") else [])
-    )
-    assert github.fetch_issues(session, tmp_path, limit=26) == 26
-    out = capsys.readouterr().out
-    assert "collected 25" in out and "Below the" not in out
-    assert github.fetch_issues(session, tmp_path / "b", limit=0) == 0
-
-
-def test_fetch_issues_says_when_it_ran_out(tmp_path, no_sleep, capsys):
-    session = FakeSession(lambda m, url, kw: FakeResponse(200, [_issue(1)] if kw["params"].get("page") == 1 else []))
-    assert github.fetch_issues(session, tmp_path, limit=5) == 1
-    out = capsys.readouterr().out
-    assert "Reached the end" in out and "Below the 5 target" in out
-
-
-def _discussion(number: int, *, answered: bool, votes=0, comments=0) -> dict:
-    return {"number": number, "isAnswered": answered, "upvoteCount": votes, "comments": {"totalCount": comments}}
-
-
-def test_fetch_discussions_prefers_answered_threads_by_engagement(tmp_path, no_sleep):
-    nodes = [
-        _discussion(1, answered=True, votes=1),
-        _discussion(2, answered=True, votes=5, comments=5),
-        _discussion(3, answered=False, votes=99),
-        _discussion(4, answered=True, comments=2),
-    ]
-    def page(has_next: bool, cursor: str | None, items: list[dict]) -> dict:
-        info = {"hasNextPage": has_next, "endCursor": cursor}
-        return {"data": {"repository": {"discussions": {"pageInfo": info, "nodes": items}}}}
-
-    pages = iter([page(True, "c1", nodes[:2]), page(False, None, nodes[2:])])
-    session = FakeSession(lambda m, url, kw: FakeResponse(200, next(pages)))
-    assert github.fetch_discussions(session, tmp_path, limit=2) == 2
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["2.json", "4.json"]  # answered, most engaged first
-    (_, url, first), (_, _, second) = session.requests
-    assert url == github.GRAPHQL_API and first["json"]["variables"]["cursor"] is None
-    assert second["json"]["variables"]["cursor"] == "c1"
-
-
-def test_fetch_discussions_falls_back_to_all_when_too_few_are_answered(tmp_path, no_sleep):
-    nodes = [_discussion(1, answered=True), _discussion(2, answered=False, votes=3)]
-    payload = {"data": {"repository": {"discussions": {"pageInfo": {"hasNextPage": False}, "nodes": nodes}}}}
-    session = FakeSession(lambda *a: FakeResponse(200, payload))
-    assert github.fetch_discussions(session, tmp_path, limit=2) == 2
-
-
-def test_fetch_discussions_raises_on_graphql_errors(tmp_path, no_sleep):
-    session = FakeSession(lambda *a: FakeResponse(200, {"errors": [{"message": "nope"}]}))
-    with pytest.raises(RuntimeError, match="GraphQL errors"):
-        github.fetch_discussions(session, tmp_path)
