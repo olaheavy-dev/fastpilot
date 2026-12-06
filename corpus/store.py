@@ -30,13 +30,14 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from corpus.config import BOOTSTRAP_TAG, BUCKET
 from corpus.schema import SCHEMA_VERSION, TAG_RE, Index, parse_index
 
 INDEX_KEY = "corpus/index.json"
 CORPUS_PREFIX = "corpus/"
 CLAIM_NAME = ".claim"
-BOOTSTRAP_PREFIX = "corpus/corpus-2026-05-14/"  # never deleted (Global Constraints, retention)
-DEFAULT_BUCKET = "fastpilot-corpus"
+BOOTSTRAP_PREFIX = f"{CORPUS_PREFIX}{BOOTSTRAP_TAG}/"  # never deleted (Global Constraints, retention)
+DEFAULT_BUCKET = BUCKET
 DEFAULT_PART_SIZE = 64 * 1024 * 1024  # R2 needs equal parts of at least 5 MiB (except the last)
 _READ_CHUNK = 1024 * 1024
 _FILE_NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*\Z")
@@ -133,6 +134,8 @@ class _Store:
         try:
             self._put_bytes(INDEX_KEY, body, if_match=if_match, content_type="application/json")
         except _PreconditionFailed:
+            if self._holds_bytes(INDEX_KEY, body):
+                return  # our own write landed and the SDK's retry hit its condition
             raise IndexConflict("index.json changed since it was read; nothing was written") from None
 
     def list_tags(self) -> set[str]:
@@ -152,13 +155,18 @@ class _Store:
         try:
             self._put_bytes(folder + CLAIM_NAME, run_id.encode(), if_match=None)
         except _PreconditionFailed:
-            raise VersionExists(f"{tag} is already claimed by another publisher") from None
+            if self._holds_bytes(folder + CLAIM_NAME, run_id.encode()):
+                pass  # our own claim landed and the SDK's retry hit its condition
+            else:
+                raise VersionExists(f"{tag} is already claimed by another publisher") from None
         for name, path in sorted(files.items()):
             key = folder + name
             try:
                 self._put_file_new(key, Path(path))
             except _PreconditionFailed:
-                raise VersionExists(f"{key} already exists; nothing was overwritten or deleted") from None
+                if self._remote_digest(key) != file_digest(Path(path)):
+                    raise VersionExists(f"{key} already exists; nothing was overwritten or deleted") from None
+                continue  # our own write landed and the SDK's retry hit its condition (already read back)
             self._verify(key, Path(path))
 
     def download(self, key: str, dest: Path) -> Path:
@@ -190,13 +198,30 @@ class _Store:
         if claims:
             self._delete_keys(claims)
 
-    def _verify(self, key: str, path: Path) -> None:
+    # A conditional write whose response was lost is retried by the SDK (``max_attempts``); the retry then
+    # meets its own object and gets a 412. Before reporting a conflict, read the key: if it holds exactly what
+    # this writer sent, the write succeeded. Anything else is still a conflict.
+
+    def _holds_bytes(self, key: str, expected: bytes) -> bool:
+        try:
+            body, _ = self._get_bytes(key)
+        except _NotFound:
+            return False
+        return body == expected
+
+    def _remote_digest(self, key: str) -> tuple[int, str] | None:
         digest = hashlib.sha256()
         size = 0
-        for chunk in self._stream(key):
-            digest.update(chunk)
-            size += len(chunk)
-        if (size, digest.hexdigest()) != file_digest(path):
+        try:
+            for chunk in self._stream(key):
+                digest.update(chunk)
+                size += len(chunk)
+        except _NotFound:
+            return None
+        return size, digest.hexdigest()
+
+    def _verify(self, key: str, path: Path) -> None:
+        if self._remote_digest(key) != file_digest(path):
             raise UploadMismatch(f"{key}: the bucket copy differs from the local file")
 
 

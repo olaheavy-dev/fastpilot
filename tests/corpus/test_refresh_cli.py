@@ -207,3 +207,17 @@ def test_run_id_defaults(monkeypatch: pytest.MonkeyPatch):
     assert refresh.parse_args([]).run_id == "987-2"
     monkeypatch.delenv("GITHUB_RUN_ID")
     assert refresh.parse_args([]).run_id.startswith("local-")
+
+
+def test_a_rerun_clears_stale_manifests_from_this_stage_on(tmp_path: Path):
+    # An interrupted attempt left "ok" manifests for later stages; a rerun that fails earlier must not leave
+    # them for a later --stage run to build on.
+    for stage in STAGES:
+        refresh.write(Manifest(stage=stage, run_id="run-1", status="ok"), tmp_path)
+    calls: list[str] = []
+    _register_all(calls, {"fetch": "failed"})
+    assert refresh.main(_argv(tmp_path)) == 1
+    assert read("fetch", tmp_path).status == "failed"
+    assert all(read(stage, tmp_path) is None for stage in STAGES[2:])
+    assert refresh.main(_argv(tmp_path, "--stage", "publish")) == 1  # not ready: nothing stale to build on
+    assert "publish" not in calls

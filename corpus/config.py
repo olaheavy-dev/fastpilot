@@ -11,6 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+# Shared with corpus.store (one source): the private bucket and the bootstrap version retention never deletes.
+BUCKET = "fastpilot-corpus"
+BOOTSTRAP_TAG = "corpus-2026-05-14"
+
 
 @dataclass(frozen=True)
 class HealthQuery:
@@ -42,8 +46,8 @@ class RefreshConfig:
     run_id: str
 
     # --- Storage (private Cloudflare R2) ---
-    bucket: str = "fastpilot-corpus"
-    bootstrap_tag: str = "corpus-2026-05-14"  # never deleted by retention, locked in R2 (Task 4.2)
+    bucket: str = BUCKET
+    bootstrap_tag: str = BOOTSTRAP_TAG  # never deleted by retention, locked in R2 (Task 4.2)
 
     # --- Spend limits: crossing any one fails the run as "budget" ---
     max_model_calls: int = 400  # Gemini calls (categoriser, answers, judge)

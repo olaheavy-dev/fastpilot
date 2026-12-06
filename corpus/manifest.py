@@ -74,6 +74,14 @@ def read(stage: str, work_dir: Path) -> Manifest | None:
     return manifest
 
 
+def clear_from(stage: str, work_dir: Path) -> None:
+    """Delete the manifests of ``stage`` and every stage after it (run before a stage starts)."""
+    if stage not in STAGES:
+        raise ValueError(f"unknown stage {stage!r}")
+    for later in STAGES[STAGES.index(stage) :]:
+        manifest_path(later, work_dir).unlink(missing_ok=True)
+
+
 def require_ok(stage: str, work_dir: Path, run_id: str) -> Manifest | None:
     """Check every stage before ``stage``; return the one straight before it (``None`` for the first stage)."""
     if stage not in STAGES:

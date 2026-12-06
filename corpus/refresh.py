@@ -26,7 +26,7 @@ from pathlib import Path
 
 from corpus.budget import Budget, BudgetExceeded
 from corpus.config import RefreshConfig
-from corpus.manifest import STAGES, Manifest, StageNotReady, require_ok, write
+from corpus.manifest import STAGES, Manifest, StageNotReady, clear_from, require_ok, write
 from corpus.schema import TAG_RE
 from corpus.store import RUN_ID_RE
 
@@ -162,9 +162,9 @@ def _run_stage(stage: str, ctx: StageContext) -> Manifest:
         return _failed(stage, cfg, started, reason="not-ready")
     try:
         result = _STAGE_FUNCS[stage](ctx)
-    except BudgetExceeded:
-        print(f"stage={stage} failed: budget", file=sys.stderr)
-        return _failed(stage, cfg, started, reason="budget", spent=ctx.budget.spent())
+    except BudgetExceeded as error:
+        print(f"stage={stage} failed: {error.reason}", file=sys.stderr)
+        return _failed(stage, cfg, started, reason=error.reason, spent=ctx.budget.spent())
     except Exception as error:  # noqa: BLE001 (a stage failure ends the run with a failed manifest)
         # Only the type: an exception's text may quote a page or thread (no corpus text in public places).
         print(f"stage={stage} failed: {type(error).__name__}", file=sys.stderr)
@@ -194,6 +194,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"stages not built yet: {', '.join(missing)}", file=sys.stderr)
         return EXIT_USAGE
     for stage in stages:
+        # An interrupted earlier attempt may have left an ``ok`` for this stage or a later one; a later stage
+        # must never read it as this attempt's work.
+        clear_from(stage, cfg.work_dir)
         manifest = _run_stage(stage, ctx)
         write(manifest, cfg.work_dir)
         print(f"stage={stage} status={manifest.status}")

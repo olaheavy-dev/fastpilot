@@ -167,6 +167,7 @@ def test_put_object_412_becomes_version_exists_and_deletes_nothing(tmp_path: Pat
     stub.add_client_error(
         "put_object", "PreconditionFailed", http_status_code=412, expected_params=_put(f"corpus/{TAG}/report.json")
     )
+    _expect_readback(stub, f"corpus/{TAG}/report.json", b"another publisher's report")
     with pytest.raises(VersionExists):
         store.upload(TAG, _files(tmp_path, report_json=b"report"), run_id="run-1")
     # Any further call (a delete, an abort) would fail the stubber: nothing else was sent.
@@ -177,6 +178,7 @@ def test_claim_412_becomes_version_exists(tmp_path: Path, real):
     stub.add_client_error(
         "put_object", "PreconditionFailed", http_status_code=412, expected_params=_put(f"corpus/{TAG}/.claim")
     )
+    _expect_readback(stub, f"corpus/{TAG}/.claim", b"run-0")  # another run's claim
     with pytest.raises(VersionExists):
         store.upload(TAG, _files(tmp_path, report_json=b"report"), run_id="run-1")
 
@@ -222,6 +224,7 @@ def test_multipart_upload_sends_if_none_match_on_complete(tmp_path: Path, real):
         http_status_code=412,
         expected_params={**complete, "Key": key, "MultipartUpload": {"Parts": parts}},
     )
+    _expect_readback(stub, key, b"another publisher's snapshot")
     with pytest.raises(VersionExists):
         store.upload(
             "corpus-2026-12-03", _files(tmp_path, rag_accelerator_capstone_final_snapshot=data), run_id="run-1"
@@ -263,6 +266,7 @@ def test_real_read_and_write_index(real):
     stub.add_client_error(
         "put_object", "PreconditionFailed", http_status_code=412, expected_params={**written, "IfMatch": '"e1"'}
     )
+    stub.add_response("get_object", {"Body": _body(b"{}")}, {"Bucket": BUCKET, "Key": "corpus/index.json"})
     with pytest.raises(IndexConflict):
         store.write_index(idx, if_match='"e1"')
     stub.add_client_error(
@@ -271,6 +275,7 @@ def test_real_read_and_write_index(real):
         http_status_code=409,
         expected_params={**written, "IfNoneMatch": "*"},
     )
+    stub.add_client_error("get_object", "NoSuchKey", http_status_code=404)
     with pytest.raises(IndexConflict):
         store.write_index(idx, if_match=None)
 
@@ -363,3 +368,53 @@ def test_file_sha256_helper_matches_hashlib(tmp_path: Path):
     path = tmp_path / "f"
     path.write_bytes(b"abc" * 1000)
     assert file_digest(path) == (3000, hashlib.sha256(b"abc" * 1000).hexdigest())
+
+
+# --- A lost response, then the SDK's retry meets our own object: success, not a conflict -----------------
+
+
+def _precondition(stub: Stubber, operation: str, params: dict) -> None:
+    stub.add_client_error(operation, "PreconditionFailed", http_status_code=412, expected_params=params)
+
+
+def test_retry_412_on_our_own_index_write_is_success(real):
+    store, stub = real
+    idx = parse_index(FIXTURE.read_bytes())
+    written = {"Bucket": BUCKET, "Key": "corpus/index.json", "Body": ANY, "ContentType": "application/json"}
+    _precondition(stub, "put_object", {**written, "IfMatch": '"e1"'})
+    stub.add_response("get_object", {"Body": _body(idx.to_json())}, {"Bucket": BUCKET, "Key": "corpus/index.json"})
+    store.write_index(idx, if_match='"e1"')  # no IndexConflict: the bucket holds exactly what we sent
+
+
+def test_retry_412_on_our_own_claim_and_files_is_success(tmp_path: Path, real):
+    store, stub = real
+    data = b"0123456789"  # multipart (part_size=8)
+    snapshot = f"corpus/{TAG}/rag_accelerator_capstone_final.snapshot"
+    _precondition(stub, "put_object", _put(f"corpus/{TAG}/.claim"))
+    _expect_readback(stub, f"corpus/{TAG}/.claim", b"run-1")  # our claim landed
+    # Files go in name order: the snapshot, then report.json.
+    parts = _multipart(stub, snapshot, data, 8)
+    _precondition(
+        stub,
+        "complete_multipart_upload",
+        {"Bucket": BUCKET, "Key": snapshot, "UploadId": "u1", "MultipartUpload": {"Parts": parts}, "IfNoneMatch": "*"},
+    )
+    _expect_readback(stub, snapshot, data)  # our multipart object landed
+    _precondition(stub, "put_object", _put(f"corpus/{TAG}/report.json"))
+    _expect_readback(stub, f"corpus/{TAG}/report.json", b"report")  # our file landed
+    files = _files(tmp_path, report_json=b"report", rag_accelerator_capstone_final_snapshot=data)
+    store.upload(TAG, files, run_id="run-1")
+
+
+def test_fake_store_treats_identical_existing_objects_as_our_own_write(tmp_path: Path):
+    store = FakeStore()
+    store.put(f"corpus/{TAG}/.claim", b"run-1")
+    store.put(f"corpus/{TAG}/report.json", b"report")
+    store.upload(TAG, _files(tmp_path, report_json=b"report", documents_jsonl=b"{}"), run_id="run-1")
+    assert store.objects[f"corpus/{TAG}/documents.jsonl"] == b"{}" and store.deleted == []
+
+    idx = parse_index(FIXTURE.read_bytes())
+    store.write_index(idx, if_match=None)
+    store.write_index(idx, if_match='"stale"')  # same bytes already there: success
+    with pytest.raises(IndexConflict):
+        store.write_index(Index(schema_version=1, versions=idx.versions[:1]), if_match='"stale"')

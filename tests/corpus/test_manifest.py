@@ -9,7 +9,7 @@ import pytest
 
 from corpus.budget import Budget, BudgetExceeded
 from corpus.config import RefreshConfig
-from corpus.manifest import STAGES, Manifest, StageNotReady, read, require_ok, write
+from corpus.manifest import STAGES, Manifest, StageNotReady, clear_from, read, require_ok, write
 
 
 def _ok(stage: str, run_id: str = "run-1", status: str = "ok") -> Manifest:
@@ -111,3 +111,23 @@ def test_categoriser_uses_the_same_budget_exception():
 
     assert categorise.BudgetExceeded is BudgetExceeded
     assert BudgetExceeded("x").calls == 0 and BudgetExceeded("x", 7).calls == 7
+
+
+@pytest.mark.parametrize("limit", ["model_calls", "usd", "embed_tokens"])
+def test_budget_allows_exactly_the_limit_and_refuses_one_unit_over(tmp_path: Path, limit: str):
+    cfg = _cfg(tmp_path, max_model_calls=10, max_spend_usd=1.0, max_embed_tokens=1000)
+    exact = {"model_calls": 10, "usd": 1.0, "embed_tokens": 1000}[limit]
+    over = {"model_calls": 1, "usd": 0.01, "embed_tokens": 1}[limit]
+    budget = Budget(cfg)
+    budget.charge(**{limit: exact})  # exactly at the limit: no raise
+    with pytest.raises(BudgetExceeded):
+        budget.charge(**{limit: over})
+
+
+def test_clear_from_deletes_this_and_later_manifests(tmp_path: Path):
+    for stage in STAGES:
+        write(_ok(stage), tmp_path)
+    clear_from("build", tmp_path)
+    assert [s for s in STAGES if read(s, tmp_path) is not None] == list(STAGES[:3])
+    with pytest.raises(ValueError):
+        clear_from("deploy", tmp_path)
