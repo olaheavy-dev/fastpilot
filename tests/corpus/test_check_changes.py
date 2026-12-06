@@ -177,8 +177,9 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
     m = validate.run(cfg, fetched, previous)
     assert m.status == "ok" and m.counts["docs_pages"] == docs
 
-    # build and index (Task 2.4): the bootstrap's previous corpus is read without a missing field. Its synthetic
-    # categories are not the twelve real ones, so the only failure build may report is a category shift.
+    # build and index (Task 2.4): the bootstrap's previous corpus is read without a missing field, and the first
+    # refresh after it re-baselines the category shares (spec, "The categoriser"; C1): every share of the real-shaped
+    # bootstrap moves when the model answers "routing" for everything, and the build is still ok.
     import shutil
 
     from test_build_stage import FakeQdrant, fake_build, fetch_ok
@@ -191,14 +192,10 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
     monkeypatch.setattr(template, "write_overview", lambda clone, path, *, ref=None: path.write_text("# Overview\n"))
     shutil.rmtree(cfg.work_dir / "fetched")
     fetch_ok(cfg)
-    built = build_stage.run(cfg, previous, call=lambda prompt: "routing", budget=Budget(cfg))
-    assert {f["check"] for f in built.details.get("failures", [])} <= {"category-shift"}
-    assert set(built.details["counts"]) == {"official_docs", "template_repo", "github_issue", "github_discussion"}
-
-    # index reads what an ok build wrote; the same fetch builds ok when no category share is compared
-    no_shares = replace(previous, category_counts={})
-    ok_build = build_stage.run(cfg, no_shares, call=lambda prompt: "routing", budget=Budget(cfg))
-    assert ok_build.status == "ok"
+    ok_build = build_stage.run(cfg, previous, call=lambda prompt: "routing", budget=Budget(cfg))
+    assert ok_build.status == "ok", ok_build.details
+    assert ok_build.details["category_rebaseline"] is True
+    assert set(ok_build.details["counts"]) == set(previous.counts)  # the same per-source keys as the bootstrap
     from corpus import manifest as manifests
 
     manifests.write(ok_build, cfg.work_dir)

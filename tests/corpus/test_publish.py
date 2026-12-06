@@ -924,3 +924,39 @@ def test_every_warning_code_publish_records_is_known():
     source = Path(publish.__file__).read_text(encoding="utf-8")
     recorded = set(re.findall(r'warnings\.append\("([a-z-]+)"\)', source))
     assert "manifests-not-uploaded" in recorded and recorded <= WARNING_CODES
+
+
+def test_the_notice_says_when_the_category_shares_were_rebaselined(cfg):
+    """C1: the first refresh after the bootstrap (or a settings migration) re-baselines the shares, and says so."""
+    store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
+    seed(cfg)
+    build = manifests.read("build", cfg.work_dir)
+    manifests.write(replace(build, details={**build.details, "category_rebaseline": True}), cfg.work_dir)
+    assert run(cfg, store, github(session)).status == "ok"
+    (notice,) = kinds(session, "published")
+    assert "Category shares re-baselined" in notice["body"]
+
+
+def test_no_rebaseline_line_on_an_ordinary_run(cfg):
+    store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
+    seed(cfg)
+    assert run(cfg, store, github(session)).status == "ok"
+    assert "re-baselined" not in kinds(session, "published")[0]["body"]
+
+
+def test_bootstrap_report_fixture_is_real_shaped(cfg):
+    """M-c: the bootstrap fixture has the keys publish writes, per-source counts and categories the build uses."""
+    from corpus.build import PRIORITY
+    from corpus.categorise import CATEGORIES
+
+    store = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True))
+    seed(cfg)
+    assert run(cfg, store, github()).status == "ok"
+    written = json.loads(store.objects[f"corpus/{TAG}/report.json"])
+    fixture = json.loads((FIXTURES / "bootstrap_report.json").read_text())
+    assert set(fixture) == set(written)
+    assert set(fixture["counts"]) == set(PRIORITY) and set(fixture["category_counts"]) <= set(CATEGORIES)
+    assert sum(fixture["counts"].values()) == sum(fixture["category_counts"].values()) == fixture["documents"]
+    assert fixture["bootstrap"] is True
+    documents = (FIXTURES / "bootstrap_documents.jsonl").read_text().splitlines()
+    assert {json.loads(line)["source"] for line in documents} == set(PRIORITY)

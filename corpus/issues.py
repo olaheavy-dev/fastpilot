@@ -250,6 +250,7 @@ def notice_body(
     spent: Mapping[str, Any],
     duration_seconds: float | None,
     warnings: Iterable[str] = (),
+    category_rebaseline: bool = False,
 ) -> str:
     base = baseline_means or {}
     lines = [
@@ -263,6 +264,12 @@ def notice_body(
     lines += ["", f"Chunks: {_int(report.get('chunks'))}; documents: {_int(report.get('documents'))}", "", "Per source"]
     counts = report.get("counts") or {}
     lines += [f"- {name}: {_int(n)}" for name, n in sorted(counts.items()) if _NAME_RE.match(str(name))] or ["- none"]
+    if category_rebaseline is True:
+        lines += [
+            "",
+            "Category shares re-baselined: this is the first refresh after the bootstrap or a settings migration,",
+            "so the share-shift check was skipped once (the `general` cap still applied).",
+        ]
     lines += ["", "Stale golden questions"]
     lines += [
         f"- {_id(item.get('question_id')) or 'unknown'}: {_stale_reason(item.get('reason'))}" for item in stale

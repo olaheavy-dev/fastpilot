@@ -9,7 +9,11 @@
 3. **Categorise** every document: rules first, Gemini for the rest (``corpus.categorise``). The model calls
    are charged to the run's ``Budget``.
 4. **Check** the bounds: ``general`` at most ``general_max_share`` of the documents, each category's share
-   within ``category_shift_max`` (relative) of the previous corpus, every ``file_path`` safe.
+   within ``category_shift_max`` (relative) of the previous corpus, every ``file_path`` safe. The share check
+   is skipped once, as a **re-baseline** (``details["category_rebaseline"]``, shown in the notice), when the
+   previous version is the bootstrap or this run is a settings migration (its index settings differ only in
+   provenance): spec, "The categoriser": "The first refresh re-baselines the category shares, as it does for
+   the chunker change", because the model will not copy May's calls exactly. The ``general`` cap always applies.
 5. **Write** ``<work_dir>/build/documents.jsonl``: one line per document with ``file_path``, ``source``,
    ``source_id``, ``content_sha256``, ``title`` and ``category`` (no text), the file the previous-corpus loader
    and golden health read.
@@ -34,6 +38,8 @@ from typing import Any
 from haystack import Document
 
 from app.augmentations.security import OutputValidator
+from app.components.vector_names import UNKNOWN, index_settings, provenance_only_difference
+from app.config import get_settings
 from corpus import build as documents_build
 from corpus import manifest as manifests
 from corpus.budget import Budget, BudgetExceeded
@@ -189,6 +195,18 @@ def category_failures(
     return failures
 
 
+def category_rebaseline(previous: PreviousCorpus | None) -> bool:
+    """True when this run re-baselines the category shares: the previous version is the bootstrap, or the run is a
+    settings migration. Build cannot see Qdrant, so it compares the previous settings with today's using the
+    previous Qdrant version: a Qdrant-only change does not move categories (index and evaluate handle it)."""
+    if previous is None:
+        return False
+    if previous.version.bootstrap:
+        return True
+    qdrant_version = str(previous.index_settings.get("qdrant_version", UNKNOWN))
+    return provenance_only_difference(previous.index_settings, index_settings(get_settings(), qdrant_version))
+
+
 def _fetch_details(cfg: RefreshConfig) -> dict[str, Any]:
     fetch = manifests.read("fetch", cfg.work_dir)
     if fetch is None or fetch.status != "ok":
@@ -257,7 +275,9 @@ def run(
     budget.charge(model_calls=result.calls)
 
     category_counts = dict(sorted(Counter(result.categories[d.meta["content_sha256"]] for d in docs).items()))
-    failures += category_failures(cfg, category_counts, previous.category_counts if previous else None)
+    rebaseline = category_rebaseline(previous)
+    compared = previous.category_counts if previous is not None and not rebaseline else None
+    failures += category_failures(cfg, category_counts, compared)
 
     run_counts = {**counts, "documents": len(docs), "model_calls": result.calls}
     details: dict[str, Any] = {
@@ -267,6 +287,7 @@ def run(
         "recent_ids": [str(i) for i in fetch_details["recent_ids"]],
         "categorised_by_rules": result.by_rules,
         "categorised_by_model": result.by_model,
+        "category_rebaseline": rebaseline,
     }
     if failures:
         return Manifest(
@@ -282,7 +303,6 @@ def run(
 
 def stage(ctx: StageContext) -> Manifest:
     """The runner's entry: the latest published version is the baseline; Gemini files what no rule places."""
-    from app.config import get_settings
     from corpus.categorise import gemini_call
     from corpus.previous import load
     from corpus.schema import latest_published

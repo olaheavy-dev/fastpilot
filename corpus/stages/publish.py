@@ -368,6 +368,7 @@ def _notice_poster(
             tag=tag, report=report, means=report["means"], baseline_means=report["baseline_means"],
             stale=report["stale"], probes=probes, new_threads=new_threads, spent=report["spent"],
             duration_seconds=duration, warnings=warnings,
+            category_rebaseline=found["build"].details.get("category_rebaseline") is True,
         )  # fmt: skip
         try:
             gh.upsert("published", tag, notice_title(tag), body)

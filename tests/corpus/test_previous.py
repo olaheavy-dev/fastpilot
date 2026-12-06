@@ -18,7 +18,7 @@ def test_load_reads_the_bootstrap_shaped_files(seed_store, bootstrap_version):
     assert isinstance(previous, PreviousCorpus)
     assert previous.version == bootstrap_version
     assert previous.counts["official_docs"] == 8
-    assert previous.category_counts["tutorial"] == 8
+    assert previous.category_counts["core_concepts"] == 4
     assert previous.template_ref == "v0.8.0"
     assert previous.recent_ids == frozenset({"9000001", "9000002"})
     assert previous.golden_sha256 == "a" * 64

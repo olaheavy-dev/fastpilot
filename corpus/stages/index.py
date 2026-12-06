@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from app.components.vector_names import UNKNOWN, index_settings, query_compat
+from app.components.vector_names import UNKNOWN, index_settings, provenance_only_difference
 from app.config import get_settings
 from corpus import manifest as manifests
 from corpus.budget import Budget, BudgetExceeded
@@ -122,10 +122,7 @@ def snapshot_name(collection: str) -> str:
 def settings_migration(previous: PreviousCorpus | None, current: dict[str, Any]) -> bool:
     """True when the previous settings differ from ``current`` in provenance only (founder, 6 Dec 2026: "Split the
     list"): the query-compatibility fields match and a chunker, Qdrant or FastEmbed version differs."""
-    if previous is None:
-        return False
-    old = dict(previous.index_settings)
-    return query_compat(old) == query_compat(current) and old != dict(current)
+    return previous is not None and provenance_only_difference(previous.index_settings, current)
 
 
 def target_problem(url: str, *, allow_remote: bool = False) -> str | None:

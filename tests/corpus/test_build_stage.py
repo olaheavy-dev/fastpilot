@@ -147,6 +147,43 @@ def test_a_new_category_has_nothing_to_shift_from():
     ]
 
 
+# --- build: the category re-baseline (C1) ---
+
+
+def settled_previous(category_counts: dict[str, int]) -> PreviousCorpus:
+    """A previous version that is neither the bootstrap nor built with other settings: shares are compared."""
+    base = previous_corpus(category_counts)
+    current = index_settings(get_settings(), "1.18.3")
+    return replace(base, version=replace(base.version, bootstrap=False), index_settings=current)
+
+
+def test_the_first_refresh_after_the_bootstrap_rebaselines_the_category_shares(cfg):
+    """Spec, "The categoriser": the first refresh re-baselines the shares (the model will not copy May's calls)."""
+    fetch_ok(cfg)
+    boot = previous_corpus({"core_concepts": 50, "database": 50})  # bootstrap: true, chunker "1"
+    manifest = build(cfg, boot, call=Gemini("routing"))  # every share moves: routing 0% -> 100%
+    assert manifest.status == "ok", manifest.details
+    assert manifest.details["category_rebaseline"] is True
+    # the general cap still applies on a re-baseline run
+    general = build(cfg, boot, call=Gemini("general"))
+    assert [f["check"] for f in general.details["failures"]] == ["general-share"]
+
+
+def test_a_settings_migration_rebaselines_the_category_shares(cfg):
+    fetch_ok(cfg)
+    previous = settled_previous({"core_concepts": 50, "database": 50})
+    migrated = replace(previous, index_settings={**previous.index_settings, "chunker_version": "1"})
+    manifest = build(cfg, migrated, call=Gemini("routing"))
+    assert manifest.status == "ok" and manifest.details["category_rebaseline"] is True
+
+
+def test_a_settled_previous_still_checks_the_share_shift(cfg):
+    fetch_ok(cfg)
+    manifest = build(cfg, settled_previous({"core_concepts": 50, "database": 50}), call=Gemini("routing"))
+    assert manifest.status == "failed" and manifest.details["category_rebaseline"] is False
+    assert {f["check"] for f in manifest.details["failures"]} == {"category-shift"}
+
+
 # --- build: documents, hashes, paths ---
 
 

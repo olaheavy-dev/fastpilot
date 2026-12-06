@@ -65,3 +65,8 @@ def index_settings(s: Settings, qdrant_version: str) -> dict[str, Any]:
 def query_compat(settings: Mapping[str, Any]) -> dict[str, Any]:
     """The query-compatibility subset of an ``index_settings`` dict; a missing field is ``None`` (never a match)."""
     return {name: settings.get(name) for name in QUERY_COMPAT_FIELDS}
+
+
+def provenance_only_difference(old: Mapping[str, Any], new: Mapping[str, Any]) -> bool:
+    """True when ``old`` and ``new`` match in every query-compatibility field and differ in provenance only."""
+    return query_compat(old) == query_compat(new) and dict(old) != dict(new)

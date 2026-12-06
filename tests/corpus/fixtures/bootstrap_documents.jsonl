@@ -7,5 +7,5 @@
 {"file_path": "official_docs::tutorial/page-6/index.md", "source": "official_docs", "content_sha256": "a74db0a5d8d1454c2104eb01f7239ca527b428a8c64dd5163867d32fb18d1d41", "title": "Page 6"}
 {"file_path": "official_docs::tutorial/page-7/index.md", "source": "official_docs", "content_sha256": "7e1ee9207b4c1293a887d086af89323d14703b7997abf517fbe5377e1d8d9e4f", "title": "Page 7"}
 {"file_path": "app/main.py", "source": "template_repo", "content_sha256": "0d6e4079e36703ebd37c00722f5891d28b0e2811dc114b129215123adcce3605", "title": "main"}
-{"file_path": "github_issues::9000001", "source": "github_issues", "source_id": "9000001", "content_sha256": "628b49d96dcde97a430dd4f597705899e09a968f793491e4b704cae33a40dc02", "title": "Synthetic issue"}
-{"file_path": "github_discussions::9000002", "source": "github_discussions", "source_id": "9000002", "content_sha256": "c44474038d459e40e4714afefa7bf8dae9f9834b22f5e8ec1dd434ecb62b512e", "title": "Synthetic discussion"}
+{"file_path": "github_issue::9000001", "source": "github_issue", "source_id": "9000001", "content_sha256": "628b49d96dcde97a430dd4f597705899e09a968f793491e4b704cae33a40dc02", "title": "Synthetic issue"}
+{"file_path": "github_discussion::9000002", "source": "github_discussion", "source_id": "9000002", "content_sha256": "c44474038d459e40e4714afefa7bf8dae9f9834b22f5e8ec1dd434ecb62b512e", "title": "Synthetic discussion"}
