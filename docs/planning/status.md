@@ -2,7 +2,7 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 6 Dec 2026 (production deployed to `sha-11f3052` at about 01:10 UTC: Qdrant v1.18.3 and corpus refresh Part 1; Part 0 merged as infra #182; R2 tokens created; `soupsieve` alerts #139–#141 fixed by the Python-floor PR)
+**Updated:** 6 Dec 2026 (production deployed to `sha-11f3052` at about 01:10 UTC: Qdrant v1.18.3 and corpus refresh Part 1; Part 0 merged as infra #182; R2 tokens created; fix for `soupsieve` alerts #139–#141 in review on `fix/soupsieve-alerts`)
 
 ## Start of the next session
 

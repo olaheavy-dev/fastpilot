@@ -9,7 +9,7 @@
 - Modern type hints throughout: `str | None`, `list[dict[str, Any]]`, `tuple[bool, Optional[str]]`.
 - Public functions and dataclasses are fully annotated. Internal one-liners may use `# noqa: ANN`.
 - **Telemetry off: import `app` first.** `app/__init__.py` forces Haystack, Opik-Sentry and Hugging Face telemetry off, and those libraries decide when first imported. Any entry point that imports `haystack`, `opik` or `huggingface_hub` (a script, a new package such as `corpus/`, a test module) imports `app` before them (#64).
-- Editor type checking: `pyrightconfig.json` (committed) points Pyright and Pylance at `.venv` and `frontend/`, checks against Python 3.11 (the lowest supported version, the same as ruff's target) in `standard` mode. CI does not run Pyright; it is an editor aid only.
+- Editor type checking: `pyrightconfig.json` (committed) points Pyright and Pylance at `.venv` and `frontend/`, checks against Python 3.11 (the lowest supported minor version, the same as ruff's target; Pyright takes only major.minor, so the 3.11.5 floor needs no change) in `standard` mode. CI does not run Pyright; it is an editor aid only.
 
 ## Linting + formatting **(lint)**
 Ruff, configured in `pyproject.toml`:
