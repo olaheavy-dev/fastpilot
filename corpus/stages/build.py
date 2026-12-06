@@ -1,0 +1,284 @@
+"""Stage 4, ``build``: turn the validated fetch into the documents that get indexed.
+
+1. **Process** ``<work_dir>/fetched/`` into ``<work_dir>/processed/`` (the folder layout ``corpus.build``
+   reads): docs pages to Markdown, template files cleaned plus the one repository overview, threads rendered.
+2. **Redact** emails and key-like strings in the threads (the patterns of ``OutputValidator``: ``EMAIL``,
+   ``API_KEY_SK``, ``API_KEY_AWS``). The redacted text is written back, so the files, ``documents.jsonl`` and
+   the index all hold the same text; ``content_sha256`` is computed **after** redaction. This changes the hash
+   of every thread it touches, and golden health treats such a source as changed (ruling R3).
+3. **Categorise** every document: rules first, Gemini for the rest (``corpus.categorise``). The model calls
+   are charged to the run's ``Budget``.
+4. **Check** the bounds: ``general`` at most ``general_max_share`` of the documents, each category's share
+   within ``category_shift_max`` (relative) of the previous corpus, every ``file_path`` safe.
+5. **Write** ``<work_dir>/build/documents.jsonl``: one line per document with ``file_path``, ``source``,
+   ``source_id``, ``content_sha256``, ``title`` and ``category`` (no text), the file the previous-corpus loader
+   and golden health read.
+
+The manifest holds counts, ids and settings only: never a title or any text. Its ``details`` carry what the
+publish stage needs for ``report.json``: ``counts`` (documents per source), ``category_counts``,
+``template_ref`` and ``recent_ids``, both passed through from the fetch manifest.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import re
+import shutil
+from collections import Counter
+from collections.abc import Callable, Iterable, Mapping
+from pathlib import Path
+from typing import Any
+
+from haystack import Document
+
+from app.augmentations.security import OutputValidator
+from corpus import build as documents_build
+from corpus import manifest as manifests
+from corpus.budget import Budget, BudgetExceeded
+from corpus.categorise import THREAD_SOURCES, CategoriseError, categorise_documents
+from corpus.config import RefreshConfig
+from corpus.manifest import Manifest
+from corpus.previous import PreviousCorpus
+from corpus.refresh import StageContext, register_stage
+from corpus.sources import docs_html, template
+from corpus.sources import github as github_source
+from corpus.stages.fetch import DOCS_DIR, GITHUB_DIR, TEMPLATE_DIR
+from corpus.stages.fetch import fetched_dir as fetched_path
+
+STAGE = "build"
+DOCUMENTS_NAME = "documents.jsonl"
+REDACTED_TAGS = ("EMAIL", "API_KEY_SK", "API_KEY_AWS")
+UNSAFE_PATH = re.compile(r"[\x00-\x1f\x7f\\]")
+
+
+def processed_dir(cfg: RefreshConfig) -> Path:
+    return cfg.work_dir / "processed"
+
+
+def documents_path(cfg: RefreshConfig) -> Path:
+    return cfg.work_dir / "build" / DOCUMENTS_NAME
+
+
+# --- processing and redaction ---
+
+
+def _redactor() -> Callable[[str], str]:
+    """A function that removes emails and key-like strings, using ``OutputValidator``'s own patterns."""
+    patterns = [
+        re.compile(pattern, re.IGNORECASE)
+        for tag, pattern in OutputValidator.REDACTION_PATTERNS
+        if tag in REDACTED_TAGS
+    ]
+    tags = [tag for tag, _ in OutputValidator.REDACTION_PATTERNS if tag in REDACTED_TAGS]
+
+    def redact(text: str) -> str:
+        for tag, pattern in zip(tags, patterns, strict=True):
+            text = pattern.sub(f"[REDACTED-{tag}]", text)
+        return text
+
+    return redact
+
+
+def _redact_threads(github_dir: Path) -> None:
+    """Rewrite every thread file and its manifest record with emails and key-like strings removed."""
+    redact = _redactor()
+    for path in sorted(github_dir.glob("*.md")):
+        path.write_text(redact(path.read_text(encoding="utf-8")), encoding="utf-8")
+    manifest = github_dir / "manifest.jsonl"
+    if manifest.exists():
+        lines = []
+        for line in manifest.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                record = json.loads(line)
+                record["title"] = redact(str(record.get("title") or ""))
+                line = json.dumps(record)
+            lines.append(line)
+        manifest.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
+
+
+def process_fetched(cfg: RefreshConfig, template_ref: str) -> Path:
+    """Build ``processed/`` from ``fetched/`` (replacing what an earlier attempt left); returns its path."""
+    fetched, out = fetched_path(cfg), processed_dir(cfg)
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+
+    docs_out = out / documents_build.SUBFOLDERS[0]
+    docs_out.mkdir()
+    docs_in = fetched / DOCS_DIR
+    for html_file in docs_html.collect_html_files(docs_in) if docs_in.is_dir() else []:
+        markdown, _reason = docs_html.process_html_file(html_file, docs_in)
+        if markdown is not None:
+            target = docs_out / html_file.relative_to(docs_in).with_suffix(".md")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(markdown, encoding="utf-8")
+
+    template_in, template_out = fetched / TEMPLATE_DIR, out / documents_build.SUBFOLDERS[1]
+    with contextlib.redirect_stdout(io.StringIO()):  # the helpers print file names; nothing is printed here
+        template.preprocess(template_in, template_out, commit=template_ref)
+        template.write_overview(template_in, template_out / template.OVERVIEW_NAME, ref=template_ref)
+        github_out = out / documents_build.SUBFOLDERS[2]
+        github_source.preprocess(
+            fetched / GITHUB_DIR / "issues", fetched / GITHUB_DIR / "discussions", github_out
+        )
+    _redact_threads(github_out)
+    return out
+
+
+# --- categorising and checking ---
+
+
+def categoriser_input(doc: Document) -> dict[str, Any]:
+    """The mapping ``categorise_documents`` wants: the text is ``body`` for a thread and ``content`` otherwise."""
+    text_key = "body" if doc.meta.get("source") in THREAD_SOURCES else "content"
+    return {**doc.meta, text_key: doc.content or ""}
+
+
+def unsafe_paths(file_paths: Iterable[str]) -> list[str]:
+    """The ``file_path``s that are empty, absolute, hold ``..``, a backslash or a control character."""
+    bad = []
+    for path in file_paths:
+        key = path.split("::", 1)[-1]
+        parts = key.split("/")
+        if not path or key.startswith("/") or ".." in parts or UNSAFE_PATH.search(path) or "" in parts:
+            bad.append(path)
+    return bad
+
+
+def category_failures(
+    cfg: RefreshConfig, category_counts: Mapping[str, int], previous_counts: Mapping[str, int] | None
+) -> list[dict[str, Any]]:
+    """Failed checks on the category counts: the ``general`` cap, and each share's move since the last corpus."""
+    failures: list[dict[str, Any]] = []
+    total = sum(category_counts.values())
+    general = category_counts.get("general", 0)
+    if total and general / total > cfg.general_max_share:
+        failures.append(
+            {"check": "general-share", "general": general, "documents": total, "max": cfg.general_max_share}
+        )
+    before = sum(previous_counts.values()) if previous_counts else 0
+    if total and before:
+        for category in sorted(set(category_counts) | set(previous_counts or {})):
+            old = (previous_counts or {}).get(category, 0) / before
+            new = category_counts.get(category, 0) / total
+            if old == 0:
+                continue  # a category with no past share has nothing to move from
+            if abs(new - old) / old > cfg.category_shift_max + 1e-9:
+                failures.append(
+                    {
+                        "check": "category-shift",
+                        "category": category,
+                        "share": round(new, 4),
+                        "previous_share": round(old, 4),
+                        "max_relative": cfg.category_shift_max,
+                    }
+                )
+    return failures
+
+
+def _fetch_details(cfg: RefreshConfig) -> dict[str, Any]:
+    fetch = manifests.read("fetch", cfg.work_dir)
+    if fetch is None or fetch.status != "ok":
+        raise RuntimeError("build needs the fetch manifest of this run")
+    return fetch.details
+
+
+def _write_documents(path: Path, docs: list[Document], categories: Mapping[str, str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as handle:
+        for doc in docs:
+            meta = doc.meta
+            record = {
+                "file_path": meta["file_path"],
+                "source": meta["source"],
+                "source_id": str(meta["source_id"]),
+                "content_sha256": meta["content_sha256"],
+                "title": meta["title"],
+                "category": categories[meta["content_sha256"]],
+            }
+            handle.write(json.dumps(record) + "\n")
+
+
+def run(
+    cfg: RefreshConfig,
+    previous: PreviousCorpus | None,
+    *,
+    call: Callable[[str], str],
+    budget: Budget,
+    cache: dict[str, str] | None = None,
+) -> Manifest:
+    """Process, redact, categorise and check; ``ok`` with ``documents.jsonl`` written, else ``failed``.
+
+    ``call`` is the model call for the categoriser (tests pass a fake) and its calls are charged to ``budget``.
+    A budget crossing raises ``BudgetExceeded``, which the runner turns into a failed "budget" run.
+    """
+    fetch_details = _fetch_details(cfg)
+    template_ref = str(fetch_details["template_ref"])
+    processed = process_fetched(cfg, template_ref)
+    docs = documents_build.load_documents(processed, require_all_sources=True)
+
+    counts = dict(sorted(Counter(str(d.meta["source"]) for d in docs).items()))
+    failures: list[dict[str, Any]] = []
+    bad = unsafe_paths(d.meta["file_path"] for d in docs)
+    if bad:
+        failures.append({"check": "unsafe-file-path", "documents": len(bad)})
+    missing = documents_build.check_common_fields(docs)
+    if missing:
+        failures.append({"check": "missing-fields", "documents": len(missing)})
+
+    allowed = max(0, cfg.max_model_calls - int(budget.spent()["model_calls"]))
+    try:
+        result = categorise_documents(
+            [categoriser_input(d) for d in docs],
+            call=call,
+            cache={} if cache is None else cache,
+            max_calls=allowed,
+        )
+    except (BudgetExceeded, CategoriseError) as error:
+        with contextlib.suppress(BudgetExceeded):  # the calls were made; record them, then fail as before
+            budget.charge(model_calls=error.calls)
+        raise
+    budget.charge(model_calls=result.calls)
+
+    category_counts = dict(sorted(Counter(result.categories[d.meta["content_sha256"]] for d in docs).items()))
+    failures += category_failures(cfg, category_counts, previous.category_counts if previous else None)
+
+    run_counts = {**counts, "documents": len(docs), "model_calls": result.calls}
+    details: dict[str, Any] = {
+        "counts": counts,
+        "category_counts": category_counts,
+        "template_ref": template_ref,
+        "recent_ids": [str(i) for i in fetch_details["recent_ids"]],
+        "categorised_by_rules": result.by_rules,
+        "categorised_by_model": result.by_model,
+    }
+    if failures:
+        return Manifest(
+            stage=STAGE,
+            run_id=cfg.run_id,
+            status="failed",
+            counts=run_counts,
+            details={**details, "reason": "invalid-build", "failures": failures},
+        )
+    _write_documents(documents_path(cfg), docs, result.categories)
+    return Manifest(stage=STAGE, run_id=cfg.run_id, status="ok", counts=run_counts, details=details)
+
+
+def stage(ctx: StageContext) -> Manifest:
+    """The runner's entry: the latest published version is the baseline; Gemini files what no rule places."""
+    from app.config import get_settings
+    from corpus.categorise import gemini_call
+    from corpus.previous import load
+    from corpus.schema import latest_published
+    from corpus.stages.check_changes import open_store
+
+    store = open_store()
+    version = latest_published(store.read_index()[0])
+    previous = load(store, version) if version is not None else None
+    call = gemini_call(get_settings().categoriser_model)
+    return run(ctx.cfg, previous, call=call, budget=ctx.budget)
+
+
+register_stage(STAGE, stage)

@@ -44,6 +44,7 @@ from app.models import (
     ContextItem,
     ConversationMessage,
     ConversationResponse,
+    CorpusHealth,
     ExecuteRequest,
     ExecuteResult,
     FeedbackRequest,
@@ -57,6 +58,7 @@ from app.models import (
 )
 from app.observability import track
 from app.services import (
+    corpus_health,
     get_conversation_service,
     get_query_router,
     get_rag_pipeline,
@@ -829,7 +831,14 @@ def create_app() -> FastAPI:
             runner_ok = await asyncio.to_thread(http.app.state.executor.is_healthy)
             comps["code_runner"] = "healthy" if runner_ok else "degraded"
         status = "healthy" if all(v == "healthy" for v in comps.values()) else "degraded"
-        return HealthResponse(status=status, components=comps, executor="runner" if mode == "runner" else "local")
+        fingerprint, corpus = await asyncio.to_thread(corpus_health.corpus_health, get_settings())
+        return HealthResponse(
+            status=status,
+            components=comps,
+            executor="runner" if mode == "runner" else "local",
+            index_settings=fingerprint,
+            corpus=CorpusHealth(**corpus),
+        )
 
     @application.get("/metrics", response_model=MetricsResponse, tags=["Monitoring"])
     async def metrics(http: Request):  # noqa: ANN202

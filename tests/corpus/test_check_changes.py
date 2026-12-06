@@ -159,10 +159,10 @@ def test_manifest_holds_counts_not_corpus_text(cfg, previous):
     assert "official_docs::" not in text and "new-" not in text
 
 
-def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_version):
+def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_version, monkeypatch):
     """R2: the bootstrap's ``PreviousCorpus`` (a bootstrap-shaped report.json) satisfies check-changes.
 
-    Tasks 2.4 (build), 2.5 (golden-health) and 2.6 (evaluate) each add their stage here.
+    Task 2.4 added build and index; Tasks 2.5 (golden-health) and 2.6 (evaluate) each add their stage here.
     """
     assert bootstrap_version.bootstrap
     previous = load(seed_store(), bootstrap_version)
@@ -176,6 +176,33 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
     fetched = write_fetched(cfg.work_dir / "fetched", docs=docs)
     m = validate.run(cfg, fetched, previous)
     assert m.status == "ok" and m.counts["docs_pages"] == docs
+
+    # build and index (Task 2.4): the bootstrap's previous corpus is read without a missing field. Its synthetic
+    # categories are not the twelve real ones, so the only failure build may report is a category shift.
+    import shutil
+
+    from test_build_stage import FakeQdrant, fake_build, fetch_ok
+
+    from corpus.budget import Budget
+    from corpus.sources import template
+    from corpus.stages import build as build_stage
+    from corpus.stages import index as index_stage
+
+    monkeypatch.setattr(template, "write_overview", lambda clone, path, *, ref=None: path.write_text("# Overview\n"))
+    shutil.rmtree(cfg.work_dir / "fetched")
+    fetch_ok(cfg)
+    built = build_stage.run(cfg, previous, call=lambda prompt: "routing", budget=Budget(cfg))
+    assert {f["check"] for f in built.details.get("failures", [])} <= {"category-shift"}
+    assert set(built.details["counts"]) == {"official_docs", "template_repo", "github_issue", "github_discussion"}
+
+    # index reads what an ok build wrote; the same fetch builds ok when no category share is compared
+    no_shares = replace(previous, category_counts={})
+    assert build_stage.run(cfg, no_shares, call=lambda prompt: "routing", budget=Budget(cfg)).status == "ok"
+    indexed = index_stage.run(
+        cfg, previous, qdrant_url="http://q", api_key="", budget=Budget(cfg),
+        qdrant=FakeQdrant(), build=fake_build(4241),
+    )
+    assert indexed.status == "ok" and indexed.counts["chunks"] == 4241
 
 
 # --- the adapter and the live probe ------------------------------------------------------------------------
