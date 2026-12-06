@@ -250,6 +250,22 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
     assert scored.status == "ok" and scored.details["settings_migration"] is True
     assert scored.details["rescored_previous"] is True and len(TASKS) == 10
 
+    # publish (Task 2.6): the bootstrap's report and documents are read for the new-thread list and the probes,
+    # and the version it writes loads back as a complete PreviousCorpus.
+    from test_publish import NOW, TODAY, github, make_store, seed
+    from test_publish import version as listed_version
+
+    from corpus import previous as previous_module
+    from corpus.stages import publish
+
+    published_cfg = replace(cfg, work_dir=cfg.work_dir / "publish-run")
+    seed(published_cfg)
+    release_store = make_store(listed_version(1, "corpus-2026-05-14", bootstrap=True))
+    result = publish.run(published_cfg, store=release_store, gh=github(), today=TODAY, now=NOW)
+    assert result.status == "ok" and result.details["tag"] == "corpus-2026-12-06"
+    again = previous_module.load(release_store, release_store.read_index()[0].versions[-1])
+    assert again.stale and again.scores.golden_sha256 == again.golden_sha256
+
 
 # --- the adapter and the live probe ------------------------------------------------------------------------
 

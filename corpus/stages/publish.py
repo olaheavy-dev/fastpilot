@@ -258,7 +258,8 @@ def run(
             details={"tag": tag, "dry_run": True, "warnings": []},
         )  # fmt: skip
 
-    assert gh is not None, "a real publish needs the issue client"
+    if gh is None:
+        raise ValueError("a real publish needs the issue client")
     files = {
         snapshot.name: snapshot,
         sha_file.name: sha_file,
