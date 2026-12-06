@@ -73,8 +73,24 @@ def test_pinned_threads_always_selected():
     chosen = pick(others + [weak], all_time=3, recent=2, pinned={thread_id(weak)})
     pinned = [c for c in chosen if c["reason"] == "pinned"]
     assert [thread_id(c) for c in pinned] == [thread_id(weak)]
-    assert len(chosen) == 1 + 3 + 2  # pinned sit on top of the targets
+    assert len(chosen) == 3 + 2  # pinned are counted within the totals (spec: "counted within the totals")
+    assert reasons(chosen) == {"pinned": 1, "all-time": 2, "recent": 2}
     assert "reason" not in weak  # the caller's dict is not changed
+
+
+def test_totals_equal_the_targets_with_pinned_present():
+    old = [issue(n, comments=500 - n, closed_days_ago=800) for n in range(150)]
+    fresh = [issue(1000 + n, comments=1, closed_days_ago=20) for n in range(150)]
+    pinned = {thread_id(old[-1]), thread_id(old[-2]), thread_id(fresh[-1])}  # weak ones, all pinned
+    chosen = pick(old + fresh, pinned=pinned)
+    assert len(chosen) == 200 and len({thread_id(c) for c in chosen}) == 200
+    assert reasons(chosen) == {"pinned": 3, "all-time": 97, "recent": 100}
+
+
+def test_more_pinned_than_the_all_time_target_leaves_no_all_time_slot():
+    old = [issue(n, comments=500 - n, closed_days_ago=800) for n in range(10)]
+    chosen = pick(old, all_time=2, recent=0, pinned={thread_id(c) for c in old[:3]})
+    assert reasons(chosen) == {"pinned": 3}
 
 
 def test_pinned_that_is_not_among_the_candidates_is_simply_absent():

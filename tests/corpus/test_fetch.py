@@ -157,7 +157,7 @@ def test_pinned_threads_always_selected(cfg, docs):
     m = go(cfg, github, docs, pinned)
     assert written(cfg, "issues")[str(weak["number"])]["reason"] == "pinned"
     assert written(cfg, "discussions")[str(low_discussion[0]["number"])]["reason"] == "pinned"
-    assert m.counts["issues_pinned"] == 1 and m.counts["issues"] == 6  # pinned sit on top of the targets
+    assert m.counts["issues_pinned"] == 1 and m.counts["issues"] == 5  # pinned are counted within the totals
     assert m.details["pinned_problems"] == []
 
 

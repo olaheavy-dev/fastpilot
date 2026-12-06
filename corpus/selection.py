@@ -106,10 +106,12 @@ def select(
 ) -> list[dict[str, Any]]:
     """Pick the threads to keep; each result is a copy of its candidate with ``reason`` set.
 
-    Pinned threads present among ``candidates`` come first and sit on top of the targets. Then the best
-    ``all_time`` by score, then the best ``recent`` of those resolved within ``recent_days``. When the window
-    holds fewer than ``recent``, the shortfall is filled with the next best all-time candidates (``fill``),
-    so the total stays ``all_time + recent`` whenever there are enough candidates. Never raises on a shortfall.
+    Pinned threads present among ``candidates`` come first and are counted within the all-time target (spec:
+    "counted within the totals"), so the all-time picks fill only ``all_time - len(pinned)`` slots (none when
+    more threads are pinned than the target). Then the best ``recent`` of those resolved within
+    ``recent_days``. When the window holds fewer than ``recent``, the shortfall is filled with the next best
+    all-time candidates (``fill``), so the total stays ``all_time + recent`` whenever there are enough
+    candidates and no more threads are pinned than ``all_time``. Never raises on a shortfall.
     """
     ranked = sorted(candidates, key=lambda c: (-score(c), thread_id(c)))
     chosen: dict[str, dict[str, Any]] = {}
@@ -120,7 +122,7 @@ def select(
     for item in ranked:
         if thread_id(item) in pinned:
             take(item, "pinned")
-    for item in [c for c in ranked if thread_id(c) not in chosen][:all_time]:
+    for item in [c for c in ranked if thread_id(c) not in chosen][: max(0, all_time - len(chosen))]:
         take(item, "all-time")
 
     cutoff = now - timedelta(days=recent_days)
