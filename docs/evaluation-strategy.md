@@ -142,7 +142,7 @@ chunks relevant, all 6 tasks cite), and 3/3 broken snippets fixed clean
 **Evals have thresholds, but run by hand.** The scripts (for example
 `scripts/05_run_rag_eval.py`) **exit non-zero when a metric falls below
 threshold** (e.g. the production-parity gate of 0.9). They are run by hand and
-the monthly evaluation job is planned with the corpus refresh (#29, not built).
+the monthly refresh runs the same evaluation code (`evaluations/run_rag.py`, `run_agent.py`) through the published images (built in Part 2 of the corpus refresh, 7 Dec 2026; scheduled in Part 3; see `wiki/corpus-refresh.md`).
 CI (`.github/workflows/ci.yml`) runs only ruff, the constraints check and the
 hermetic pytest suite; it runs no evaluation, so a drop in faithfulness, coverage
 or agent self-correction does not fail the build.
@@ -153,7 +153,7 @@ build. They do not (CLAUDE.md rule 8; `wiki/log.md`).*
 and `evaluations/run_agent.py` (the code the monthly corpus refresh runs against the published images). They
 call a **running** backend over HTTP (`--base-url`, default `http://localhost:8000`, or `FASTPILOT_EVAL_URL`),
 so start the backend with an empty Opik key: `OPIK_API_KEY= uv run uvicorn app.main:app`, then
-`uv run python scripts/05_run_rag_eval.py` (and `06_run_agent_eval.py`). The app's start-up registers the
+`uv run python scripts/05_run_rag_eval.py [--base-url URL]` (and `06_run_agent_eval.py [--base-url URL]`). Script 05 also needs `FASTPILOT_GOLDEN_FULL` (the private reference answers). The app's start-up registers the
 branch's prompt templates in Opik's prompt library as a new version. Production fetches the *latest*
 version (60-second cache), so a backend started from a checkout whose `.env` holds the production Opik key
 would put an unmerged prompt in front of live users within a minute. With an empty key, `configure_opik`

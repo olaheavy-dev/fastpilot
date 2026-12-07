@@ -1,0 +1,167 @@
+# Corpus Refresh
+
+> The monthly job that rebuilds FastPilot's knowledge base from the public FastAPI sources, scores
+> it, and publishes it only if it is no worse than the version now live. Code: `corpus/`
+> (`refresh.py`, `stages/`) and `evaluations/`. Design: `docs/superpowers/specs/2026-11-23-corpus-refresh-design.md`;
+> build plan: `docs/superpowers/plans/2026-11-24-corpus-refresh.md`. Module map: [[component-architecture]].
+> Endpoints it reads: [[endpoint-summary]].
+
+## What it is
+
+A **corpus** is the set of documents the chat answers from: the FastAPI docs, the full-stack
+template and selected GitHub issues and discussions. A **version** is one built, scored and
+snapshotted copy of it, stored in a private Cloudflare R2 bucket under `corpus/<tag>/`
+(tag form: `corpus-YYYY-MM-DD`). `corpus/index.json` is the one list of versions. The server
+reads it and installs the newest `published` one.
+
+The refresh is a command, `python -m corpus.refresh`, made of nine **stages**. Each stage
+reads the manifests of the earlier stages, does one job, and writes its own manifest. A
+**manifest** is a small JSON file in `<work-dir>/manifests/` with the stage name, run id,
+status (`ok`, `failed` or `no-change`), counts, details, and start and finish times. A stage
+refuses to start unless every earlier manifest is `ok` and from the same run. Manifests hold
+ids, counts and reason codes only, never corpus text.
+
+## The stages, in order
+
+| # | Stage | What it does | Manifest holds |
+|---|---|---|---|
+| 1 | `check-changes` | Asks whether anything changed enough to build: 5 or more docs pages (compared by the hash of the converted Markdown), a new template release, 20 or more new recent thread ids, or 90 days since the last corpus. Nothing changed means `no-change` and the run ends green. It also pins the baseline (see below). | counts, trigger names, pinned baseline (tag, seq, snapshot hash) |
+| 2 | `fetch` | Downloads the three public sources into `<work-dir>/fetched/`. Threads are chosen by `corpus.selection` (maintainer-answered only, scored; threads the golden set cites are always kept). | counts, ids, GitHub call count, `pinned_problems` |
+| 3 | `validate` | Refuses a fetch that answered but is wrong (a 404 page for every URL, an empty GitHub page): counts within tolerance, English pages only, must-exist pages present. | failed checks by name and numbers |
+| 4 | `build` | Converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. | counts, category counts, `category_rebaseline`, `template_ref`, `recent_ids` |
+| 5 | `index` | Embeds the documents (Voyage dense, BM25 sparse) into a Qdrant collection and takes a snapshot with its SHA-256. Checks the chunk count (at most 6,000 and within 25% of the last corpus) and the snapshot size (at most 200 MB). | counts, index settings fingerprint, `settings_migration` |
+| 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is re-judged by Gemini. At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
+| 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed and does a side-by-side rerun on a dip. Also runs the freshness probes (report only). | scores, baseline scores, rescore reasons, rerun, probes |
+| 8 | `decide` | The gate. Floors: faithfulness and answer coverage at least 0.90, Agent success at least 0.80. Dip rule: block only if the new corpus is worse on both side-by-side runs (more than 0.03 on RAG, or 2 or more Agent tasks). | decision status and reason codes |
+| 9 | `publish` | With `--publish`: uploads six files, then adds the version to `index.json`, then opens the notice issue and stale-question issues, then applies retention. Without it: writes what it would do. | tag, warnings, report path |
+
+```mermaid
+flowchart TD
+    A[check-changes<br/>pin the baseline] -->|no change| Z[run ends green<br/>nothing published]
+    A -->|something changed| B[fetch]
+    B --> C[validate]
+    C --> D[build<br/>redact, categorise]
+    D --> E[index<br/>embed, snapshot]
+    E --> F[golden-health<br/>which questions are valid]
+    F --> G[evaluate<br/>score, rescore, probes]
+    G --> H{decide<br/>floors and dip rule}
+    H -->|blocked| X[run fails<br/>one failure issue]
+    H -->|ok| I[publish<br/>six files, then index.json]
+    I --> J[notice issue<br/>stale-question issues<br/>retention]
+```
+
+Every stage records its spend so far in its manifest, so a later `--stage` run in another
+process carries the total forward and the budget holds across pieces.
+
+## Running it locally
+
+```
+uv run --frozen python -m corpus.refresh [flags]
+```
+
+| Flag | Meaning |
+|---|---|
+| `--force` | Build even when check-changes finds no change (and when there is no previous corpus). |
+| `--until <stage>` | Run the stages up to and including this one. |
+| `--stage <stage>` | Run only this stage. Earlier manifests must already be `ok` for the same `--run-id`. |
+| `--publish` | Really publish. Without it, publish only writes `<work-dir>/publish/report.json`. |
+| `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. Do not combine it with `--publish`: the first version would go out without a comparison. |
+| `--rollback <tag>` | Mark one version `rolled-back` in `index.json` (needs the write token). Touches no file. Refuses an unknown tag or the only `published` version. |
+| `--report-failure` | Open or update the one failure issue and copy the manifests to `runs/<run-id>/`. |
+| `--work-dir <path>` | Where manifests and build output go (default `.corpus-work`). |
+| `--run-id <id>` | Default `$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`, else `local-<UTC timestamp>`. |
+
+Exit codes: 0 when every stage is `ok` or the run ends `no-change`; 1 when a stage fails;
+2 for a usage error or a stage that is not built. A stage failure prints only the stage name
+and an error type or reason code to the console.
+
+### Environment (names only; never paste values into issues, logs or chat)
+
+| Name | Used by |
+|---|---|
+| `GOOGLE_API_KEY` | Gemini calls. Use the key of the `fastpilot-refresh` Google project, not the production key. |
+| `VOYAGE_API_KEY` | Embedding, reranking and the freshness probes. |
+| `GITHUB_TOKEN` | fetch (reading `fastapi/fastapi`), and the issues the refresh opens. |
+| `R2_ENDPOINT`, `R2_READ_ACCESS_KEY_ID`, `R2_READ_SECRET_ACCESS_KEY` | Reading `index.json` and snapshots. |
+| `R2_WRITE_ACCESS_KEY_ID`, `R2_WRITE_SECRET_ACCESS_KEY` | **Publish, rollback and failure report only.** Leave unset for every other run. |
+| `FASTPILOT_GOLDEN_FULL` | Path to the private golden file with the reference answers. |
+| `CORPUS_QDRANT_URL`, `CORPUS_QDRANT_API_KEY`, `CORPUS_ALLOW_REMOTE_QDRANT` | The scratch Qdrant the index stage rebuilds (see the target guard below). |
+| `CORPUS_BACKEND_IMAGE`, `CORPUS_RUNNER_IMAGE` | The published images to score. Default `sha-<first 7 of $GITHUB_SHA>`. For a local run, build both from the branch commit and tag them `sha-<7>`. |
+| `OPIK_API_KEY` | Keep **empty**, so an evaluation run never registers prompts in Opik. The evaluation backends force it empty. |
+
+## Safety rules
+
+- **Fail closed.** A check that cannot run, or a stage that errors, fails the run. Nothing publishes on a doubt.
+- **One pinned baseline per run.** check-changes records the newest `published` version (tag, seq, snapshot hash). Every later stage uses that one, never "the latest". Reason codes:
+  - `baseline-gone`: the pinned version is no longer in `index.json`.
+  - `baseline-moved`: publish found a newer `published` version than the pinned one.
+  - `already-published`: the newest entry already has this run's snapshot hash (a rerun after the index write).
+  - `settings-migration`: a query-compatibility field differs from the baseline (see below).
+  - `budget`: a spend limit was crossed (Gemini calls, Gemini dollars or Voyage tokens; the defaults in `corpus/config.py` are placeholders until the measured run).
+  - `evaluation contaminated`: an answer hit a rate limit, used the fallback model, had no contexts, or came from the wrong collection, and a second ask did the same.
+- **Create-only version files, conditional index writes.** publish claims `corpus/<tag>/`, writes each file create-only, and reads each back to compare its SHA-256. A file that exists fails the run and nothing is deleted. `index.json` is written last, conditional on the ETag read before (`If-Match`); a conflict fails the run and nothing is retried. After the index write nothing can fail the run: errors become warning codes.
+- **No corpus text in public places.** Issues, the console and the run summary get ids, counts and reason codes from fixed templates. An exception shows only its type. A test runs every stage on fixtures carrying a marker string and checks it never appears.
+- **Secrets by allowlist.** The backend containers get an explicit list of variables (Gemini, Voyage, Qdrant, fixed evaluation switches), never a copy of this process. The code runner container has no network and no secret. R2 write keys are read only by publish, rollback and failure report.
+- **Qdrant target guard.** The index stage drops and rebuilds its target collection, so it accepts only `localhost`, `127.0.0.1`, `::1` or a plain Docker service name. Any other host needs `CORPUS_ALLOW_REMOTE_QDRANT=1`. Never point it at production.
+
+## The settings fingerprint split
+
+`index_settings` is the fingerprint of how an index was built. Founder decision, 6 Dec 2026:
+"Split the list (Recommended)". It has two parts (`app/components/vector_names.py`):
+
+- **Query-compatibility fields** must match for the backend to query the index correctly:
+  `collection`, `voyage_embed_model`, `voyage_dimension`, `sparse_model`, `dense`, `sparse` (the vector names). A difference fails closed.
+- **Provenance fields** are recorded and never block: `chunker_version`, `qdrant_version`, `fastembed_version`.
+
+`GET /health` reports both: `index_settings` (everything) and `query_compat` (the subset). See
+[[endpoint-summary]]. The server updater (infra, Part 5) compares `query_compat` only.
+
+## Runbook: a settings migration
+
+**Provenance-only change** (for example a new chunker version, or a Qdrant or FastEmbed upgrade).
+This is automatic. The run notes it as `settings_migration` and then:
+
+1. **index** skips the 25% chunk-count tolerance for this one run. The 6,000-chunk cap still applies.
+2. **build** skips the category-share check once and records `category_rebaseline` (the notice says so). The 2% cap on `general` always applies.
+3. **evaluate** rescores the previous snapshot side by side (restored as `<collection>_prev`, scored by its own backend) with the current judge and model, so a change in method never reads as a change in quality.
+4. **decide** compares the new score against that rescored baseline.
+
+The first refresh after the May bootstrap goes this way: the chunker changed from version 1 to 2.
+What to do: nothing, then read the notice and check the scores as in the monthly checklist.
+
+**Query-compatibility change** (a new embedding model or dimension, a new sparse model, a new collection name or new vector names).
+The refresh **fails closed** in evaluate with `settings-migration`, because the old and new indexes cannot be compared
+and the live backend could not query the new one. Steps that follow from the code and the design:
+
+1. Make the change in a reviewed pull request that changes the settings and the backend together (`app/config.py`, `app/components/vector_names.py`). Do not start a run before the backend image exists.
+2. Publish the backend image for that commit. The new index and the new backend must go live together: the server updater skips (status "blocked") while the backend's `query_compat` differs from the version's, and a new backend cannot query the old index.
+3. Run the refresh locally to the end of `golden-health` to check that the corpus builds (`--until golden-health`), and read the manifests.
+4. Score the new index by hand with the published backend image (`scripts/05_run_rag_eval.py` and `scripts/06_run_agent_eval.py` against a backend pointed at the new collection) and check the floors: 0.90, 0.90 and 0.80.
+5. Decide with the founder how the first new-settings version is published, and deploy the backend and install the version in one change window (the spec says the runbook "deploys the backend and publishes the new index together").
+
+**Open gaps (not solved by the code today).**
+- There is no supported command for step 5. `--bootstrap-baseline` does not help: it applies only when no version is published, and a published baseline is never waived. A founder decision and a small change (Part 4 or 5) are needed before the first query-compatibility change.
+- `backend_image` is recorded but a change of it alone does not trigger a rescore.
+- `--bootstrap-baseline --publish` is not refused in code (a hand run could publish a first version with no comparison). Part 4 is the intended route for a first version.
+- `argparse` accepts an abbreviated `--bootstrap-b`, which could slip past a workflow check that looks for the literal flag text (parked in review; fix before Part 3).
+
+## Monthly checklist (founder)
+
+1. **Read the notice issue.** A published run opens "Corpus refresh: `<tag>` published" (label `corpus-refresh`). Check the scores, the stale question ids, the probe results, the per-source counts, the category re-baseline line (first run or migration only), the cost and any warning codes. A failed run opens or updates one "Corpus refresh failed" issue with the stage and reason codes. A quiet month shows `no-change` only in the run summary, with no issue.
+2. **Check scores against the gate.** Faithfulness at least 0.90, answer coverage at least 0.90, Agent success at least 0.80. A score close to a floor is a warning even when it passed.
+3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
+4. **Check the server picked it up.** `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The server installs a published version within a day.
+5. **Rollback if something looks wrong.** A bad published version: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set (the "Corpus rollback" workflow comes with Part 3). It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
+6. **Check cost against the caps.** Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills.
+
+## Measured run (Task 2.6 Step 5)
+
+_To be filled in by the controller after the measured local run: wall time, Gemini calls and cost,
+Voyage tokens, peak memory, the spend limits and workflow timeout set from them (2x), scores, and
+what the run showed._
+
+## Related
+- [[component-architecture]] — the `corpus/` and `evaluations/` modules.
+- [[endpoint-summary]] — `/health` and `/query` fields the refresh reads.
+- [[testing-strategy]] — the hermetic tests for every gate and refusal.
+- Design essays: `docs/superpowers/specs/2026-11-23-corpus-refresh-design.md`, `docs/evaluation-strategy.md`.

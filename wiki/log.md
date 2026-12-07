@@ -5,6 +5,17 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-07 — Corpus refresh Part 2: Tasks 2.2–2.6 built and reviewed (draft PR #105)
+
+- **Built:** the nine stages (`corpus/stages/`), the previous-corpus loader, GitHub thread selection, the docs mirror, the build with redaction and categorising, the index stage with its Qdrant target guard, golden-health, the evaluate stage (published backend and runner images, `corpus/backends.py`), decide, publish with rollback, retention and the failure report, and the HTTP runners `evaluations/run_rag.py` and `run_agent.py`. `/health` gained `index_settings`, `query_compat` and `corpus`; `/query` metadata gained `fallback_used`. `scripts/05` and `06` now call a running backend (`--base-url`).
+- **Founder, 6 Dec 2026:** "Split the list (Recommended)": only query-compatibility fields must match; chunker, Qdrant and FastEmbed versions are provenance, and a provenance-only change takes the migration path. "Move it to Part 5 (Recommended)": the compose bind mount leaves Part 2, so Part 2 deploys right after merge.
+- **Final review:** one fix wave of seven commits (one baseline pinned per run, probes moved into evaluate, `--bootstrap-baseline` made a local flag, first-refresh category re-baseline, pinned threads within totals). Two parked items remain for before Part 3: refuse `--bootstrap-baseline` with `--publish` or in `GITHUB_ACTIONS`, and `allow_abbrev=False`.
+- **Open gap:** a change to a query-compatibility field has no supported publish route yet (runbook in [[corpus-refresh]]).
+- **Docs:** new [[corpus-refresh]] (stages, local run, safety rules, settings-migration runbook, monthly checklist). Changed: [[endpoint-summary]], [[component-architecture]], [[overview]], [[index]]; `docs/evaluation-strategy.md`; a dated change note in the spec; the plan's stale lines (Task 2.1 interface, probes) and a "Part 2 complete" note.
+- Measured run: see [[corpus-refresh]].
+
+---
+
 ## 2026-12-06 — Corpus refresh Part 2: Task 2.1 done (draft PR #105)
 
 - Task 2.1 built subagent-driven on `feat/corpus-refresh-part2`: `corpus/schema.py`, `config.py`, `manifest.py`, `store.py` (R2 with create-only and `If-Match` writes, plus `FakeStore`), `budget.py`, `refresh.py` (the stage runner). Task review: no Critical or Important; five Minor fixed, three left as Task 2.6 follow-ups. 803 tests, coverage 96.85%.

@@ -81,14 +81,16 @@ Detailed sequence in [[endpoint-summary]].
 
 ```
 app/            FastAPI backend (services/, components/, augmentations/, prompts/)
-corpus/         Corpus build: sources, documents, chunker, categoriser, indexing
+corpus/         Corpus build and the monthly refresh (see corpus-refresh): sources, chunker, categoriser, indexing, stages
 frontend/       Streamlit app (chat + agent_view + playground_view + api_client)
 scripts/        Operational + eval scripts (verify env, reindex, run evals, soak tests)
 tests/          704 tests (hermetic by default; integration/live/visual markers)
 docs/           Design decision docs (chunking, retrieval, production, augmentation, eval)
-evaluations/    Eval instruments (judge, metrics, golden set) + results (evidence) + dogfood log
+evaluations/    Eval instruments (judge, metrics, golden set), HTTP runners (run_rag, run_agent), results (evidence), dogfood log
 wiki/           This developer wiki
 ```
+
+The monthly corpus refresh (`corpus/`, `evaluations/`) is described in [[corpus-refresh]].
 
 ## Where to go next
 - New here? Read [[onboarding]].
