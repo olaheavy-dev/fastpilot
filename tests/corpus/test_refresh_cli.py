@@ -166,7 +166,8 @@ def test_flags_reach_the_stage(tmp_path: Path):
         ["--work-dir", "/tmp/x", "--run-id", "123-1"],
     ],
 )
-def test_cli_accepts_every_flag_used_by_later_tasks(argv: list[str]):
+def test_cli_accepts_every_flag_used_by_later_tasks(argv: list[str], monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)  # CI sets it, and --bootstrap-baseline is local only
     refresh.parse_args(argv)
 
 
@@ -287,3 +288,27 @@ def test_a_retry_starts_from_the_failed_attempts_spend(tmp_path: Path):
     assert refresh.main(_argv(tmp_path, "--stage", "fetch")) == 1
     assert attempts == [0, 250]
     assert read("fetch", tmp_path).details["reason"] == "budget"
+
+
+def test_an_abbreviated_flag_is_refused(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    with pytest.raises(SystemExit) as raised:
+        refresh.parse_args(["--bootstrap-b"])
+    assert raised.value.code == 2
+
+
+def test_bootstrap_baseline_is_refused_in_github_actions(monkeypatch: pytest.MonkeyPatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    with pytest.raises(SystemExit) as raised:
+        refresh.parse_args(["--bootstrap-baseline"])
+    assert raised.value.code == 2
+    assert "--bootstrap-baseline is local only" in capsys.readouterr().err
+    monkeypatch.setenv("GITHUB_ACTIONS", "false")
+    assert refresh.parse_args(["--bootstrap-baseline"]).bootstrap_baseline
+
+
+def test_bootstrap_baseline_is_refused_with_publish(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    with pytest.raises(SystemExit) as raised:
+        refresh.parse_args(["--bootstrap-baseline", "--publish"])
+    assert raised.value.code == 2

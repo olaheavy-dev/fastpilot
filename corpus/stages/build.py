@@ -14,6 +14,10 @@
    previous version is the bootstrap or this run is a settings migration (its index settings differ only in
    provenance): spec, "The categoriser": "The first refresh re-baselines the category shares, as it does for
    the chunker change", because the model will not copy May's calls exactly. The ``general`` cap always applies.
+   Every valid model answer is also appended at once to ``<work_dir>/cache/categories.jsonl`` (never deleted by
+   this stage), so a stopped or failed build does not pay for the same answers again. A model answer of
+   ``general`` is asked once more for the most specific category; ``reasked_general`` and ``stayed_general``
+   in the manifest count those documents.
 5. **Write** ``<work_dir>/build/documents.jsonl``: one line per document with ``file_path``, ``source``,
    ``source_id``, ``content_sha256``, ``title`` and ``category`` (no text), the file the previous-corpus loader
    and golden health read.
@@ -43,7 +47,7 @@ from app.config import get_settings
 from corpus import build as documents_build
 from corpus import manifest as manifests
 from corpus.budget import Budget, BudgetExceeded
-from corpus.categorise import THREAD_SOURCES, CategoriseError, categorise_documents
+from corpus.categorise import CATEGORIES, THREAD_SOURCES, CategoriseError, categorise_documents
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
@@ -55,6 +59,8 @@ from corpus.stages.fetch import fetched_dir as fetched_path
 
 STAGE = "build"
 DOCUMENTS_NAME = "documents.jsonl"
+FAILED_DOCUMENTS_NAME = "documents.failed.jsonl"  # a failed build's output, kept to see what went wrong; never indexed
+CACHE_NAME = "categories.jsonl"
 REDACTED_TAGS = ("EMAIL", "API_KEY_SK", "API_KEY_AWS")
 UNSAFE_PATH = re.compile(r"[\x00-\x1f\x7f\\]")
 
@@ -65,6 +71,38 @@ def processed_dir(cfg: RefreshConfig) -> Path:
 
 def documents_path(cfg: RefreshConfig) -> Path:
     return cfg.work_dir / "build" / DOCUMENTS_NAME
+
+
+def cache_path(cfg: RefreshConfig) -> Path:
+    """The categoriser's answers, kept across failed or stopped builds (``run`` never deletes it)."""
+    return cfg.work_dir / "cache" / CACHE_NAME
+
+
+def load_answers(path: Path) -> dict[str, str]:
+    """The answers saved by earlier attempts: ``{"content_sha256": ..., "category": ...}`` per line, last one wins.
+    A line that is not JSON or names an unknown category is skipped."""
+    answers: dict[str, str] = {}
+    if not path.exists():
+        return answers
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(line)
+            key, category = record["content_sha256"], record["category"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if isinstance(key, str) and category in CATEGORIES:
+            answers[key] = category
+    return answers
+
+
+def _answer_saver(path: Path) -> Callable[[str, str], None]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    def save(key: str, category: str) -> None:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"content_sha256": key, "category": category}) + "\n")
+
+    return save
 
 
 # --- processing and redaction ---
@@ -165,15 +203,28 @@ def unsafe_paths(file_paths: Iterable[str]) -> list[str]:
 
 
 def category_failures(
-    cfg: RefreshConfig, category_counts: Mapping[str, int], previous_counts: Mapping[str, int] | None
+    cfg: RefreshConfig,
+    category_counts: Mapping[str, int],
+    previous_counts: Mapping[str, int] | None,
+    general_paths: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
-    """Failed checks on the category counts: the ``general`` cap, and each share's move since the last corpus."""
+    """Failed checks on the category counts: the ``general`` cap, and each share's move since the last corpus.
+
+    ``general_paths`` are the ``file_path``s filed as ``general``; they are listed in the ``general-share``
+    failure (ids only, never a title or text) so the founder can see which documents.
+    """
     failures: list[dict[str, Any]] = []
     total = sum(category_counts.values())
     general = category_counts.get("general", 0)
     if total and general / total > cfg.general_max_share:
         failures.append(
-            {"check": "general-share", "general": general, "documents": total, "max": cfg.general_max_share}
+            {
+                "check": "general-share",
+                "general": general,
+                "documents": total,
+                "max": cfg.general_max_share,
+                "general_files": sorted(general_paths),
+            }
         )
     before = sum(previous_counts.values()) if previous_counts else 0
     if total and before:
@@ -246,7 +297,7 @@ def run(
     fetch_details = _fetch_details(cfg)
     shutil.rmtree(documents_path(cfg).parent, ignore_errors=True)  # an earlier attempt's output is never this run's
     if cache is None:  # answers for documents that did not change cost no model call
-        cache = dict(previous.categories) if previous else {}
+        cache = {**load_answers(cache_path(cfg)), **(previous.categories if previous else {})}
     template_ref = str(fetch_details["template_ref"])
     processed = process_fetched(cfg, template_ref)
     docs = documents_build.load_documents(processed, require_all_sources=True)
@@ -267,6 +318,7 @@ def run(
             call=call,
             cache=cache,
             max_calls=allowed,
+            on_answer=_answer_saver(cache_path(cfg)),  # each answer is on disk before the next call
         )
     except (BudgetExceeded, CategoriseError) as error:
         with contextlib.suppress(BudgetExceeded):  # the calls were made; record them, then fail as before
@@ -277,7 +329,8 @@ def run(
     category_counts = dict(sorted(Counter(result.categories[d.meta["content_sha256"]] for d in docs).items()))
     rebaseline = category_rebaseline(previous)
     compared = previous.category_counts if previous is not None and not rebaseline else None
-    failures += category_failures(cfg, category_counts, compared)
+    general_paths = [d.meta["file_path"] for d in docs if result.categories[d.meta["content_sha256"]] == "general"]
+    failures += category_failures(cfg, category_counts, compared, general_paths)
 
     run_counts = {**counts, "documents": len(docs), "model_calls": result.calls}
     details: dict[str, Any] = {
@@ -287,9 +340,13 @@ def run(
         "recent_ids": [str(i) for i in fetch_details["recent_ids"]],
         "categorised_by_rules": result.by_rules,
         "categorised_by_model": result.by_model,
+        "reasked_general": result.reasked,
+        "stayed_general": result.stayed_general,
         "category_rebaseline": rebaseline,
     }
     if failures:
+        # kept only to see what went wrong; the manifest is failed, so index refuses the build
+        _write_documents(documents_path(cfg).with_name(FAILED_DOCUMENTS_NAME), docs, result.categories)
         return Manifest(
             stage=STAGE,
             run_id=cfg.run_id,

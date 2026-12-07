@@ -157,8 +157,17 @@ def neutralise(text: str) -> str:
     return _CONTEXT_TAG.sub("[context-tag]", text)
 
 
-def build_prompt(kind: str, title: str, text: str, labels: Iterable[str]) -> str:
-    """One prompt: the categories with a line each, the labels, the title and a capped excerpt."""
+SPECIFIC_LINE = (
+    "A first answer was general. Choose the most specific category that fits this document; "
+    "answer general only if none of the others fits at all."
+)
+
+
+def build_prompt(kind: str, title: str, text: str, labels: Iterable[str], *, specific: bool = False) -> str:
+    """One prompt: the categories with a line each, the labels, the title and a capped excerpt.
+
+    ``specific=True`` adds the line that asks for the most specific category (the re-ask after ``general``).
+    """
     if kind not in _KIND_NOUN:
         raise ValueError(f"kind must be 'docs' or 'thread', got {kind!r}")
     category_lines = "\n".join(f"- {name}: {CATEGORY_DESCRIPTIONS[name]}" for name in CATEGORIES)
@@ -172,6 +181,7 @@ def build_prompt(kind: str, title: str, text: str, labels: Iterable[str]) -> str
         f"Title: {neutralise(title)}\n"
         f"Text (first {TEXT_EXCERPT_CHARS} characters):\n{neutralise(text[:TEXT_EXCERPT_CHARS])}\n"
         "</context>\n\n"
+        f"{SPECIFIC_LINE + chr(10) if specific else ''}"
         "Answer with exactly one category name from the list above and nothing else."
     )
 
@@ -181,18 +191,32 @@ def _parse(answer: str) -> str | None:
     return cleaned if cleaned in CATEGORIES else None
 
 
-def categorise_with_model(
-    kind: str, title: str, text: str, labels: Iterable[str], *, call: Callable[[str], str]
-) -> str:
-    """Ask the model for one category. An unknown or empty answer is asked once more, then fails."""
-    prompt = build_prompt(kind, title, text, list(labels))
+def _ask(kind: str, title: str, text: str, labels: Iterable[str], *, call: Callable[[str], str]) -> tuple[str, bool]:
+    """The category and whether it took an extra ask because the model first said ``general``.
+
+    An unknown or empty answer is asked once more, then fails. A ``general`` answer is asked once more with a
+    prompt for the most specific category: a specific answer wins; ``general`` again (or an unusable second
+    answer) stays ``general``, and the share gate decides. A category is never invented.
+    """
+    label_list = list(labels)
+    prompt = build_prompt(kind, title, text, label_list)
     last = ""
     for _ in range(2):
         last = call(prompt)
         category = _parse(last)
+        if category == "general":
+            second = _parse(call(build_prompt(kind, title, text, label_list, specific=True)))
+            return (second or "general"), True
         if category:
-            return category
+            return category, False
     raise CategoriseError(f"the model did not name a known category twice (last answer length {len(last or '')})")
+
+
+def categorise_with_model(
+    kind: str, title: str, text: str, labels: Iterable[str], *, call: Callable[[str], str]
+) -> str:
+    """Ask the model for one category (see ``_ask`` for the retries)."""
+    return _ask(kind, title, text, labels, call=call)[0]
 
 
 @dataclass
@@ -203,6 +227,8 @@ class DocumentCategories:
     calls: int = 0
     by_rules: int = 0
     by_model: int = 0  # asked of the model or answered from the cache
+    reasked: int = 0  # documents the model first filed as general and was asked about once more
+    stayed_general: int = 0  # documents the model filed as general in the end (asked and not cached)
 
 
 def _require(doc: Mapping, *keys: str) -> None:
@@ -217,6 +243,7 @@ def categorise_documents(
     call: Callable[[str], str],
     cache: dict[str, str],
     max_calls: int | None = None,
+    on_answer: Callable[[str, str], None] | None = None,
 ) -> DocumentCategories:
     """File every document: rules first, the model for the rest, model answers cached.
 
@@ -224,7 +251,9 @@ def categorise_documents(
     GitHub thread, ``content`` otherwise), plus ``labels`` for threads and the rule fields (``source_id`` or
     ``file``). A missing text field raises ``ValueError``. ``cache`` maps ``content_sha256`` to a category and
     is updated in place; a cached value that is not a known category counts as a miss. ``calls`` counts every
-    model call, a retry included. When the next call would pass ``max_calls``, ``BudgetExceeded`` is raised.
+    model call, a retry or a ``general`` re-ask included. ``on_answer(content_sha256, category)`` is called as
+    soon as each valid model answer arrives (the build keeps them on disk).
+    When the next call would pass ``max_calls``, ``BudgetExceeded`` is raised.
     Both errors carry the number of calls made so far.
     """
     result = DocumentCategories()
@@ -248,7 +277,7 @@ def categorise_documents(
             is_thread = doc["source"] in THREAD_SOURCES
             _require(doc, "body" if is_thread else "content")
             try:
-                cache[key] = categorise_with_model(
+                cache[key], reasked = _ask(
                     "thread" if is_thread else "docs",
                     doc["title"],
                     doc["body"] if is_thread else doc["content"],
@@ -258,6 +287,10 @@ def categorise_documents(
             except (CategoriseError, BudgetExceeded) as error:
                 error.calls = result.calls
                 raise
+            result.reasked += reasked
+            result.stayed_general += cache[key] == "general"
+            if on_answer is not None:
+                on_answer(key, cache[key])
         result.categories[key] = cache[key]
     return result
 

@@ -96,7 +96,11 @@ def _run_id(value: str) -> str:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m corpus.refresh", description="FastPilot monthly corpus refresh")
+    parser = argparse.ArgumentParser(
+        prog="python -m corpus.refresh",
+        description="FastPilot monthly corpus refresh",
+        allow_abbrev=False,
+    )
     which = parser.add_mutually_exclusive_group()
     which.add_argument("--stage", choices=STAGES, help="run this one stage")
     which.add_argument("--until", choices=STAGES, help="run the stages up to and including this one")
@@ -135,6 +139,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error("--snapshot, --documents, --sources, --scores and --clean-partial go with --bootstrap")
     if args.bootstrap_baseline and (args.rollback or args.report_failure or args.bootstrap):
         parser.error("--bootstrap-baseline goes with a stage run, not with a mode")
+    if args.bootstrap_baseline and os.environ.get("GITHUB_ACTIONS") == "true":
+        parser.error("--bootstrap-baseline is local only")
+    if args.bootstrap_baseline and args.publish:
+        parser.error("--bootstrap-baseline cannot be used with --publish")
     if args.run_id is None:
         args.run_id = default_run_id()
     return args

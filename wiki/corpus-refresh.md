@@ -28,7 +28,7 @@ ids, counts and reason codes only, never corpus text.
 | 1 | `check-changes` | Asks whether anything changed enough to build: 5 or more docs pages (compared by the hash of the converted Markdown), a new template release, 20 or more new recent thread ids, or 90 days since the last corpus. Nothing changed means `no-change` and the run ends green. It also pins the baseline (see below). | counts, trigger names, pinned baseline (tag, seq, snapshot hash) |
 | 2 | `fetch` | Downloads the three public sources into `<work-dir>/fetched/`. Threads are chosen by `corpus.selection` (maintainer-answered only, scored; threads the golden set cites are always kept). | counts, ids, GitHub call count, `pinned_problems` |
 | 3 | `validate` | Refuses a fetch that answered but is wrong (a 404 page for every URL, an empty GitHub page): counts within tolerance, English pages only, must-exist pages present. | failed checks by name and numbers |
-| 4 | `build` | Converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. | counts, category counts, `category_rebaseline`, `template_ref`, `recent_ids` |
+| 4 | `build` | Converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. Each valid model answer is saved at once in `<work_dir>/cache/categories.jsonl` (kept across failed or stopped builds, so a retry does not pay again). If the model says `general`, it is asked once more for the most specific category; if it says `general` again, the document stays `general` and the 2% gate decides. A failed build keeps `build/documents.failed.jsonl` for diagnosis (index never reads it), and the `general-share` failure lists the `file_path`s filed as general. | counts, category counts, `category_rebaseline`, `reasked_general`, `stayed_general`, `template_ref`, `recent_ids` |
 | 5 | `index` | Embeds the documents (Voyage dense, BM25 sparse) into a Qdrant collection and takes a snapshot with its SHA-256. Checks the chunk count (at most 6,000 and within 25% of the last corpus) and the snapshot size (at most 200 MB). | counts, index settings fingerprint, `settings_migration` |
 | 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is re-judged by Gemini. At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
 | 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed and does a side-by-side rerun on a dip. Also runs the freshness probes (report only). | scores, baseline scores, rescore reasons, rerun, probes |
@@ -65,7 +65,7 @@ uv run --frozen python -m corpus.refresh [flags]
 | `--until <stage>` | Run the stages up to and including this one. |
 | `--stage <stage>` | Run only this stage. Earlier manifests must already be `ok` for the same `--run-id`. |
 | `--publish` | Really publish. Without it, publish only writes `<work-dir>/publish/report.json`. |
-| `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. Do not combine it with `--publish`: the first version would go out without a comparison. |
+| `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. The command line refuses it with `--publish`, when `GITHUB_ACTIONS=true`, and as an abbreviation (`--bootstrap-b`). |
 | `--rollback <tag>` | Mark one version `rolled-back` in `index.json` (needs the write token). Touches no file. Refuses an unknown tag or the only `published` version. |
 | `--report-failure` | Open or update the one failure issue and copy the manifests to `runs/<run-id>/`. |
 | `--work-dir <path>` | Where manifests and build output go (default `.corpus-work`). |
@@ -142,8 +142,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 **Open gaps (not solved by the code today).**
 - There is no supported command for step 5. `--bootstrap-baseline` does not help: it applies only when no version is published, and a published baseline is never waived. A founder decision and a small change (Part 4 or 5) are needed before the first query-compatibility change.
 - `backend_image` is recorded but a change of it alone does not trigger a rescore.
-- `--bootstrap-baseline --publish` is not refused in code (a hand run could publish a first version with no comparison). Part 4 is the intended route for a first version.
-- `argparse` accepts an abbreviated `--bootstrap-b`, which could slip past a workflow check that looks for the literal flag text (parked in review; fix before Part 3).
+- Part 4 is the intended route for a first version (`--bootstrap-baseline` with `--publish` is now refused in code).
 
 ## Monthly checklist (founder)
 

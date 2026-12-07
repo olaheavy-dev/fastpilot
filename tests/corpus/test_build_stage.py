@@ -125,6 +125,69 @@ def test_a_run_with_too_many_general_documents_fails(cfg):
     assert not build_stage.documents_path(cfg).exists()
 
 
+def test_a_failed_build_keeps_its_output_and_names_the_general_files(cfg):
+    fetch_ok(cfg)
+    manifest = build(cfg, call=Gemini("general"))
+    failure = manifest.details["failures"][0]
+    assert failure["check"] == "general-share"
+    failed_file = build_stage.documents_path(cfg).with_name("documents.failed.jsonl")
+    kept = [json.loads(line) for line in failed_file.read_text(encoding="utf-8").splitlines()]
+    assert set(failure["general_files"]) == {d["file_path"] for d in kept if d["category"] == "general"}
+    assert failure["general_files"]
+    assert manifest.details["reasked_general"] == manifest.details["stayed_general"] > 0
+    text = json.dumps(manifest.__dict__)
+    for private in ("Synthetic issue", "Synthetic discussion", "Invented"):
+        assert private not in text
+    manifests.write(manifest, cfg.work_dir)
+    with pytest.raises(RuntimeError, match="build manifest"):
+        run_index(cfg)  # index refuses a failed build, and never reads the failed file
+
+
+def test_the_manifest_counts_documents_asked_again_after_general(cfg):
+    fetch_ok(cfg)
+
+    class Flip(Gemini):
+        def __call__(self, prompt: str) -> str:
+            self.prompts.append(prompt)
+            return "routing" if "most specific category" in prompt else "general"
+
+    manifest = build(cfg, call=Flip())
+    assert manifest.status == "ok", manifest.details
+    assert manifest.details["reasked_general"] == manifest.details["categorised_by_model"] > 0
+    assert manifest.details["stayed_general"] == 0
+    assert manifest.counts["model_calls"] == 2 * manifest.details["categorised_by_model"]
+
+
+def test_a_build_stopped_by_budget_keeps_its_answers_for_the_retry(cfg):
+    fetch_ok(cfg)
+    small = replace(cfg, max_model_calls=3)
+    with pytest.raises(BudgetExceeded):
+        build(small, budget=Budget(small), call=Gemini("routing"))
+    saved = build_stage.cache_path(cfg)
+    assert len(saved.read_text(encoding="utf-8").splitlines()) == 3
+    assert json.loads(saved.read_text(encoding="utf-8").splitlines()[0]).keys() == {"content_sha256", "category"}
+    retry = Gemini("routing")
+    manifest = build(cfg, call=retry)
+    assert manifest.status == "ok", manifest.details
+    first = Gemini("routing")
+    fresh_cfg = replace(cfg, work_dir=cfg.work_dir / "fresh")
+    fetch_ok(fresh_cfg)
+    build(fresh_cfg, call=first)
+    assert len(retry.prompts) == len(first.prompts) - 3  # the three answered documents cost nothing again
+    assert saved.exists()  # a later build does not delete it
+
+
+def test_saved_answers_with_a_bad_line_or_unknown_category_are_skipped(tmp_path):
+    path = tmp_path / "c.jsonl"
+    path.write_text(
+        '{"content_sha256": "a", "category": "routing"}\nnot json\n{"content_sha256": "b", "category": "nope"}\n'
+        '{"content_sha256": "a", "category": "database"}\n[1]\n',
+        encoding="utf-8",
+    )
+    assert build_stage.load_answers(path) == {"a": "database"}
+    assert build_stage.load_answers(tmp_path / "missing.jsonl") == {}
+
+
 def test_category_shift_beyond_margin_fails():
     cfg = RefreshConfig(work_dir=Path("."), run_id="r")
     before = {"routing": 40, "database": 60}
@@ -165,6 +228,7 @@ def test_the_first_refresh_after_the_bootstrap_rebaselines_the_category_shares(c
     assert manifest.status == "ok", manifest.details
     assert manifest.details["category_rebaseline"] is True
     # the general cap still applies on a re-baseline run
+    build_stage.cache_path(cfg).unlink()  # the saved answers would otherwise stand in for the model
     general = build(cfg, boot, call=Gemini("general"))
     assert [f["check"] for f in general.details["failures"]] == ["general-share"]
 
@@ -595,6 +659,7 @@ def test_a_failed_build_leaves_no_documents_file(cfg):
     fetch_ok(cfg)
     assert build(cfg).status == "ok"
     assert build_stage.documents_path(cfg).exists()
+    build_stage.cache_path(cfg).unlink()  # the saved answers would otherwise stand in for the model
     assert build(cfg, call=Gemini("general")).status == "failed"
     assert not build_stage.documents_path(cfg).exists()  # the earlier run's file is gone, not left to be indexed
 
