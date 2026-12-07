@@ -155,9 +155,39 @@ and the live backend could not query the new one. Steps that follow from the cod
 
 ## Measured run (Task 2.6 Step 5)
 
-_To be filled in by the controller after the measured local run: wall time, Gemini calls and cost,
-Voyage tokens, peak memory, the spend limits and workflow timeout set from them (2x), scores, and
-what the run showed._
+Run on 7 Dec 2026 on the founder's Mac: `python -m corpus.refresh --force --bootstrap-baseline --until decide`,
+local Qdrant v1.18.3 (1 GiB memory limit, with an API key), images `sha-24dd23e`, `OPIK_API_KEY` empty. It took five
+attempts; each stop found a real gap, now fixed:
+
+| Attempt | Stopped at | Cause | Fix |
+|---|---|---|---|
+| 1 | build, `budget` | 400 calls too few for a cold categoriser | answers saved in `cache/categories.jsonl`; limit set from this run |
+| 2–3 | build, `invalid-build` | `general` 6.5%, then 4.8% after a re-ask (cap 2%) | re-ask on `general`; cap 6% (founder) |
+| 4 | evaluate, `evaluation-contaminated` | local Qdrant had no key, so the backend returned 503 | `qdrant-key-missing` stops index and evaluate early |
+| 5 | index, `budget` | a retry counts the earlier pass's tokens | token limit allows one retry |
+| 5 (again) | decide, `gate` (`floor-faithfulness`) | faithfulness 0.869 against 0.90 | floor 0.80 (founder), #109 |
+
+**Measured (cold run):**
+
+| What | Figure |
+|---|---|
+| Wall time | about 32 min: check-changes, fetch, validate and build 9.5 min; index 64–79 s; golden-health 2 s; evaluate 21.3 min |
+| Sources | 153 docs pages, 69 template files, 200 issues, 100 discussions (523 documents, 3,127 chunks, snapshot 80 MB) |
+| Gemini | 483 categoriser calls (453 first asks, 30 re-asks; 70 documents placed by rules) and 122 per scoring (12 questions, 10 agent tasks); $0.42 per scoring |
+| Voyage | 1,926,351 tokens per index pass |
+| GitHub | about 486 calls to fetch, 150–200 for the change check |
+| Peak memory | index process 1.1 GB, build 405 MB; Qdrant 751 MiB of its 1 GiB limit |
+| Categories | `general` 25 of 523 (4.8%): 12 docs project pages (newsletter, release notes, contributing and similar), 6 issues, 5 discussions, 2 template skill files |
+
+**Limits set from it** (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"): `max_model_calls` 1,000
+(worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00,
+workflow timeout 120 minutes for Part 3.
+
+**Scores.** New corpus: faithfulness 0.869, coverage 0.942, Agent 9 of 10 (`form_data` failed, as on 5 Dec). May's
+corpus scored the same night with the same backend image and judge (`gemini-3.8-flash`): faithfulness 0.853, coverage
+0.932. So the new corpus is not worse. May under the same judge has scored 0.906 (24 Nov), 0.900 (5 Dec) and 0.853
+(7 Dec): the judge varies by about 0.05 between runs, and one question by up to 0.22. The founder lowered the
+faithfulness floor to 0.80 and opened #109 to make the scores steadier before Part 3.
 
 ## Related
 - [[component-architecture]] — the `corpus/` and `evaluations/` modules.
