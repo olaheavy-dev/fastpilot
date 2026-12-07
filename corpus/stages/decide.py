@@ -2,7 +2,8 @@
 
 The rules (Global Constraints):
 
-* Floors, always: RAG faithfulness and answer coverage each at least 0.90, Agent success at least 0.80.
+* Floors, always: RAG faithfulness at least 0.80 (first 0.90, lowered 7 Dec 2026, #109), answer coverage at least 0.90,
+  Agent success at least 0.80.
 * Dip rule: when the new corpus scores below the baseline on any of the three, both corpora were scored once
   more side by side (the ``evaluate`` stage did it and recorded it). The run is blocked only if the new one is
   worse on **both** runs: faithfulness or coverage lower by more than 0.03, or Agent success lower by 2 or

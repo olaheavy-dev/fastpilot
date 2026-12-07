@@ -52,9 +52,7 @@ def test_at_the_floor_passes():
 
 
 def test_the_floors_are_080_090_080():
-    from corpus.config import RefreshConfig
-
-    cfg = RefreshConfig(work_dir=__import__("pathlib").Path("."), run_id="r")
+    cfg = RefreshConfig(work_dir=Path("."), run_id="r")
     assert (cfg.min_faithfulness, cfg.min_coverage, cfg.min_agent_success) == (0.80, 0.90, 0.80)
 
 

@@ -136,7 +136,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 1. Make the change in a reviewed pull request that changes the settings and the backend together (`app/config.py`, `app/components/vector_names.py`). Do not start a run before the backend image exists.
 2. Publish the backend image for that commit. The new index and the new backend must go live together: the server updater skips (status "blocked") while the backend's `query_compat` differs from the version's, and a new backend cannot query the old index.
 3. Run the refresh locally to the end of `golden-health` to check that the corpus builds (`--until golden-health`), and read the manifests.
-4. Score the new index by hand with the published backend image (`scripts/05_run_rag_eval.py` and `scripts/06_run_agent_eval.py` against a backend pointed at the new collection) and check the floors: faithfulness 0.80, coverage 0.90 and Agent 0.80.
+4. Score the new index by hand with the published backend image (`scripts/05_run_rag_eval.py` and `scripts/06_run_agent_eval.py` against a backend pointed at the new collection) and check the floors: faithfulness 0.80, coverage 0.90 and Agent 0.80 (the scripts print their own 0.90 gate; the refresh floor is 0.80).
 5. Decide with the founder how the first new-settings version is published, and deploy the backend and install the version in one change window (the spec says the runbook "deploys the backend and publishes the new index together").
 
 **Open gaps (not solved by the code today).**
