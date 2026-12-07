@@ -75,7 +75,7 @@ class RefreshConfig:
     chunk_tolerance: float = 0.25
     max_chunks: int = 6000
     max_snapshot_mb: int = 200
-    general_max_share: float = 0.02
+    general_max_share: float = 0.06  # founder, 7 Dec 2026: "Raise the cap to 6%"
     category_shift_max: float = 0.20  # relative change of each category's share
 
     # --- Docs mirror caps ---

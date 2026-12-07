@@ -112,9 +112,9 @@ def test_every_document_gets_a_category(cfg):
 
 def test_general_share_cap():
     cfg = RefreshConfig(work_dir=Path("."), run_id="r")
-    over = build_stage.category_failures(cfg, {"general": 3, "routing": 97}, None)
+    over = build_stage.category_failures(cfg, {"general": 7, "routing": 93}, None)
     assert [f["check"] for f in over] == ["general-share"]
-    assert build_stage.category_failures(cfg, {"general": 2, "routing": 98}, None) == []  # exactly 2% passes
+    assert build_stage.category_failures(cfg, {"general": 6, "routing": 94}, None) == []  # exactly 6% passes
 
 
 def test_a_run_with_too_many_general_documents_fails(cfg):
