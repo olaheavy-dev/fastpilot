@@ -39,16 +39,23 @@ def run(new, current, rerun=None, ids=IDS, **kw):
 
 
 def test_floor_blocks():
-    decision, calls = run(scores(faith=0.89), scores(faith=0.89))
-    assert decision.status == "failed" and "floor-faithfulness" in decision.reasons
+    decision, calls = run(scores(faith=0.79), scores(faith=0.79))
+    assert decision.status == "failed" and "floor-faithfulness" in decision.reasons  # the floor is 0.80 (7 Dec 2026)
     assert calls == []  # a floor needs no rerun
     assert run(scores(cov=0.89), scores())[0].reasons == ["floor-coverage"]
     assert run(scores(agent_ok=7), scores(agent_ok=7))[0].reasons == ["floor-agent"]
 
 
 def test_at_the_floor_passes():
-    decision, _ = run(scores(faith=0.90, cov=0.90, agent_ok=8), scores(faith=0.90, cov=0.90, agent_ok=8))
+    decision, _ = run(scores(faith=0.80, cov=0.90, agent_ok=8), scores(faith=0.80, cov=0.90, agent_ok=8))
     assert decision.status == "ok"
+
+
+def test_the_floors_are_080_090_080():
+    from corpus.config import RefreshConfig
+
+    cfg = RefreshConfig(work_dir=__import__("pathlib").Path("."), run_id="r")
+    assert (cfg.min_faithfulness, cfg.min_coverage, cfg.min_agent_success) == (0.80, 0.90, 0.80)
 
 
 def test_dip_reruns_once_and_blocks_only_if_worse_twice():

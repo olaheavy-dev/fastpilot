@@ -89,7 +89,9 @@ class RefreshConfig:
     # --- Golden health and the gate ---
     golden_total: int = 12
     golden_valid_min: int = 10
-    min_faithfulness: float = 0.90
+    # Founder, 7 Dec 2026: "Floor 0.80, issue for noise (Recommended)". May's corpus under the same judge scored
+    # 0.906 (24 Nov), 0.900 (5 Dec) and 0.853 (7 Dec): the old 0.90 floor sat inside that noise. See issue #109.
+    min_faithfulness: float = 0.80
     min_coverage: float = 0.90
     min_agent_success: float = 0.80
     dip_rag_max: float = 0.03  # block only if worse by more than this on both side-by-side runs
