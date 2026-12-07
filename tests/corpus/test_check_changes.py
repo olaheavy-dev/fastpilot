@@ -200,7 +200,7 @@ def test_every_stage_accepts_bootstrap_previous(cfg, seed_store, bootstrap_versi
 
     manifests.write(ok_build, cfg.work_dir)
     indexed = index_stage.run(
-        cfg, previous, qdrant_url="http://q", api_key="", budget=Budget(cfg),
+        cfg, previous, qdrant_url="http://q", api_key="k", budget=Budget(cfg),
         qdrant=FakeQdrant(), build=fake_build(4241),
     )
     assert indexed.status == "ok" and indexed.counts["chunks"] == 4241

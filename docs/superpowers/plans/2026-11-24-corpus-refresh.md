@@ -335,6 +335,11 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 
 ### Task 3.1: `corpus-refresh.yml` and `corpus-rollback.yml`
 
+**Notes from the measured run (7 Dec 2026):**
+- `timeout-minutes: 120` for the refresh job (measured cold run about 32 minutes; twice that is under the 120-minute minimum). No workflow file exists in Part 2.
+- The job's own Qdrant service must be started with a per-job random API key (for example generated in a step, masked, and passed to both the service and `CORPUS_QDRANT_API_KEY`). The backend refuses to build its RAG pipeline without a key, so `index` and `evaluate` now fail early with reason `qdrant-key-missing` when it is empty.
+- Spend limits are now `max_model_calls` 1000 and `max_embed_tokens` 4,500,000 (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"); see `corpus/config.py` for the basis.
+
 **Files:** Create `.github/workflows/corpus-refresh.yml`, `.github/workflows/corpus-rollback.yml`. No change to `.github/dependabot.yml` is needed: its `github-actions` entry (added 25 Nov 2026) covers every workflow under `.github/workflows/`, including SHA-pinned actions. Test: `tests/test_workflows.py`.
 
 - [ ] **Step 1: Write the failing tests:**

@@ -602,6 +602,7 @@ def test_adapter_wires_the_inputs_from_the_earlier_manifests(cfg, monkeypatch):
     monkeypatch.setattr(evaluate, "make_retriever", lambda url, key, budget: ("retriever", url, key))
     monkeypatch.setattr(evaluate, "load_golden", lambda: golden())
     monkeypatch.setenv("CORPUS_QDRANT_URL", "http://localhost:6333")
+    monkeypatch.setenv("CORPUS_QDRANT_API_KEY", "k")
     monkeypatch.setenv("CORPUS_BACKEND_IMAGE", "ghcr.io/x/backend:sha-abc1234")
     monkeypatch.setenv("CORPUS_RUNNER_IMAGE", "ghcr.io/x/runner:sha-abc1234")
     assert evaluate.stage(StageContext(cfg=cfg, budget=Budget(cfg))).status == "ok"
@@ -611,7 +612,7 @@ def test_adapter_wires_the_inputs_from_the_earlier_manifests(cfg, monkeypatch):
     assert seen["previous"] is prev
     # the probes: only the changed docs page, and a retriever over the job's own Qdrant
     assert seen["pages"] == [{"file_path": "official_docs::a/index.md", "title": "A"}]
-    assert seen["retrieve"] == ("retriever", "http://localhost:6333", "")
+    assert seen["retrieve"] == ("retriever", "http://localhost:6333", "k")
 
 
 def test_adapter_refuses_an_unsafe_qdrant_target(cfg, monkeypatch):
@@ -624,6 +625,18 @@ def test_adapter_refuses_an_unsafe_qdrant_target(cfg, monkeypatch):
     m = evaluate.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
     assert m.status == "failed" and m.details["reason"] == "unsafe qdrant target"
     assert "example.com" not in json.dumps(m.details)
+
+
+def test_a_missing_qdrant_key_fails_before_any_container(cfg, monkeypatch):
+    write_upstream(cfg)
+    monkeypatch.setattr(evaluate, "open_store", lambda: FakeStore())
+    monkeypatch.setattr(evaluate, "load_previous", lambda store, cfg_: None)
+    monkeypatch.setattr(evaluate, "load_golden", lambda: golden())
+    monkeypatch.setattr(evaluate, "BackendPair", lambda **kw: pytest.fail("no container may start"))
+    monkeypatch.setenv("CORPUS_QDRANT_URL", "http://localhost:6333")
+    monkeypatch.setenv("CORPUS_QDRANT_API_KEY", "")
+    m = evaluate.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
+    assert m.status == "failed" and m.details["reason"] == "qdrant-key-missing"
 
 
 def test_images_come_from_the_workflow_commit_when_not_named(monkeypatch):

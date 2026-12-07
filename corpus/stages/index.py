@@ -48,6 +48,7 @@ TARGET_KEY_VARIABLE = "CORPUS_QDRANT_API_KEY"
 ALLOW_REMOTE_VARIABLE = "CORPUS_ALLOW_REMOTE_QDRANT"  # set to 1 to index into a Qdrant that is not local
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 REASON_TARGET = "unsafe qdrant target"
+REASON_KEY = "qdrant-key-missing"
 _MB = 1024 * 1024
 CHARS_PER_TOKEN = 4  # a low estimate of Voyage tokens per character, used only to refuse an obvious overspend
 SNAPSHOT_TIMEOUT_SECONDS = 600
@@ -144,6 +145,12 @@ def target_problem(url: str, *, allow_remote: bool = False) -> str | None:
     return f"remote host refused: set {ALLOW_REMOTE_VARIABLE}=1 to allow it"
 
 
+def key_problem(api_key: str) -> str | None:
+    """Why the target cannot be evaluated, or ``None``: the backend refuses to start its RAG pipeline without a
+    Qdrant key (``/query`` gives 503), so a keyless target fails here, before any Voyage tokens are spent."""
+    return None if api_key else f"no key: set {TARGET_KEY_VARIABLE} (the backend needs one to query Qdrant)"
+
+
 def _load_documents(cfg: RefreshConfig) -> list:
     """The processed documents with the category ``build`` gave each, keyed by ``file_path``."""
     categories: dict[str, str] = {}
@@ -176,6 +183,9 @@ def run(
     problem = target_problem(qdrant_url, allow_remote=allow_remote)
     if problem:
         return _failed(cfg, {}, reason=REASON_TARGET, problem=problem)
+    problem = key_problem(api_key)
+    if problem:
+        return _failed(cfg, {}, reason=REASON_KEY, problem=problem)
     built = manifests.read("build", cfg.work_dir)
     if built is None or built.run_id != cfg.run_id or built.status != "ok":
         raise RuntimeError("index needs the ok build manifest of this run")

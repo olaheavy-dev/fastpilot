@@ -113,7 +113,7 @@ def test_no_corpus_text_in_outputs(tmp_path, monkeypatch, capsys, caplog):
 
     def index(ctx: StageContext) -> Manifest:
         return index_stage.run(
-            ctx.cfg, previous, qdrant_url="http://q", api_key="", budget=ctx.budget,
+            ctx.cfg, previous, qdrant_url="http://q", api_key="k", budget=ctx.budget,
             qdrant=FakeIndexQdrant(), build=fake_build(100),
         )  # fmt: skip
 

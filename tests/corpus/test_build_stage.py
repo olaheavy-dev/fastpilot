@@ -740,6 +740,15 @@ def test_no_target_fails_the_run(built):
     assert manifest.status == "failed" and manifest.details["reason"] == "unsafe qdrant target"
 
 
+def test_a_missing_qdrant_key_fails_before_any_voyage_tokens(built):
+    build_fn = fake_build(100)
+    manifest = index_stage.run(
+        built, None, qdrant_url="http://q", api_key="", budget=Budget(built), qdrant=FakeQdrant(), build=build_fn
+    )
+    assert manifest.status == "failed" and manifest.details["reason"] == "qdrant-key-missing"
+    assert build_fn.seen == {}
+
+
 def test_a_remote_host_is_refused_and_not_echoed(built):
     build_fn = fake_build(100)
     url = "https://user:secret@qdrant.example.com:6333"

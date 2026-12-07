@@ -371,6 +371,9 @@ def stage(ctx: StageContext) -> Manifest:
     problem = index_stage.target_problem(url, allow_remote=os.environ.get(index_stage.ALLOW_REMOTE_VARIABLE) == "1")
     if problem:
         return _failed(cfg, index_stage.REASON_TARGET, problem=problem)
+    problem = index_stage.key_problem(key)
+    if problem:  # before any container starts: the backend would refuse to build its pipeline (503 on /query)
+        return _failed(cfg, index_stage.REASON_KEY, problem=problem)
     backend_image, runner_image = image_names()
     store = open_store()
     previous = load_previous(store, cfg)

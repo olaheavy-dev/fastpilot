@@ -70,7 +70,7 @@ def _cfg(tmp_path: Path, **limits) -> RefreshConfig:
 
 def test_config_defaults_match_the_global_constraints(tmp_path: Path):
     cfg = _cfg(tmp_path)
-    assert (cfg.max_model_calls, cfg.max_spend_usd, cfg.max_embed_tokens) == (400, 5.00, 3_000_000)
+    assert (cfg.max_model_calls, cfg.max_spend_usd, cfg.max_embed_tokens) == (1000, 5.00, 4_500_000)
     assert (cfg.max_chunks, cfg.max_snapshot_mb, cfg.category_shift_max) == (6000, 200, 0.20)
     assert (cfg.golden_valid_min, cfg.golden_total, cfg.keep_published) == (10, 12, 3)
     assert cfg.bootstrap_tag == "corpus-2026-05-14" and cfg.bucket == "fastpilot-corpus"

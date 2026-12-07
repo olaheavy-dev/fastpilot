@@ -50,9 +50,13 @@ class RefreshConfig:
     bootstrap_tag: str = BOOTSTRAP_TAG  # never deleted by retention, locked in R2 (Task 4.2)
 
     # --- Spend limits: crossing any one fails the run as "budget" ---
-    max_model_calls: int = 400  # Gemini calls (categoriser, answers, judge)
+    # Limits from the measured cold run of 7 Dec 2026 (founder: "Worst case + one retry"):
+    # 483 categoriser calls (453 + 30 re-asks) + 122 per scoring; worst case 483 + 4 x 122 = 971.
+    max_model_calls: int = 1000  # Gemini calls (categoriser, answers, judge)
     max_spend_usd: float = 5.00  # Gemini
-    max_embed_tokens: int = 3_000_000  # Voyage
+    # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so
+    # two passes are about 3.85M.
+    max_embed_tokens: int = 4_500_000  # Voyage
 
     # --- Thread targets ---
     issues_all_time: int = 100
