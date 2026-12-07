@@ -80,7 +80,7 @@ flowchart LR
 - [ ] Voyage: check the monthly bill, charged around the 2nd; first check was due 2 Dec 2026 and is overdue. The measured run on 7 Dec used about 3.85M tokens (two index passes).
 - [ ] Gemini: check the real cost of the 7 Dec measured run on the `fastpilot-refresh` AI Studio usage page (about 1,590 calls in all: 1,335 flash-lite categoriser calls over three attempts (400 + 452 + 483), about 130 for scoring the new corpus, and about 122 for scoring May's corpus for comparison).
 - [ ] Before Part 3: upload the full golden file (with reference answers) to `eval/golden_full.json` in the `fastpilot-corpus` bucket.
-- [ ] Say whether the old worktree `../fastpilot-refresh-design` can be removed.
+- [x] Old worktree `../fastpilot-refresh-design` removed (7 Dec, your answer: "yes remove the old worktree"); its branch stays on GitHub.
 - [ ] Opik: read the `fastpilot` project's trace retention and tell the agent, to record it.
 - [ ] Delete the old Qdrant Cloud cluster in its dashboard, and the `QDRANT_URL` line in FastPilot's `.env`.
 - [x] Deploy the Qdrant v1.18.3 image (6 Dec, with Part 1; 4,241 points).
