@@ -18,6 +18,7 @@ and without May's exact-page lists the folder rules place only a part of the doc
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -186,6 +187,14 @@ def build_prompt(kind: str, title: str, text: str, labels: Iterable[str], *, spe
     )
 
 
+def prompt_fingerprint(model: str) -> str:
+    """A short hash of the model name, the category list and both prompt templates; saved answers carry it."""
+    parts = [model, repr(sorted(CATEGORY_DESCRIPTIONS.items()))]
+    parts += [build_prompt("docs", "T", "X", ["L"], specific=flag) for flag in (False, True)]
+    parts.append(build_prompt("thread", "T", "X", ["L"]))
+    return hashlib.sha256("\x00".join(parts).encode()).hexdigest()[:16]
+
+
 def _parse(answer: str) -> str | None:
     cleaned = (answer or "").strip().strip("`'\"*. ").lower()
     return cleaned if cleaned in CATEGORIES else None
@@ -206,6 +215,7 @@ def _ask(kind: str, title: str, text: str, labels: Iterable[str], *, call: Calla
         category = _parse(last)
         if category == "general":
             second = _parse(call(build_prompt(kind, title, text, label_list, specific=True)))
+            # deliberate: the first answer was a valid category, so an unusable re-ask keeps it (the share gate decides)
             return (second or "general"), True
         if category:
             return category, False

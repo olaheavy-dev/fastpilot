@@ -165,7 +165,8 @@ def test_a_build_stopped_by_budget_keeps_its_answers_for_the_retry(cfg):
         build(small, budget=Budget(small), call=Gemini("routing"))
     saved = build_stage.cache_path(cfg)
     assert len(saved.read_text(encoding="utf-8").splitlines()) == 3
-    assert json.loads(saved.read_text(encoding="utf-8").splitlines()[0]).keys() == {"content_sha256", "category"}
+    first_line = json.loads(saved.read_text(encoding="utf-8").splitlines()[0])
+    assert first_line.keys() == {"content_sha256", "category", "fingerprint"}
     retry = Gemini("routing")
     manifest = build(cfg, call=retry)
     assert manifest.status == "ok", manifest.details
@@ -179,13 +180,42 @@ def test_a_build_stopped_by_budget_keeps_its_answers_for_the_retry(cfg):
 
 def test_saved_answers_with_a_bad_line_or_unknown_category_are_skipped(tmp_path):
     path = tmp_path / "c.jsonl"
-    path.write_text(
-        '{"content_sha256": "a", "category": "routing"}\nnot json\n{"content_sha256": "b", "category": "nope"}\n'
-        '{"content_sha256": "a", "category": "database"}\n[1]\n',
-        encoding="utf-8",
-    )
-    assert build_stage.load_answers(path) == {"a": "database"}
-    assert build_stage.load_answers(tmp_path / "missing.jsonl") == {}
+
+    def rec(key, category, fingerprint="fp"):
+        return json.dumps({"content_sha256": key, "category": category, "fingerprint": fingerprint})
+
+    lines = [rec("a", "routing"), "not json", rec("b", "nope"), rec("a", "database"), "[1]", rec("c", "routing", "old")]
+    lines.append('{"content_sha256": "d", "category": "routing"}')
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert build_stage.load_answers(path, "fp") == {"a": "database"}  # other or missing fingerprints are skipped
+    assert build_stage.load_answers(tmp_path / "missing.jsonl", "fp") == {}
+
+
+def test_a_changed_model_or_prompt_does_not_use_saved_answers(cfg, monkeypatch):
+    from corpus import categorise
+
+    fetch_ok(cfg)
+    first = Gemini("routing")
+    build(cfg, call=first)
+    same = Gemini("routing")
+    build(cfg, call=same)
+    assert same.prompts == []
+    monkeypatch.setitem(categorise.CATEGORY_DESCRIPTIONS, "routing", "a changed description")
+    changed_prompt = Gemini("routing")
+    build(cfg, call=changed_prompt)
+    assert len(changed_prompt.prompts) == len(first.prompts)
+    monkeypatch.setattr(get_settings(), "categoriser_model", "another-model")
+    changed_model = Gemini("routing")
+    build(cfg, call=changed_model)
+    assert len(changed_model.prompts) == len(first.prompts)
+
+
+def test_a_torn_last_line_does_not_swallow_the_next_answer(tmp_path):
+    path = tmp_path / "cache" / "c.jsonl"
+    path.parent.mkdir()
+    path.write_text('{"content_sha256": "a", "category": "rou', encoding="utf-8")  # killed mid-write
+    build_stage._answer_saver(path, "fp")("b", "database")
+    assert build_stage.load_answers(path, "fp") == {"b": "database"}
 
 
 def test_category_shift_beyond_margin_fails():

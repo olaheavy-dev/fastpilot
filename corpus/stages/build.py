@@ -47,7 +47,7 @@ from app.config import get_settings
 from corpus import build as documents_build
 from corpus import manifest as manifests
 from corpus.budget import Budget, BudgetExceeded
-from corpus.categorise import CATEGORIES, THREAD_SOURCES, CategoriseError, categorise_documents
+from corpus.categorise import CATEGORIES, THREAD_SOURCES, CategoriseError, categorise_documents, prompt_fingerprint
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
@@ -78,9 +78,10 @@ def cache_path(cfg: RefreshConfig) -> Path:
     return cfg.work_dir / "cache" / CACHE_NAME
 
 
-def load_answers(path: Path) -> dict[str, str]:
-    """The answers saved by earlier attempts: ``{"content_sha256": ..., "category": ...}`` per line, last one wins.
-    A line that is not JSON or names an unknown category is skipped."""
+def load_answers(path: Path, fingerprint: str) -> dict[str, str]:
+    """The answers saved by earlier attempts: ``{"content_sha256", "category", "fingerprint"}`` per line, last
+    one wins. A line is skipped when it is not JSON, names an unknown category or has another fingerprint (a
+    different model or prompt) or none."""
     answers: dict[str, str] = {}
     if not path.exists():
         return answers
@@ -90,17 +91,20 @@ def load_answers(path: Path) -> dict[str, str]:
             key, category = record["content_sha256"], record["category"]
         except (ValueError, KeyError, TypeError):
             continue
-        if isinstance(key, str) and category in CATEGORIES:
+        if isinstance(key, str) and category in CATEGORIES and record.get("fingerprint") == fingerprint:
             answers[key] = category
     return answers
 
 
-def _answer_saver(path: Path) -> Callable[[str, str], None]:
+def _answer_saver(path: Path, fingerprint: str) -> Callable[[str, str], None]:
     path.parent.mkdir(parents=True, exist_ok=True)
 
     def save(key: str, category: str) -> None:
+        # a run killed mid-write can leave a last line without a newline: start a fresh line, never glue on to it
+        torn = path.exists() and path.stat().st_size > 0 and not path.read_bytes().endswith(b"\n")
+        record = {"content_sha256": key, "category": category, "fingerprint": fingerprint}
         with path.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"content_sha256": key, "category": category}) + "\n")
+            handle.write(("\n" if torn else "") + json.dumps(record) + "\n")
 
     return save
 
@@ -296,8 +300,9 @@ def run(
     """
     fetch_details = _fetch_details(cfg)
     shutil.rmtree(documents_path(cfg).parent, ignore_errors=True)  # an earlier attempt's output is never this run's
+    fingerprint = prompt_fingerprint(get_settings().categoriser_model)
     if cache is None:  # answers for documents that did not change cost no model call
-        cache = {**load_answers(cache_path(cfg)), **(previous.categories if previous else {})}
+        cache = {**load_answers(cache_path(cfg), fingerprint), **(previous.categories if previous else {})}
     template_ref = str(fetch_details["template_ref"])
     processed = process_fetched(cfg, template_ref)
     docs = documents_build.load_documents(processed, require_all_sources=True)
@@ -318,7 +323,7 @@ def run(
             call=call,
             cache=cache,
             max_calls=allowed,
-            on_answer=_answer_saver(cache_path(cfg)),  # each answer is on disk before the next call
+            on_answer=_answer_saver(cache_path(cfg), fingerprint),  # each answer is on disk before the next call
         )
     except (BudgetExceeded, CategoriseError) as error:
         with contextlib.suppress(BudgetExceeded):  # the calls were made; record them, then fail as before
