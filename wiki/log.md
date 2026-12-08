@@ -17,6 +17,11 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — Corpus refresh Part 2 merged (#105)
+
+- **Merged** as squash `ae644cc` after three Codex rounds. Fixed in review: CI ran the tests with `GITHUB_ACTIONS=true` (the new `--bootstrap-baseline` refusal hit two tests only there; process issue agent-workflows#88); Voyage tokens and every Gemini request, retries included, are charged as they happen, so a failure part-way can no longer hide spend from the limits; a docs-site outage or block stops the run (`docs-unavailable`, `probe-error`) instead of reading as removed pages; recent threads fill the recent share first; publish refuses a run made with `--bootstrap-baseline` (`bootstrap-decision`).
+- **Not deployed yet** (founder, 8 Dec: "Deploy next session"). Production stays on `sha-11f3052`.
+
 ## 2026-12-07 — Corpus refresh Part 2: Tasks 2.2–2.6 built and reviewed (draft PR #105)
 
 - **Built:** the nine stages (`corpus/stages/`), the previous-corpus loader, GitHub thread selection, the docs mirror, the build with redaction and categorising, the index stage with its Qdrant target guard, golden-health, the evaluate stage (published backend and runner images, `corpus/backends.py`), decide, publish with rollback, retention and the failure report, and the HTTP runners `evaluations/run_rag.py` and `run_agent.py`. `/health` gained `index_settings`, `query_compat` and `corpus`; `/query` metadata gained `fallback_used`. `scripts/05` and `06` now call a running backend (`--base-url`).
