@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — #118 measured; end-of-session handover
+
+- **One scoring measured** (local, `sha-97cc022`, 3 asks, #121 fix in place): RAG 50.3 min (about 84 s per ask), Agent 6.7 min measured (about 7 to 14 in practice), so about 57 to 64 min per scoring and about 245 to 275 min in the worst case (4 scorings), against GitHub's 360-minute job limit. The Part 3 timeout is now a founder decision (330 minutes, or scoring the two corpora at the same time); figures and options on #118.
+- **Local caveat:** all 10 Agent tasks failed with `rosetta error: mmap_anonymous_rw mmap failed` (the amd64 runner image under Rosetta inside the runner's memory limit); local only.
+- **Merged:** #123 (#121). **Pages touched:** [[corpus-refresh]] (the timeout note now carries the measured figures).
+
+---
+
 ## 2026-12-08 — Voyage retry in the evaluation judge (#121); timing one scoring (#118)
 
 - **#121 fixed:** `eval_common.voyage_client()` now builds `voyageai.Client(max_retries=6, timeout=30)`. In voyageai 0.6.0 `max_retries` counts attempts (`stop_after_attempt`), and the client retries a 429, a 502/503/504 or a timeout (not a 500) with exponential backoff (31 to 35 s of waiting in all); the 30 s request limit stops a hung request from holding the stage for 6 × 600 s (fresh review). Before, one brief Voyage overload during coverage scoring failed the run: it stopped two timing runs for #118 within a minute. Two tests use the real client with a fake reply (founder: "Fix #121, then measure").
