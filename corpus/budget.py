@@ -1,8 +1,9 @@
 """Spend limits for one refresh run: Gemini calls and dollars, Voyage embedding tokens.
 
 Each stage charges what it spent through one ``Budget``; crossing any limit raises ``BudgetExceeded`` and the
-runner writes a failed manifest with reason ``budget``. A charge is recorded before the check, because the
-money is already spent: the manifest then shows the real totals. Reaching a limit exactly is allowed.
+runner writes a failed manifest with reason ``budget``. Model calls are charged before they are sent, so a
+charge that crosses a limit may count calls that were never sent: the total errs high. Reaching a limit exactly is
+allowed.
 ``BudgetExceeded`` is the one exception for budget failures; ``corpus.categorise`` raises it too, with the
 number of model calls its batch made in ``calls``.
 """

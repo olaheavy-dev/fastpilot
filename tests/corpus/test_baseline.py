@@ -353,3 +353,19 @@ def test_the_publish_gate_refuses_a_bootstrap_golden_health_too(tmp_path):
     store = FakeStore()
     refused = publish.run(cfg, store=store, gh=None)
     assert refused.details["reason"] == "bootstrap-decision" and store.objects == {}
+
+
+def test_a_bootstrap_run_is_refused_before_any_store_is_opened(tmp_path, monkeypatch):
+    """On a machine without R2 write keys the refusal must still read ``bootstrap-decision``, not a key error."""
+    from corpus.stages import publish
+
+    for name in ("R2_ENDPOINT", "R2_WRITE_ACCESS_KEY_ID", "R2_WRITE_SECRET_ACCESS_KEY", "R2_READ_ACCESS_KEY_ID",
+                 "R2_READ_SECRET_ACCESS_KEY", "GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    _register_bootstrap_run(monkeypatch)
+    refresh.register_stage("publish", publish.stage)
+    base = ["--work-dir", str(tmp_path), "--run-id", "run-1"]
+    assert refresh.main([*base, "--bootstrap-baseline", "--until", "decide"]) == 0
+    for flags in (["--publish"], []):  # the dry run opens the read store: refused before that too
+        assert refresh.main([*base, "--stage", "publish", *flags]) == 1
+        assert manifests.read("publish", tmp_path).details["reason"] == "bootstrap-decision"

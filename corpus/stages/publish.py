@@ -110,6 +110,18 @@ def open_read_store() -> CorpusStore:
 BOOTSTRAP_MARKED = ("golden-health", "decide")  # the stages that record ``bootstrap_baseline: true``
 
 
+def _bootstrap_marked(cfg: RefreshConfig) -> bool:
+    """True when this run's golden-health or decide manifest records ``bootstrap_baseline: true``."""
+    for name in BOOTSTRAP_MARKED:
+        try:
+            found = manifests.read(name, cfg.work_dir)
+        except ValueError:
+            continue  # an unreadable manifest is refused elsewhere (missing-input)
+        if found is not None and found.run_id == cfg.run_id and found.details.get("bootstrap_baseline") is True:
+            return True
+    return False
+
+
 def _failed(stage: str, run_id: str, reason: str, **details: Any) -> Manifest:
     return Manifest(stage=stage, run_id=run_id, status="failed", details={"reason": reason, **details})
 
@@ -221,7 +233,7 @@ def run(
         return _failed(STAGE, cfg.run_id, "missing-input")
     if found["decide"].status != "ok":
         return _failed(STAGE, cfg.run_id, "gate")
-    if any(found[name].details.get("bootstrap_baseline") is True for name in BOOTSTRAP_MARKED):
+    if _bootstrap_marked(cfg):
         # a --bootstrap-baseline run is local only: the command line refuses it with --publish, and a later
         # ``--stage publish --publish`` on the same run must not get round that (fails before any claim or upload)
         return _failed(STAGE, cfg.run_id, "bootstrap-decision")
@@ -506,6 +518,8 @@ def stage(ctx: StageContext) -> Manifest:
     no model key and builds no retriever: the probe results come from the evaluate manifest."""
     cfg = ctx.cfg
     manifests.require_ok(STAGE, cfg.work_dir, cfg.run_id)
+    if _bootstrap_marked(cfg):  # before any store is opened, so a machine without R2 keys gets the same reason
+        return _failed(STAGE, cfg.run_id, "bootstrap-decision")
     if not ctx.publish:
         return run(cfg, store=open_read_store(), gh=None, dry_run=True)
     return run(cfg, store=open_write_store(), gh=GitHubIssues.from_env())

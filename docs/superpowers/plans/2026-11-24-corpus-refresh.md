@@ -170,7 +170,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 - **S4:** Task 2.6 was built in two dispatches: the evaluate side, then the publish side.
 - Founder, 6 Dec 2026: "Split the list (Recommended)" (only query-compatibility fields must match; chunker, Qdrant and FastEmbed versions are provenance) and "Move it to Part 5 (Recommended)" (the compose bind mount leaves Part 2).
 - Final-review rulings: `--bootstrap-baseline` is a local stage-run flag that waives the baseline only when nothing is published; probes run in evaluate; one baseline is pinned per run (`baseline-gone`, `baseline-moved`, `already-published`).
-- Still open, for Part 3 and later: `--bootstrap-baseline` is not yet refused with `--publish` or when `GITHUB_ACTIONS=true`, and `argparse` accepts the abbreviation `--bootstrap-b`; no stale-question issue close path; a settings change in a query-compatibility field has no supported publish route (see the runbook in `wiki/corpus-refresh.md`).
+- Still open, for Part 3 and later: `--bootstrap-baseline` is not yet refused with `--publish` or when `GITHUB_ACTIONS=true`, and `argparse` accepts the abbreviation `--bootstrap-b` (**fixed 7 Dec 2026, PR #105**: all three are refused; from 8 Dec 2026 publish also refuses any run whose golden-health or decide manifest is bootstrap-marked, reason `bootstrap-decision`); no stale-question issue close path; a settings change in a query-compatibility field has no supported publish route (see the runbook in `wiki/corpus-refresh.md`).
 
 
 ### Task 2.1: Schema, manifests, store and the stage runner
