@@ -580,6 +580,61 @@ def test_a_failed_index_charges_the_voyage_tokens_and_a_retry_starts_from_them(b
     assert manifests.read("index", built.work_dir).details["spent"]["embed_tokens"] == 6000
 
 
+@index_module.component
+class _NoSparse:
+    """Stands in for FastEmbed so no model is loaded; the run fails before it is reached."""
+
+    def __init__(self, **kwargs):
+        pass
+
+    @index_module.component.output_types(documents=list[index_module.Document])
+    def run(self, documents: list[index_module.Document]):
+        return {"documents": documents}
+
+
+def test_a_voyage_failure_partway_is_charged_and_carried_to_the_retry(built, monkeypatch):
+    """The real ``build_index`` with Voyage failing on its second batch: the first batch's tokens are in the failed
+    manifest's spend, and the retry starts from them."""
+    for name in ("check-changes", "validate"):
+        manifests.write(Manifest(stage=name, run_id=built.run_id, status="ok"), built.work_dir)
+
+    class Batches:
+        def __init__(self):
+            self.calls = 0
+
+        def embed(self, texts, **kwargs):
+            self.calls += 1
+            if self.calls > 1:
+                raise RuntimeError("voyage down")
+            return SimpleNamespace(embeddings=[[0.0] for _ in texts], total_tokens=250)
+
+    real_pipeline = index_module.create_hybrid_pipeline
+
+    def pipeline_with_fake_client(**kw):
+        pipeline, config = real_pipeline(**kw)
+        voyage = pipeline.get_component("dense_embedder").embedder
+        voyage.client, voyage.batch_size = Batches(), 1  # one chunk per batch: the second batch fails
+        return pipeline, config
+
+    monkeypatch.setattr(index_module, "FastembedSparseDocumentEmbedder", _NoSparse)
+    monkeypatch.setattr(index_module, "configure_system_trust_store", lambda: None)
+    monkeypatch.setattr(index_module, "create_hybrid_pipeline", pipeline_with_fake_client)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "voyage_api_key", "test-key")
+    attempts: list[float] = []
+
+    def stage(ctx):
+        attempts.append(ctx.budget.spent()["embed_tokens"])
+        return run_index(ctx.cfg, None, budget=ctx.budget, build_fn=index_module.build_index)
+
+    monkeypatch.setattr(refresh, "_STAGE_FUNCS", {**refresh._STAGE_FUNCS, "index": stage})
+    argv = ["--work-dir", str(built.work_dir), "--run-id", built.run_id, "--stage", "index"]
+    assert refresh.main(argv) == 1
+    assert manifests.read("index", built.work_dir).details["spent"]["embed_tokens"] == 250
+    assert refresh.main(argv) == 1
+    assert attempts == [0, 250]
+
+
 def test_an_embedding_that_cannot_fit_is_refused_before_voyage(built):
     tiny = replace(built, max_embed_tokens=10)
     build_fn = fake_build(100)

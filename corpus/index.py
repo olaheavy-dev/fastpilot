@@ -13,8 +13,8 @@ Safety rules:
 - An empty document list is refused before Qdrant or Voyage is touched.
 - The collection is dropped and created again only when the writer starts, after every chunk has
   both vectors. If Voyage or FastEmbed fails, the old collection is still there.
-- The Voyage tokens are recorded as soon as the dense embedder returns (``_UsageRecorder``), so a later
-  FastEmbed or Qdrant failure still charges what Voyage was paid.
+- The Voyage tokens are recorded batch by batch as Voyage answers (``_UsageRecorder``), so a failure on a
+  later Voyage batch, in FastEmbed or in Qdrant still charges every batch Voyage was paid for.
 - The collection layout is set here, not left to library defaults: named vectors ``text-dense``
   (cosine, dimension from settings) and ``text-sparse``. The app's retriever queries these names.
 
@@ -89,12 +89,33 @@ class _ReplacingWriter:
         return {"documents_written": self.writer.run(documents=documents)["documents_written"]}
 
 
+class _CountingClient:
+    """Wraps the Voyage client: each ``embed`` call that returns adds its ``total_tokens`` to ``usage``.
+
+    Voyage bills each batch when it answers, so the count must grow batch by batch: a failure on a later batch
+    must not lose the batches already billed.
+    """
+
+    def __init__(self, client: Any, usage: dict[str, int]) -> None:
+        self._client = client
+        self._usage = usage
+
+    def embed(self, *args: Any, **kwargs: Any) -> Any:
+        response = self._client.embed(*args, **kwargs)
+        self._usage["embed_tokens"] = self._usage.get("embed_tokens", 0) + int(
+            getattr(response, "total_tokens", 0) or 0
+        )
+        return response
+
+
 @component
 class _UsageRecorder:
-    """Runs the dense embedder and writes its token count to ``usage["embed_tokens"]`` at once.
+    """Runs the dense embedder and keeps ``usage["embed_tokens"]`` current while it runs.
 
-    Voyage is paid when the embedder returns. The pipeline's result exists only when every component succeeds,
-    so reading the count from it would lose the tokens when the sparse embedder or the writer fails after.
+    Voyage is paid batch by batch. The pipeline's result exists only when every component succeeds, so reading
+    the count from it would lose the tokens when a later Voyage batch, the sparse embedder or the writer fails.
+    The count is kept per ``embed`` call on the embedder's client (``_CountingClient``); an embedder without a
+    client (a test fake) reports through its ``meta`` when it returns.
     """
 
     def __init__(self, embedder: Any, usage: dict[str, int] | None) -> None:
@@ -103,10 +124,20 @@ class _UsageRecorder:
 
     @component.output_types(documents=list[Document], meta=dict)
     def run(self, documents: list[Document]) -> dict[str, Any]:
-        result = self.embedder.run(documents=documents)
+        spent: dict[str, int] = self.usage if self.usage is not None else {}
+        spent["embed_tokens"] = 0  # this run's spend: the stage charges it once
+        client = getattr(self.embedder, "client", None)
+        counting = client is not None and hasattr(client, "embed")
+        if counting:
+            self.embedder.client = _CountingClient(client, spent)
+        try:
+            result = self.embedder.run(documents=documents)
+        finally:
+            if counting:
+                self.embedder.client = client
         meta = result.get("meta") or {}
-        if self.usage is not None:
-            self.usage["embed_tokens"] = int(meta.get("total_tokens", 0) or 0)
+        if not counting:
+            spent["embed_tokens"] = int(meta.get("total_tokens", 0) or 0)
         return {"documents": result["documents"], "meta": meta}
 
 
@@ -128,8 +159,8 @@ def create_hybrid_pipeline(
 ) -> tuple[Pipeline, dict[str, Any]]:
     """Build the indexing pipeline for ``collection``. Nothing is sent to Qdrant or Voyage here.
 
-    When ``usage`` is given, the dense embedder writes the Voyage tokens it spent to ``usage["embed_tokens"]``
-    as soon as it returns, even if a later component then fails.
+    When ``usage`` is given, the dense embedder keeps the Voyage tokens spent in ``usage["embed_tokens"]``,
+    batch by batch, so the count is right even if a later batch or a later component fails.
 
     Raises ``RuntimeError`` when the Voyage key is missing, before any store or client is made.
     Returns the pipeline and a summary of its settings.
@@ -207,8 +238,8 @@ def build_index(
 
     Refuses an empty list before Qdrant or Voyage is touched. Spends Voyage credit. Returns the
     collection's point count read back from Qdrant after writing. When ``usage`` is given, the Voyage tokens
-    spent are stored in it as ``usage["embed_tokens"]`` (the refresh charges them to its budget), also when the
-    sparse embedder or the writer fails after Voyage returned.
+    spent are stored in it as ``usage["embed_tokens"]`` (the refresh charges them to its budget), also when a
+    later Voyage batch, the sparse embedder or the writer fails.
     """
     if not documents:
         raise ValueError(f"no documents to index; refusing to replace collection '{collection}' with nothing")

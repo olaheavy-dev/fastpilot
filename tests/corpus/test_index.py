@@ -344,3 +344,50 @@ def test_a_successful_run_records_the_voyage_tokens_once(offline, monkeypatch):
     usage: dict[str, int] = {}
     index.build_index(_two_docs(), qdrant_url="http://q", api_key="k", collection="c", usage=usage)
     assert usage == {"embed_tokens": 55}
+
+
+# --- a Voyage failure partway still charges the batches already billed (coordinator, PR #105) ---
+
+
+class _BatchClient:
+    """Stands in for ``voyageai.Client``: answers ``ok`` batches with 100 tokens each, then raises."""
+
+    def __init__(self, ok: int):
+        self.ok, self.calls = ok, 0
+
+    def embed(self, texts, **kwargs):
+        self.calls += 1
+        if self.calls > self.ok:
+            raise RuntimeError("voyage down")
+        return SimpleNamespace(embeddings=[[0.1] * DIM for _ in texts], total_tokens=100)
+
+
+def _real_voyage(batch_size: int, client: _BatchClient):
+    from haystack_integrations.components.embedders.voyage_embedders import VoyageDocumentEmbedder
+
+    embedder = VoyageDocumentEmbedder(
+        model="voyage-test", api_key=Secret.from_token("test-key"), batch_size=batch_size, progress_bar=False
+    )
+    embedder.client = client
+    return embedder
+
+
+def test_a_voyage_failure_partway_charges_every_batch_already_returned():
+    """Two batches; the second raises. The first batch was billed, so its tokens are recorded."""
+    usage: dict[str, int] = {}
+    client = _BatchClient(ok=1)
+    recorder = index._UsageRecorder(_real_voyage(1, client), usage)
+    with pytest.raises(RuntimeError, match="voyage down"):
+        recorder.run(documents=_two_docs())
+    assert usage == {"embed_tokens": 100}
+    assert recorder.embedder.client is client  # the counting wrapper is removed again
+
+
+def test_every_batch_is_counted_once_on_success():
+    usage: dict[str, int] = {}
+    recorder = index._UsageRecorder(_real_voyage(1, _BatchClient(ok=5)), usage)
+    out = recorder.run(documents=_two_docs())
+    assert usage == {"embed_tokens": 200} and out["meta"]["total_tokens"] == 200
+    again = index._UsageRecorder(_real_voyage(1, _BatchClient(ok=5)), usage)
+    again.run(documents=_two_docs()[:1])
+    assert usage == {"embed_tokens": 100}  # each run reports its own spend; the stage charges it once
