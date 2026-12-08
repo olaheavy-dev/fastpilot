@@ -1051,3 +1051,47 @@ def test_evaluate_passes_rag_asks(cfg):
     world = World({"new": [(0.95, 0.95, 10)]})
     manifest, _, _ = run(cfg, world, previous=None)
     assert world.asks == [3] and manifest.details["rag_asks"] == 3
+
+
+# --- a request error on /agent/stream (#114) ------------------------------------------------------------------------
+
+
+def _good_stream():
+    return iter(sse(("exec_result", {"exit_code": 0}), ("done", {"success": True, "attempts": 1})))
+
+
+def test_agent_request_error_is_asked_once_more_then_contaminates(cfg):
+    import requests
+
+    calls = []
+
+    def once_down(u, p):
+        calls.append(1)
+        if len(calls) == 1:
+            raise requests.HTTPError("503")
+        return _good_stream()
+
+    result = run_agent.run(TASKS[:1], base_url="u", budget=Budget(cfg), post_stream=once_down)
+    assert result.per_task["t1"].success is True and len(calls) == 2
+
+    calls.clear()
+
+    def always_down(u, p):
+        calls.append(1)
+        raise requests.HTTPError("503")
+
+    with pytest.raises(EvaluationContaminated, match="t1"):
+        run_agent.run(TASKS[:1], base_url="u", budget=Budget(cfg), post_stream=always_down)
+    assert len(calls) == 2  # never a third try
+
+
+def test_agent_stream_that_breaks_midway_is_asked_once_more(cfg):
+    import requests
+
+    def breaks():
+        yield "event: exec_result"
+        raise requests.exceptions.ChunkedEncodingError("connection dropped")
+
+    streams = [breaks(), _good_stream()]
+    result = run_agent.run(TASKS[:1], base_url="u", budget=Budget(cfg), post_stream=lambda u, p: streams.pop(0))
+    assert result.per_task["t1"].success is True and streams == []
