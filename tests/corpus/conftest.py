@@ -21,6 +21,17 @@ FIXTURES = Path(__file__).parent / "fixtures"
 MAY = FIXTURES / "may"
 
 
+@pytest.fixture(autouse=True)
+def _not_in_github_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every corpus test as a local run, whatever the runner sets.
+
+    CI sets ``GITHUB_ACTIONS=true``, and ``corpus.refresh`` refuses ``--bootstrap-baseline`` there. Without this,
+    a test that passes the flag passes locally and fails in CI. A test that needs the variable sets it itself
+    (``monkeypatch.setenv`` after this fixture wins), as ``test_bootstrap_baseline_is_refused_in_github_actions`` does.
+    """
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+
 @pytest.fixture
 def may() -> Path:
     return MAY
