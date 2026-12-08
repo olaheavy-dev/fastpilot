@@ -9,7 +9,9 @@ The month builds when any one trigger fires (thresholds are ``RefreshConfig`` fi
 * ``min_threads_entered`` (20) thread ids in today's would-be recent selection that were not in the last one;
 * ``max_days_since_last`` (90) days since the last corpus.
 
-A probe that errors fails the run (``probe-error``); it never reads as ``no-change``. ``--force`` and a missing
+A probe that errors fails the run (``probe-error``); it never reads as ``no-change``. A docs page with an outage
+(5xx, 429 or a network error after the mirror's retries) is such an error, never a removed page; the manifest
+then counts those pages in ``counts["docs_pages_unavailable"]``. ``--force`` and a missing
 previous corpus build without asking the probes. The manifest holds counts, trigger names, an error type and the
 pinned baseline (tag, seq, snapshot hash): no page paths, thread ids or text.
 
@@ -176,7 +178,8 @@ def _built(cfg: RefreshConfig, triggers: list[str], counts: dict[str, int] | Non
 def _failed(cfg: RefreshConfig, probe: str, error: Exception) -> Manifest:
     # Only the type: the message may quote a page or a thread.
     details = {"reason": "probe-error", "probe": probe, "error_type": type(error).__name__}
-    return Manifest(stage=STAGE, run_id=cfg.run_id, status="failed", details=details)
+    counts = {"docs_pages_unavailable": error.pages} if isinstance(error, docs_mirror.DocsUnavailable) else {}
+    return Manifest(stage=STAGE, run_id=cfg.run_id, status="failed", counts=counts, details=details)
 
 
 def run(

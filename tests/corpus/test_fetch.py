@@ -294,3 +294,19 @@ def test_probe_and_manifest_recent_ids_agree_on_guard_and_short_bodies(cfg, docs
     assert set(m.details["recent_ids"]) == ids
     for node in (bad, tiny):
         assert str(node[0]["number"]) not in ids
+
+
+def test_a_docs_outage_fails_the_fetch_with_a_count_not_a_partial_corpus(cfg):
+    """Codex review, PR #105: a 503 page must not become a missing page that validate's 15% margin lets through."""
+    from test_docs_mirror import Page as StatusPage
+    from test_docs_mirror import Site as RecordingSite
+
+    home = b"<html lang='en'><a href='tutorial/first-steps/'>x</a><a href='gone/'>y</a></html>"
+    site = RecordingSite({BASE: home, BASE + "tutorial/first-steps/": StatusPage(b"", 503)})
+    m = go(cfg, world(), site)
+    assert m.status == "failed"
+    assert m.details == {"reason": "docs-unavailable"} and m.counts == {"docs_pages_unavailable": 1}
+    assert site.calls.count(BASE + "gone/") == 1  # a 404 is a missing page: asked once, not counted
+    from corpus.issues import KNOWN_REASONS
+
+    assert "docs-unavailable" in KNOWN_REASONS  # the failure report and the run summary show the code

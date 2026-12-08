@@ -12,6 +12,10 @@ not is dropped and listed by id. Threads the golden set cites are always kept (`
 cannot be kept is listed in ``details["pinned_problems"]``: ``{"id": "github_issue::<n>", "reason": ...}`` with
 reason ``source removed``, ``dropped by input guard`` or ``missing required fields`` (ids and reasons only).
 
+A docs page that still has an outage (5xx, 429 or a network error) after the mirror's retries fails the stage
+with reason ``docs-unavailable`` and ``counts["docs_pages_unavailable"]``: an outage is never read as a removed
+page (validate allows a 15% drop in docs pages, so a partial mirror could otherwise be published).
+
 The manifest holds counts, ids and the number of GitHub calls: never a title, a body or a user name.
 """
 
@@ -419,15 +423,20 @@ def run(
         shutil.rmtree(out)
     out.mkdir(parents=True)
 
-    docs = docs_mirror.mirror(
-        docs_mirror.DOCS_BASE_URL,
-        out / DOCS_DIR,
-        session=docs_session,
-        max_page_bytes=cfg.max_page_mb * _MB,
-        max_total_bytes=cfg.max_site_mb * _MB,
-        delay=delay,
-        sleep=sleep,
-    )
+    try:
+        docs = docs_mirror.mirror(
+            docs_mirror.DOCS_BASE_URL,
+            out / DOCS_DIR,
+            session=docs_session,
+            max_page_bytes=cfg.max_page_mb * _MB,
+            max_total_bytes=cfg.max_site_mb * _MB,
+            delay=delay,
+            sleep=sleep,
+        )
+    except docs_mirror.DocsUnavailable as error:
+        counts = {"docs_pages_unavailable": error.pages}
+        details = {"reason": "docs-unavailable"}
+        return Manifest(stage=STAGE, run_id=cfg.run_id, status="failed", counts=counts, details=details)
 
     ref = template.latest_ref(lambda url: client.get_response(url))
     archive = client.download(template.TARBALL_URL + template.tarball_ref(ref), cfg.max_site_mb * _MB)

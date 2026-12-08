@@ -165,3 +165,96 @@ def test_the_mirror_waits_between_requests_and_names_fastpilot_only(tmp_path: Pa
     assert slept == [0.25]
     assert docs_mirror.make_session().headers["User-Agent"] == "FastPilot-corpus-refresh/1.0"
     assert "@" not in docs_mirror.USER_AGENT
+
+
+# --- an outage is not a removal (Codex review, PR #105) ---
+
+
+class Flaky(Site):
+    """A site whose pages answer a list of statuses in turn (the last one repeats); an exception is raised."""
+
+    def __init__(self, pages: dict[str, bytes | Page], answers: dict[str, list]):
+        super().__init__(pages)
+        self.answers = answers
+
+    def get(self, url: str, **kwargs):
+        queue = self.answers.get(url)
+        if queue:
+            answer = queue.pop(0) if len(queue) > 1 else queue[0]
+            if isinstance(answer, BaseException):
+                self.calls.append(url)
+                raise answer
+            if answer != 200:
+                self.calls.append(url)
+                return Page(b"Service down: secret page text", answer, url=url)
+        return super().get(url, **kwargs)
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 429])
+def test_a_page_that_keeps_failing_with_a_server_or_rate_limit_error_fails_the_mirror(tmp_path: Path, status):
+    site = Flaky({BASE: html("a/", "b/"), BASE + "a/": html(), BASE + "b/": html()}, {BASE + "b/": [status]})
+    with pytest.raises(MirrorError, match="1 docs page") as raised:
+        run(site, tmp_path / "docs")
+    assert site.calls.count(BASE + "b/") == docs_mirror.MAX_ATTEMPTS  # retried before failing
+    assert "secret" not in str(raised.value) and "b/" not in str(raised.value)  # a count, never a page or its text
+
+
+@pytest.mark.parametrize("error", [ConnectionError("reset"), TimeoutError("slow")])
+def test_a_page_that_keeps_failing_to_connect_fails_the_mirror(tmp_path: Path, error):
+    import requests
+
+    site = Flaky({BASE: html("a/"), BASE + "a/": html()}, {BASE + "a/": [error]})
+    with pytest.raises(MirrorError, match="1 docs page"):
+        run(site, tmp_path / "docs")
+    flaky = Flaky({BASE: html("a/"), BASE + "a/": html()}, {BASE + "a/": [requests.ConnectionError("dns")]})
+    with pytest.raises(MirrorError, match="1 docs page"):
+        run(flaky, tmp_path / "docs2")
+
+
+def test_every_failed_page_is_counted(tmp_path: Path):
+    pages = {BASE: html("a/", "b/", "c/"), BASE + "a/": html(), BASE + "b/": html(), BASE + "c/": html()}
+    site = Flaky(pages, {BASE + "a/": [503], BASE + "c/": [429]})
+    with pytest.raises(MirrorError, match="2 docs pages"):
+        run(site, tmp_path / "docs")
+
+
+def test_a_passing_outage_is_retried_and_the_page_is_kept(tmp_path: Path):
+    slept: list[float] = []
+    site = Flaky({BASE: html("a/"), BASE + "a/": html()}, {BASE + "a/": [503, 429, 200]})
+    files = mirror(BASE, tmp_path / "docs", session=site, max_page_bytes=MB, max_total_bytes=MB, sleep=slept.append)
+    assert sorted(p.relative_to(tmp_path / "docs").as_posix() for p in files) == ["a/index.html", "index.html"]
+    assert slept == [0.1, *docs_mirror.RETRY_WAITS]  # the polite delay, then one wait before each retry
+
+
+def test_a_retry_after_header_is_honoured_up_to_a_cap(tmp_path: Path):
+    slept: list[float] = []
+    first = Page(b"", 429, {"Retry-After": "7"})
+    second = Page(b"", 429, {"Retry-After": "100000"})
+    site = Site({BASE: html("a/"), BASE + "a/": html()})
+    answers = [first, second]
+
+    def get(url, **kwargs):
+        site.calls.append(url)
+        if url == BASE + "a/" and answers:
+            return answers.pop(0)
+        return Site.get(site, url, **kwargs)
+
+    site.get = get
+    mirror(BASE, tmp_path / "docs", session=site, max_page_bytes=MB, max_total_bytes=MB, sleep=slept.append)
+    assert slept[1:] == [max(7.0, docs_mirror.RETRY_WAITS[0]), docs_mirror.MAX_RETRY_WAIT]
+    assert first.closed and second.closed
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_a_page_that_is_gone_is_left_out_and_the_mirror_continues(tmp_path: Path, status):
+    site = Site({BASE: html("gone/", "a/"), BASE + "gone/": Page(b"", status), BASE + "a/": html()})
+    files = run(site, tmp_path / "docs")
+    assert sorted(p.relative_to(tmp_path / "docs").as_posix() for p in files) == ["a/index.html", "index.html"]
+    assert site.calls.count(BASE + "gone/") == 1  # a missing page is not retried
+
+
+def test_a_base_page_outage_is_retried_then_fails(tmp_path: Path):
+    site = Flaky({BASE: html()}, {BASE: [503]})
+    with pytest.raises(MirrorError, match="base page"):
+        run(site, tmp_path / "docs")
+    assert site.calls.count(BASE) == docs_mirror.MAX_ATTEMPTS

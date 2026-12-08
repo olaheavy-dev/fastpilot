@@ -7,7 +7,13 @@
   anything that is not an HTML page,
 * refuses a page over ``max_page_bytes`` and stops when the site passes ``max_total_bytes`` (both raise
   ``MirrorError``), reading each body in chunks so a huge page is never held whole,
-* waits ``delay`` seconds between requests and sends a fixed user agent that names FastPilot only.
+* waits ``delay`` seconds between requests and sends a fixed user agent that names FastPilot only,
+* tells an outage from a missing page. A page that answers 404 or 410 is gone and is left out. A page that
+  answers a server error (5xx), a rate limit (429) or cannot be reached is asked again (``MAX_ATTEMPTS`` in all,
+  waiting ``RETRY_WAITS`` or the server's ``Retry-After``, at most ``MAX_RETRY_WAIT``); if it still fails,
+  the mirror raises ``DocsUnavailable`` (a ``MirrorError``) with the number of such pages once the crawl
+  ends. Otherwise an outage would read as removed pages to ``check-changes`` and the docs count check, and an
+  incomplete corpus could be published.
 
 The page text is never printed or put in an error message.
 """
@@ -32,10 +38,29 @@ _HREF = re.compile(r"""href\s*=\s*["']([^"'#?][^"']*)["']""", re.IGNORECASE)
 _TIMEOUT_SECONDS = 30
 _CHUNK = 64 * 1024
 MAX_REDIRECTS = 5
+RETRY_WAITS = (2.0, 5.0)  # seconds before the second and the third try of a page that had an outage
+MAX_ATTEMPTS = len(RETRY_WAITS) + 1
+MAX_RETRY_WAIT = 60.0  # a longer Retry-After is cut to this
 
 
 class MirrorError(RuntimeError):
     """The docs mirror failed or hit a safety cap. The message never holds page text."""
+
+
+class DocsUnavailable(MirrorError):
+    """Some pages still had an outage after every try; ``pages`` is how many (never which, never their text)."""
+
+    def __init__(self, pages: int) -> None:
+        self.pages = pages
+        noun = "page" if pages == 1 else "pages"
+        super().__init__(
+            f"{pages} docs {noun} had a server, rate-limit or network error after {MAX_ATTEMPTS} tries; "
+            "a partial mirror would read as removed pages"
+        )
+
+
+class _Unavailable(Exception):
+    """A page still had a server error, a rate limit or a network error after ``MAX_ATTEMPTS`` tries."""
 
 
 def make_session() -> Any:
@@ -108,6 +133,37 @@ def _get(session: Any, url: str, base_url: str) -> Any:
     return None
 
 
+def _is_outage(status: int) -> bool:
+    return status == 429 or 500 <= status < 600
+
+
+def _retry_after(response: Any) -> float:
+    """The server's ``Retry-After`` in seconds (0 when absent or a date), at most ``MAX_RETRY_WAIT``."""
+    value = str((getattr(response, "headers", None) or {}).get("Retry-After", "")).strip()
+    return min(float(value), MAX_RETRY_WAIT) if value.isdigit() else 0.0
+
+
+def _get_patiently(session: Any, url: str, base_url: str, sleep: Callable[[float], None]) -> Any:
+    """``_get``, asked again after an outage. Raises ``_Unavailable`` when every try had one.
+
+    A network error is an ``OSError`` (``requests``' errors are ``OSError`` too).
+    """
+    for wait in (*RETRY_WAITS, None):
+        try:
+            response = _get(session, url, base_url)
+        except OSError:
+            pause = 0.0
+        else:
+            if response is None or not _is_outage(response.status_code):
+                return response
+            pause = _retry_after(response)
+            response.close()
+        if wait is None:
+            raise _Unavailable
+        sleep(max(wait, pause))
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def mirror(
     base_url: str,
     dest: Path,
@@ -129,11 +185,18 @@ def mirror(
     seen = {start[0]}
     written: list[Path] = []
     total = 0
+    unavailable = 0  # pages with an outage after every try: counted, then the mirror fails
     while queue:
         url, rel = queue.popleft()
         if written:
             sleep(delay)
-        response = _get(session, url, base_url)
+        try:
+            response = _get_patiently(session, url, base_url, sleep)
+        except _Unavailable:
+            if not written and url == start[0]:
+                raise MirrorError("the base page did not load") from None
+            unavailable += 1
+            continue
         try:
             if response is None or response.status_code != 200:
                 if not written and url == start[0]:
@@ -159,4 +222,6 @@ def mirror(
             if found is not None and found[0] not in seen:
                 seen.add(found[0])
                 queue.append(found)
+    if unavailable:
+        raise DocsUnavailable(unavailable)
     return sorted(written)

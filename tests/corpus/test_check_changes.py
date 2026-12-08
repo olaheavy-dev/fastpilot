@@ -473,3 +473,18 @@ def test_template_ref_errors_other_than_a_missing_release_fail(cfg):
         LiveProbe(cfg, session=Down({})).template_latest()
     with pytest.raises(RuntimeError, match="tree sha"):
         LiveProbe(cfg, session=FakeSession({TREE: FakeResponse(payload={})})).template_latest()
+
+
+def test_a_docs_outage_fails_check_changes_and_never_reads_as_removed_pages(cfg, previous):
+    """Codex review, PR #105: a page answering 503 must not look like a deleted page to the change count."""
+    from test_docs_mirror import BASE, Page, Site, html
+
+    site = Site({BASE: html("tutorial/first-steps/"), BASE + "tutorial/first-steps/": Page(b"", 503)})
+    live = mirror_probe(cfg, site)
+    live.template_latest = lambda: previous.template_ref
+    live.recent_selection = lambda: frozenset(previous.recent_ids)
+    manifest = run(cfg, previous, live, today=today(1))
+    assert manifest.status == "failed"
+    details = {k: v for k, v in manifest.details.items() if k != "baseline"}
+    assert details == {"reason": "probe-error", "probe": "docs", "error_type": "DocsUnavailable"}
+    assert manifest.counts == {"docs_pages_unavailable": 1}  # a count, never a page path
