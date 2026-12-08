@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     qdrant_url: str = ""
     qdrant_api_key: str = ""
     qdrant_collection: str = "rag_accelerator_capstone_final"
+    # Written by the server's index updater (read-only bind mount); /health reports the tag and time from it.
+    corpus_status_path: str = "/run/fastpilot/corpus/status.json"
 
     # --- LLM: Google Gemini (D5/D8) ---
     google_api_key: str = ""

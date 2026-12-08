@@ -16,6 +16,8 @@ from typing import Any
 from haystack import Document, component, default_from_dict, default_to_dict
 from qdrant_client import QdrantClient, models
 
+from app.components.vector_names import DENSE, SPARSE
+
 logger = logging.getLogger(__name__)
 
 
@@ -76,8 +78,8 @@ class QdrantHybridRetriever:
         response = self.client.query_points(
             collection_name=self.collection_name,
             prefetch=[
-                models.Prefetch(query=query_embedding, using="text-dense", limit=self.dense_prefetch_limit),
-                models.Prefetch(query=sparse_vector, using="text-sparse", limit=self.sparse_prefetch_limit),
+                models.Prefetch(query=query_embedding, using=DENSE, limit=self.dense_prefetch_limit),
+                models.Prefetch(query=sparse_vector, using=SPARSE, limit=self.sparse_prefetch_limit),
             ],
             query=models.FusionQuery(fusion=models.Fusion.RRF),
             limit=self.top_k,

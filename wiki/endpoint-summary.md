@@ -19,7 +19,7 @@ instances). Base URL defaults to `http://localhost:8000`; the frontend reaches i
 | `POST` | `/fix` | Playground | LLM-fix broken code from its traceback → `FixResponse`. |
 | `POST` | `/feedback` | Feedback | Store 👍/👎 + comment; logs an Opik feedback score. |
 | `GET` | `/conversation/{session_id}` | Conversation | Fetch a session's message history. |
-| `GET` | `/health` | Monitoring | Component health (`healthy` / `degraded`), plus `executor` (`runner` / `local`). |
+| `GET` | `/health` | Monitoring | Component health (`healthy` / `degraded`), plus `executor` (`runner` / `local`), the index settings fingerprint and the installed corpus (see below). |
 | `GET` | `/metrics` | Monitoring | Request count, avg latency, cost, cache stats. |
 | `GET` | `/` | General | Service banner + endpoint list. |
 
@@ -30,13 +30,20 @@ QueryRequest   { query: str(1..2000), session_id?: str, use_cache: bool = true }
 QueryResponse  { answer, contexts: ContextItem[], metadata, session_id, msg_id }
 ContextItem    { rank, score, content, metadata }
                metadata { file_path, title, url, category, file_type }  # title/url are human-friendly provenance (see app/formatting.py)
+QueryResponse.metadata  also carries `fallback_used` (bool: true when the fallback model wrote the answer; false for a cache hit) and `collection` (the Qdrant collection that answered). The corpus evaluation reads both.
 AgentRequest   { task: str(1..2000), session_id? }
 ExecuteRequest { code: str(1..100000), session_id }
 ExecuteResult  { ok, exit_code, stdout, stderr, duration_ms, guard? }
 FixRequest     { code, stderr, session_id }   FixResponse { fixed_code, guard? }
 FeedbackRequest{ session_id, msg_id, rating, query, answer, comment, metadata }
-HealthResponse { status, components }          MetricsResponse { total_requests, avg_latency_ms, total_cost_usd, cache_stats }
+HealthResponse { status, components, executor?, index_settings, query_compat, corpus }   MetricsResponse { total_requests, avg_latency_ms, total_cost_usd, cache_stats }
 ```
+
+`/health` fields added by the corpus refresh (see [[corpus-refresh]]):
+
+- `index_settings`: the fingerprint of the index this backend queries (`collection`, `voyage_embed_model`, `voyage_dimension`, `sparse_model`, `fastembed_version`, `dense`, `sparse`, `chunker_version`, `qdrant_version`).
+- `query_compat`: the subset of `index_settings` that must match a corpus version for the backend to query it correctly. The server updater and the evaluation compare this subset only; the other fields are provenance.
+- `corpus`: `{tag, points, checked_at}`. `tag` and `checked_at` come from the updater's status file and are `null` without it; `points` is the collection's point count (0 when the collection is missing).
 
 `models.py` is the **single source of truth** shared by the backend and the frontend SSE
 parser — there is a contract round-trip test guarding it (see [[testing-strategy]]).

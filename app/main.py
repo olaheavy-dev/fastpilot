@@ -36,6 +36,7 @@ from app.augmentations.client_identity import PROXY_KEY_HEADER, client_key
 from app.augmentations.code_executor import get_executor
 from app.augmentations.rate_limit import DAY, MINUTE, Decision, RateLimiter
 from app.augmentations.security import REFUSAL_MESSAGE, get_input_guard
+from app.components.vector_names import query_compat
 from app.config import get_settings
 from app.formatting import source_label, source_title, source_url
 from app.logging_config import configure_logging
@@ -44,6 +45,7 @@ from app.models import (
     ContextItem,
     ConversationMessage,
     ConversationResponse,
+    CorpusHealth,
     ExecuteRequest,
     ExecuteResult,
     FeedbackRequest,
@@ -57,11 +59,13 @@ from app.models import (
 )
 from app.observability import track
 from app.services import (
+    corpus_health,
     get_conversation_service,
     get_query_router,
     get_rag_pipeline,
     get_semantic_cache,
 )
+from app.services.rag_pipeline import generation_fell_back
 
 logger = logging.getLogger("app.main")
 
@@ -313,6 +317,8 @@ async def _run_query(svc: _Services, app: FastAPI, query_text: str, session_id: 
             "is_follow_up": is_follow_up,
             "standalone_query": std_log,
             "trace_id": trace_id,
+            "fallback_used": False,  # no model answered: the cached answer is returned
+            "collection": get_settings().qdrant_collection,
         }
         response = QueryResponse(
             answer=cached["answer"],
@@ -325,7 +331,9 @@ async def _run_query(svc: _Services, app: FastAPI, query_text: str, session_id: 
 
     classification, retrieval = prep["classification"], prep["retrieval"]
     query_type = classification["category"]
+    generation_fell_back.set(False)
     answer = await svc.pipeline.generate(standalone, retrieval.contexts, prep["prompt_messages"])
+    fallback_used = generation_fell_back.get()
     contexts = _format_contexts(retrieval.contexts)
     if use_cache and answer:
         await _cache_set(svc.cache, standalone, answer, contexts, query_type, prep.get("query_embedding"))
@@ -342,6 +350,7 @@ async def _run_query(svc: _Services, app: FastAPI, query_text: str, session_id: 
         standalone_query=std_log,
         start=start,
         cost=cost,
+        fallback_used=fallback_used,
     )
     meta = {
         "cache_hit": False,
@@ -354,6 +363,8 @@ async def _run_query(svc: _Services, app: FastAPI, query_text: str, session_id: 
         "is_follow_up": is_follow_up,
         "standalone_query": std_log,
         "trace_id": trace_id,
+        "fallback_used": fallback_used,  # True when the fallback model wrote the answer
+        "collection": get_settings().qdrant_collection,  # the corpus evaluation checks it scored
         **_confidence_meta(contexts),
     }
     response = QueryResponse(
@@ -829,7 +840,15 @@ def create_app() -> FastAPI:
             runner_ok = await asyncio.to_thread(http.app.state.executor.is_healthy)
             comps["code_runner"] = "healthy" if runner_ok else "degraded"
         status = "healthy" if all(v == "healthy" for v in comps.values()) else "degraded"
-        return HealthResponse(status=status, components=comps, executor="runner" if mode == "runner" else "local")
+        fingerprint, corpus = await asyncio.to_thread(corpus_health.corpus_health, get_settings())
+        return HealthResponse(
+            status=status,
+            components=comps,
+            executor="runner" if mode == "runner" else "local",
+            index_settings=fingerprint,
+            query_compat=query_compat(fingerprint),
+            corpus=CorpusHealth(**corpus),
+        )
 
     @application.get("/metrics", response_model=MetricsResponse, tags=["Monitoring"])
     async def metrics(http: Request):  # noqa: ANN202

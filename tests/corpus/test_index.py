@@ -289,3 +289,128 @@ def test_end_to_end_replaces_the_collection_with_named_vectors(in_memory_qdrant)
 
 def test_the_real_store_class_is_the_one_used():
     assert index.QdrantDocumentStore is QdrantDocumentStore
+
+
+# --- Voyage usage is kept when a later component fails (Codex review, PR #105) ---
+
+
+@pytest.mark.parametrize("failing", ["sparse", "writer"])
+def test_voyage_tokens_are_recorded_even_when_a_later_component_fails(offline, monkeypatch, failing):
+    """Voyage has been paid once the dense embedder returns: a later failure must not lose the tokens."""
+
+    @component
+    class PaidEmbedder:
+        def __init__(self, **kwargs):
+            self.sparse = "progress_bar" in kwargs
+
+        @component.output_types(documents=list[Document], meta=dict)
+        def run(self, documents: list[Document]):
+            if self.sparse:
+                if failing == "sparse":
+                    raise RuntimeError("fastembed down")
+                return {"documents": documents}
+            return {"documents": documents, "meta": {"total_tokens": 777}}
+
+    @component
+    class BrokenWriter:
+        def __init__(self, document_store):
+            pass
+
+        @component.output_types(documents_written=int)
+        def run(self, documents: list[Document]):
+            raise RuntimeError("qdrant down")
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", PaidEmbedder)
+    monkeypatch.setattr(index, "FastembedSparseDocumentEmbedder", PaidEmbedder)
+    if failing == "writer":
+        monkeypatch.setattr(index, "DocumentWriter", BrokenWriter)
+    usage: dict[str, int] = {}
+    with pytest.raises(Exception, match="down"):
+        index.build_index(_two_docs(), qdrant_url="http://q", api_key="k", collection="c", usage=usage)
+    assert usage == {"embed_tokens": 777}
+
+
+def test_a_successful_run_records_the_voyage_tokens_once(offline, monkeypatch):
+    @component
+    class PaidEmbedder:
+        def __init__(self, **kwargs):
+            pass
+
+        @component.output_types(documents=list[Document], meta=dict)
+        def run(self, documents: list[Document]):
+            return {"documents": documents, "meta": {"total_tokens": 55}}
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", PaidEmbedder)
+    usage: dict[str, int] = {}
+    index.build_index(_two_docs(), qdrant_url="http://q", api_key="k", collection="c", usage=usage)
+    assert usage == {"embed_tokens": 55}
+
+
+# --- a Voyage failure partway still charges the batches already billed (coordinator, PR #105) ---
+
+
+class _BatchClient:
+    """Stands in for ``voyageai.Client``: answers ``ok`` batches with 100 tokens each, then raises."""
+
+    def __init__(self, ok: int):
+        self.ok, self.calls = ok, 0
+
+    def embed(self, texts, **kwargs):
+        self.calls += 1
+        if self.calls > self.ok:
+            raise RuntimeError("voyage down")
+        return SimpleNamespace(embeddings=[[0.1] * DIM for _ in texts], total_tokens=100)
+
+
+def _real_voyage(batch_size: int, client: _BatchClient):
+    from haystack_integrations.components.embedders.voyage_embedders import VoyageDocumentEmbedder
+
+    embedder = VoyageDocumentEmbedder(
+        model="voyage-test", api_key=Secret.from_token("test-key"), batch_size=batch_size, progress_bar=False
+    )
+    embedder.client = client
+    return embedder
+
+
+def test_a_voyage_failure_partway_charges_every_batch_already_returned():
+    """Two batches; the second raises. The first batch was billed, so its tokens are recorded."""
+    usage: dict[str, int] = {}
+    client = _BatchClient(ok=1)
+    recorder = index._UsageRecorder(_real_voyage(1, client), usage)
+    with pytest.raises(RuntimeError, match="voyage down"):
+        recorder.run(documents=_two_docs())
+    assert usage == {"embed_tokens": 100}
+    assert recorder.embedder.client is client  # the counting wrapper is removed again
+
+
+def test_every_batch_is_counted_once_on_success():
+    usage: dict[str, int] = {}
+    recorder = index._UsageRecorder(_real_voyage(1, _BatchClient(ok=5)), usage)
+    out = recorder.run(documents=_two_docs())
+    assert usage == {"embed_tokens": 200} and out["meta"]["total_tokens"] == 200
+    again = index._UsageRecorder(_real_voyage(1, _BatchClient(ok=5)), usage)
+    again.run(documents=_two_docs()[:1])
+    assert usage == {"embed_tokens": 100}  # each run reports its own spend; the stage charges it once
+
+
+def test_a_real_voyage_embedder_without_a_client_is_refused_before_anything_is_sent(offline, monkeypatch):
+    """If the integration renamed ``client``, per-batch counting would silently stop: refuse to build instead."""
+    from haystack_integrations.components.embedders.voyage_embedders import VoyageDocumentEmbedder
+
+    class Renamed(VoyageDocumentEmbedder):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.voyage_client = self.__dict__.pop("client")
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", Renamed)
+    with pytest.raises(RuntimeError, match="client"):
+        index.create_hybrid_pipeline(qdrant_url="http://q", api_key="k", collection="c")
+    assert FakeClient.built == [] and FakeClient.events == []
+
+
+def test_the_real_voyage_embedder_is_counted_per_batch(offline, monkeypatch):
+    from haystack_integrations.components.embedders.voyage_embedders import VoyageDocumentEmbedder
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", VoyageDocumentEmbedder)
+    pipeline, _ = index.create_hybrid_pipeline(qdrant_url="http://q", api_key="k", collection="c")
+    assert hasattr(pipeline.get_component("dense_embedder").embedder.client, "embed")
