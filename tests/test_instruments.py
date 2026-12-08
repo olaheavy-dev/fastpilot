@@ -342,3 +342,32 @@ def test_live_judge_answers_with_the_configured_model() -> None:
     ec.load_environment(require=["GOOGLE_API_KEY"])
     out = dj.judge_answer("v1", "What is FastAPI?", "A web framework.", "A Python framework.", ["FastAPI is one."])
     assert out["judge_model"] == get_settings().judge_model
+
+
+def test_call_gemini_json_reports_every_attempt_before_it_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Codex round 3, PR #105: a retry is a request too; ``on_attempt`` runs before each one."""
+    monkeypatch.setattr(ec.time, "sleep", lambda s: None)
+    _install_fake_generator(monkeypatch, ["not json", RuntimeError("boom"), '{"ok": 1}'])
+    attempts: list[int] = []
+    assert ec.call_gemini_json("p", "m", on_attempt=lambda: attempts.append(1)) == {"ok": 1}
+    assert len(attempts) == 3
+
+
+def test_an_on_attempt_error_stops_before_the_request_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A budget stop raised by ``on_attempt`` passes straight through: no request, no retry."""
+    monkeypatch.setattr(ec.time, "sleep", lambda s: None)
+    outcomes = ["not json", '{"ok": 1}']
+    _install_fake_generator(monkeypatch, outcomes)
+    calls: list[int] = []
+
+    class Stop(Exception):
+        pass
+
+    def on_attempt() -> None:
+        calls.append(1)
+        if len(calls) == 2:
+            raise Stop
+
+    with pytest.raises(Stop):
+        ec.call_gemini_json("p", "m", on_attempt=on_attempt)
+    assert outcomes == ['{"ok": 1}']  # the second request was never sent

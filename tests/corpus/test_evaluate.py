@@ -393,7 +393,7 @@ def test_rag_run_charges_the_budget(cfg):
     budget = Budget(cfg)
     run_rag.run(golden(), valid_ids=IDS[:2], base_url="http://new", judge_model="j", budget=budget,
                 **rag_kwargs(None, []))
-    assert budget.spent()["model_calls"] == 2 * (run_rag.ANSWER_CALLS + run_rag.JUDGE_CALLS)
+    assert budget.spent()["model_calls"] == 2 * run_rag.ANSWER_CALLS  # the injected judge sends no request
     assert budget.spent()["usd"] > 0
 
 
@@ -850,7 +850,7 @@ def test_a_judge_or_backend_error_keeps_the_calls_already_made_in_the_spend(cfg)
     kwargs["judge"] = judge
     with pytest.raises(RuntimeError, match="judge down"):
         run_rag.run(golden(), valid_ids=IDS[:2], base_url="http://new", judge_model="j", budget=budget, **kwargs)
-    assert budget.spent()["model_calls"] == 2 * (run_rag.ANSWER_CALLS + run_rag.JUDGE_CALLS)
+    assert budget.spent()["model_calls"] == 2 * run_rag.ANSWER_CALLS  # both answers asked; the fake judge is free
 
     def broken_post(url, payload):
         raise ValueError("not JSON")  # not a requests error, so it is not read as an empty answer
@@ -860,3 +860,95 @@ def test_a_judge_or_backend_error_keeps_the_calls_already_made_in_the_spend(cfg)
         run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="j", budget=budget,
                     **{**rag_kwargs(None, []), "post": broken_post})
     assert budget.spent()["model_calls"] == run_rag.ANSWER_CALLS
+
+
+# --- the judge is charged per API attempt, retries included (Codex round 3, PR #105) ---
+
+
+def _gemini_that_fails_json_once(monkeypatch) -> list[str]:
+    """A fake Gemini behind ``call_gemini_json``: every prompt's first reply is not JSON, the second is."""
+    import sys
+    import types as pytypes
+    from types import SimpleNamespace
+
+    from evaluations.instruments import decomposed_judge
+    from evaluations.instruments import eval_common as ec
+
+    sent: list[str] = []
+    seen: set[str] = set()
+    reply = json.dumps({"claims": ["c"], "verifications": [{"verdict": "supported"}], "criteria": ["x"],
+                        "checks": [{"satisfied": True}]})
+
+    class Generator:
+        def __init__(self, model, generation_kwargs):
+            pass
+
+        def run(self, messages):
+            prompt = messages[0].text
+            sent.append(prompt)
+            if prompt not in seen:
+                seen.add(prompt)
+                return {"replies": [SimpleNamespace(text="not json at all {")]}
+            return {"replies": [SimpleNamespace(text=reply)]}
+
+    module = pytypes.ModuleType("haystack_integrations.components.generators.google_genai")
+    module.GoogleGenAIChatGenerator = Generator
+    monkeypatch.setitem(sys.modules, "haystack_integrations.components.generators.google_genai", module)
+    monkeypatch.setattr(ec.time, "sleep", lambda s: None)
+    monkeypatch.setattr(decomposed_judge.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ec, "repair_json", lambda text: text)  # keep the bad reply bad
+    return sent
+
+
+def test_each_judge_attempt_is_charged_retries_included(cfg, monkeypatch):
+    sent = _gemini_that_fails_json_once(monkeypatch)
+    backends.clear()
+    backends["http://new/query"] = Backend("c")
+    budget = Budget(cfg)
+    kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "judge"}  # the real judge, a fake Gemini
+    run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
+    assert len(sent) == 8  # four judge operations, each answered on its second attempt
+    assert budget.spent()["model_calls"] == run_rag.ANSWER_CALLS + 8
+    assert budget.spent()["usd"] == pytest.approx(0.001 + 8 * run_rag.USD_PER_JUDGE_CALL)
+
+
+def test_judge_retries_that_cross_the_limit_stop_before_the_next_attempt(tmp_path, monkeypatch):
+    sent = _gemini_that_fails_json_once(monkeypatch)
+    backends.clear()
+    backends["http://new/query"] = Backend("c")
+    small = RefreshConfig(work_dir=tmp_path, run_id="run-1", max_model_calls=run_rag.ANSWER_CALLS + 5)
+    budget = Budget(small)
+    kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "judge"}
+    with pytest.raises(BudgetExceeded):
+        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
+    assert len(sent) == 5  # the sixth attempt, which would pass the limit, was never sent
+
+
+def test_a_judge_request_that_keeps_failing_is_charged_for_every_attempt(cfg, monkeypatch):
+    """The real judge, Gemini down: each of ``call_gemini_json``'s four attempts was sent, so each is charged."""
+    import sys
+    import types as pytypes
+
+    from evaluations.instruments import eval_common as ec
+
+    sent: list[int] = []
+
+    class Down:
+        def __init__(self, model, generation_kwargs):
+            pass
+
+        def run(self, messages):
+            sent.append(1)
+            raise RuntimeError("gemini down")
+
+    module = pytypes.ModuleType("haystack_integrations.components.generators.google_genai")
+    module.GoogleGenAIChatGenerator = Down
+    monkeypatch.setitem(sys.modules, "haystack_integrations.components.generators.google_genai", module)
+    monkeypatch.setattr(ec.time, "sleep", lambda s: None)
+    backends.clear()
+    backends["http://new/query"] = Backend("c")
+    budget = Budget(cfg)
+    kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "judge"}
+    with pytest.raises(RuntimeError, match="gemini down"):
+        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
+    assert len(sent) == 4 and budget.spent()["model_calls"] == run_rag.ANSWER_CALLS + 4

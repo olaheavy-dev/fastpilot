@@ -23,9 +23,10 @@ from evaluations import golden as golden_module
 from evaluations.golden import Golden
 
 THRESHOLD = 0.5  # Voyage rerank relevance threshold (the same as the semantic metrics)
-ANSWER_CALLS = 2  # Gemini calls behind one answer (classify and generate); the cost is read from the metadata
-JUDGE_CALLS = 4  # claim extraction and verification, criteria extraction and check
-USD_PER_JUDGE_CALL = 0.003  # an estimate; Task 2.6 Step 5 measures the real figure
+# Gemini calls behind one answer (classify and generate). These run inside the backend container, so their
+# retries cannot be seen from here: the count is an estimate, charged per ask; the cost is read from the metadata.
+ANSWER_CALLS = 2
+USD_PER_JUDGE_CALL = 0.003  # an estimate per judge request (retries included); Task 2.6 Step 5 measures it
 QUERY_TIMEOUT_SECONDS = 180
 
 Post = Callable[[str, dict], dict]
@@ -69,11 +70,16 @@ def does_not_count(body: dict[str, Any]) -> bool:
     return any(meta.get(flag) for flag in flags) or not body.get("contexts")
 
 
-def _default_judge(judge_model: str) -> Judge:
+def _default_judge(judge_model: str, on_attempt: Callable[[], None]) -> Judge:
+    """The v3 judge; ``on_attempt`` runs before every Gemini request it sends, retries included."""
+    from evaluations.instruments import eval_common as ec
     from evaluations.instruments.decomposed_judge import judge_answer
 
+    def call(prompt: str) -> Any:
+        return ec.call_gemini_json(prompt, judge_model, on_attempt=on_attempt)
+
     def judge(question: str, answer: str, reference: str, contexts: list[str]) -> dict:
-        return judge_answer("v3", question, answer, reference, contexts, judge_model=judge_model)
+        return judge_answer("v3", question, answer, reference, contexts, call=call, judge_model=judge_model)
 
     return judge
 
@@ -105,7 +111,11 @@ def run(
     post = post or http_post
     references = golden_module.reference_answers(golden)  # fails clearly without the private full file
     questions = golden_module.by_id(golden)
-    judge = judge or _default_judge(judge_model)
+    def charge_judge_attempt() -> None:
+        # one Gemini request, charged before it is sent (a retry too): the call limit holds at the request level
+        budget.charge(model_calls=1, usd=USD_PER_JUDGE_CALL)
+
+    judge = judge or _default_judge(judge_model, charge_judge_attempt)  # an injected judge charges for itself
     coverage = coverage or _default_coverage()
     results: dict[str, QScore] = {}
     collections: set[str] = set()
@@ -127,7 +137,6 @@ def run(
                 raise EvaluationContaminated(f"evaluation contaminated at {qid}")
         collections.add(str(meta.get("collection") or ""))
         contexts = [c.get("content", "") for c in body["contexts"]]
-        budget.charge(model_calls=JUDGE_CALLS, usd=JUDGE_CALLS * USD_PER_JUDGE_CALL)
         judged = judge(question, body["answer"], references[qid], contexts)
         results[qid] = QScore(
             faithfulness=float(judged["faithfulness"]),

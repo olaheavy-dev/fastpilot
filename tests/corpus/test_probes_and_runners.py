@@ -93,11 +93,24 @@ def test_the_default_judge_and_coverage_wrap_the_instruments(monkeypatch):
     calls = {}
     monkeypatch.setattr(
         "evaluations.instruments.decomposed_judge.judge_answer",
-        lambda version, q, a, r, c, judge_model=None: calls.setdefault("judge", (version, judge_model)) or {},
+        lambda version, q, a, r, c, call=None, judge_model=None: calls.setdefault("judge", (version, judge_model, call))
+        or {},
     )
-    judge = run_rag._default_judge("model-x")
+    attempts: list[int] = []
+    judge = run_rag._default_judge("model-x", lambda: attempts.append(1))
     judge("q", "a", "r", ["c"])
-    assert calls["judge"] == ("v3", "model-x")
+    version, model, call = calls["judge"]
+    assert (version, model) == ("v3", "model-x")
+    sent: list[tuple] = []
+
+    def fake_gemini(prompt, model, on_attempt=None):
+        on_attempt()
+        sent.append((prompt, model))
+        return {}
+
+    monkeypatch.setattr("evaluations.instruments.eval_common.call_gemini_json", fake_gemini)
+    call("p")
+    assert sent == [("p", "model-x")] and attempts == [1]  # the judge's requests go through the attempt hook
 
     monkeypatch.setattr("evaluations.instruments.eval_common.voyage_client", lambda: "client")
     monkeypatch.setattr(

@@ -50,7 +50,11 @@ flowchart TD
     I --> J[notice issue<br/>stale-question issues<br/>retention]
 ```
 
-Every model call is charged to the budget before it is sent, so a call that fails is counted too. Every stage
+Every model request is charged to the budget before it is sent, retries included, so a request that fails is
+counted too and a limit stops the run before the request that would pass it. The categoriser and the
+golden-health judge send one request per call (SDK retries off); the evaluation judge charges each attempt of
+its JSON retry loop. The backend's own Gemini calls for an answer happen inside its container, so they are an
+estimate: 2 calls per ask, with the dollars read from the answer. Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
 process (or a retry) carries the total forward and the budget holds across pieces.
 

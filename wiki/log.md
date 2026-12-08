@@ -12,6 +12,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Docs mirror:** only 404 and 410 mean "page gone". 5xx, 429 and network errors (a dropped connection mid-page included) are tried three times, and one that lasts stops the crawl at once; those, and any other error such as 403, then fail the stage (`docs-unavailable`, a page count) or check-changes (`probe-error`). Before, an outage or a blocked crawler read as removed pages.
 - **Thread selection:** a recent pick that is also an all-time pick is replaced from the recent window first; old threads fill only what is left. The probe's `recent_ids` are unchanged.
 - **Codex round 2:** each Gemini call (categoriser, golden-health judge, evaluation answers and judge) is charged before it is sent, so a model or network error keeps every call made in the failed manifest's spend. Publish refuses a run made with `--bootstrap-baseline` (`bootstrap-decision`), closing the `--until decide` then `--stage publish --publish` route.
+- **Codex round 3:** the evaluation judge's retries were not charged (4 calls per question were recorded, whatever the retries). Each Gemini request is now charged before it is sent, retries included; the fixed 4-call lump sum is gone. The categoriser and golden-health judge turn SDK retries off, so one call is one request. Answers from the backend stay an estimate (2 calls per ask).
 - **Pages touched:** [[corpus-refresh]].
 
 ---

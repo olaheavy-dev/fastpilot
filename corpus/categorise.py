@@ -308,6 +308,7 @@ def categorise_documents(
 def gemini_call(model: str, api_key: str | None = None) -> Callable[[str], str]:
     """A ``call`` that sends the prompt to a Gemini model at temperature 0 and returns its text.
 
+    Each call is exactly one request (SDK retries off), so a caller that charges per call counts every request.
     The key defaults to ``Settings.google_api_key`` (the ``GOOGLE_API_KEY`` setting). Not used in the
     hermetic tests; the live tests cover it.
     """
@@ -316,7 +317,10 @@ def gemini_call(model: str, api_key: str | None = None) -> Callable[[str], str]:
 
     from app.config import get_settings
 
-    client = genai.Client(api_key=api_key or get_settings().google_api_key)
+    # One request per call, never an SDK retry inside it: the build and golden-health charge the budget once per
+    # call, before it is sent, so a hidden retry would be an uncounted request (Codex round 3, PR #105).
+    single = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
+    client = genai.Client(api_key=api_key or get_settings().google_api_key, http_options=single)
     config = types.GenerateContentConfig(temperature=0)
 
     def call(prompt: str) -> str:

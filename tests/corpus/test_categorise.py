@@ -401,3 +401,26 @@ def test_every_valid_answer_is_handed_to_on_answer_as_it_arrives():
             on_answer=lambda key, category: saved.append((key, category)),
         )
     assert saved == [(sha("a"), "routing"), (sha("b"), "database")]
+
+
+def test_the_gemini_call_sends_one_request_per_call(monkeypatch):
+    """Codex round 3, PR #105: the build and golden-health charge per call, so the SDK must not retry inside one."""
+    from types import SimpleNamespace
+
+    from google import genai
+    from google.genai import types
+
+    made: list[dict] = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            made.append(kwargs)
+            self.models = SimpleNamespace(generate_content=lambda **kw: SimpleNamespace(text="routing"))
+
+    monkeypatch.setattr(genai, "Client", Client)
+    from corpus import categorise
+
+    call = categorise.gemini_call("m", api_key="k")
+    assert call("prompt") == "routing"
+    options = made[0]["http_options"]
+    assert isinstance(options, types.HttpOptions) and options.retry_options.attempts == 1
