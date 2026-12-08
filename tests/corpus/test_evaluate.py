@@ -952,3 +952,75 @@ def test_a_judge_request_that_keeps_failing_is_charged_for_every_attempt(cfg, mo
     with pytest.raises(RuntimeError, match="gemini down"):
         run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
     assert len(sent) == 4 and budget.spent()["model_calls"] == run_rag.ANSWER_CALLS + 4
+
+
+# --- several asks per question (#109) ------------------------------------------------------------------------------
+
+
+def test_rag_asks_average_per_question(cfg):
+    backend = Backend("c")
+    scores = iter([0.9, 0.6, 0.9])
+
+    def judge(question, answer, reference, contexts):
+        return {"faithfulness": next(scores), "completeness": 0.8}
+
+    result = run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://x", judge_model="j", budget=Budget(cfg),
+                         post=backend, judge=judge, coverage=lambda r, c: 0.9, asks=3)
+    assert result.per_question[IDS[0]].faithfulness == pytest.approx(0.8)
+    assert len(result.per_ask[IDS[0]]) == 3
+    assert backend.asked == [f"question {IDS[0]}"] * 3
+
+
+def test_rag_asks_default_is_one(cfg):
+    backend = Backend("c")
+    kwargs = {**rag_kwargs(None, []), "post": backend}
+    run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg), **kwargs)
+    assert len(backend.asked) == len(IDS)
+
+
+def test_rag_asks_retry_each_ask_once(cfg):
+    q = f"question {IDS[0]}"
+    answers = []
+
+    class SecondAskFallsBack(Backend):
+        def __call__(self, url, payload):
+            body = super().__call__(url, payload)
+            if len(self.asked) == 2:  # the second ask uses the fallback model once
+                body["metadata"]["fallback_used"] = True
+            return body
+
+    backend = SecondAskFallsBack("c")
+    kwargs = {**rag_kwargs(None, answers), "post": backend}
+    result = run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://x", judge_model="j", budget=Budget(cfg),
+                         asks=3, **kwargs)
+    assert backend.asked == [q] * 4 and len(answers) == 3 and len(result.per_ask[IDS[0]]) == 3
+
+
+def test_rag_asks_an_ask_that_fails_twice_contaminates(cfg):
+    class SecondAskAlwaysFallsBack(Backend):
+        def __call__(self, url, payload):
+            body = super().__call__(url, payload)
+            if len(self.asked) >= 2:
+                body["metadata"]["fallback_used"] = True
+            return body
+
+    kwargs = {**rag_kwargs(None, []), "post": SecondAskAlwaysFallsBack("c")}
+    with pytest.raises(EvaluationContaminated):
+        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://x", judge_model="j", budget=Budget(cfg),
+                    asks=3, **kwargs)
+
+
+def test_rag_asks_charge_each_ask(tmp_path):
+    small = RefreshConfig(work_dir=tmp_path, run_id="run-1", max_model_calls=3 * run_rag.ANSWER_CALLS)
+    backend = Backend("c")
+    kwargs = {**rag_kwargs(None, []), "post": backend}
+    with pytest.raises(BudgetExceeded):
+        run_rag.run(golden(), valid_ids=IDS[:2], base_url="http://x", judge_model="j", budget=Budget(small),
+                    asks=3, **kwargs)
+    assert len(backend.asked) == 3  # the fourth ask was never sent
+
+
+def test_rag_asks_rejects_zero(cfg):
+    with pytest.raises(ValueError):
+        run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg),
+                    asks=0, **rag_kwargs(None, []))

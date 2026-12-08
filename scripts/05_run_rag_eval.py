@@ -35,21 +35,24 @@ GATE = 0.90
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--base-url", default=os.environ.get("FASTPILOT_EVAL_URL", "http://localhost:8000"))
+    parser.add_argument("--asks", type=int, default=1, help="asks per question, averaged (the refresh uses 3)")
     args = parser.parse_args(argv)
     ec.load_environment(require=["GOOGLE_API_KEY", "VOYAGE_API_KEY"])
     gold = golden_set.load_with_env_full()
     golden_set.reference_answers(gold)  # stops here, clearly, without the full file
     settings = get_settings()
     ids = [q["id"] for q in gold.questions]
-    print(f"Asking {len(ids)} golden questions at {args.base_url} (cache off)…")
+    print(f"Asking {len(ids)} golden questions at {args.base_url} (cache off, {args.asks} ask(s) each)…")
     result = run_rag.run(
-        gold, valid_ids=ids, base_url=args.base_url, judge_model=settings.judge_model, budget=run_rag.NoBudget()
+        gold, valid_ids=ids, base_url=args.base_url, judge_model=settings.judge_model, budget=run_rag.NoBudget(),
+        asks=args.asks,
     )
     agg = run_rag.aggregate(result)
     delta = baseline_delta(agg, BASELINE, BASELINE_JUDGE_MODEL, settings.judge_model)
     summary = {
         "method": "production_parity: v3 decomposed judge + Voyage semantic, via POST /query (cache off)",
         "n": len(ids),
+        "asks": args.asks,
         "model": settings.llm_model,
         "fallback_model": settings.llm_fallback_model,
         "judge_model": settings.judge_model,

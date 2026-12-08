@@ -14,7 +14,7 @@ Errors carry question ids only, never question or answer text.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 import requests
@@ -54,8 +54,18 @@ class QScore:
 
 @dataclass(frozen=True)
 class RagResult:
-    per_question: dict[str, QScore]
+    per_question: dict[str, QScore]  # the mean of the question's asks
     collection: str
+    per_ask: dict[str, list[QScore]] = field(default_factory=dict)  # every ask's own score (#109)
+
+
+def _mean(scores: list[QScore]) -> QScore:
+    n = len(scores)
+    return QScore(
+        faithfulness=sum(s.faithfulness for s in scores) / n,
+        coverage=sum(s.coverage for s in scores) / n,
+        completeness=sum(s.completeness for s in scores) / n,
+    )
 
 
 def http_post(url: str, payload: dict) -> dict:
@@ -106,8 +116,15 @@ def run(
     post: Post | None = None,
     judge: Judge | None = None,
     coverage: Coverage | None = None,
+    asks: int = 1,
 ) -> RagResult:
-    """Ask and score every question of ``valid_ids`` against ``base_url``. ``BudgetExceeded`` is not caught."""
+    """Ask and score every question of ``valid_ids`` against ``base_url``. ``BudgetExceeded`` is not caught.
+
+    Each question is asked ``asks`` times (fresh answers, cache off); its score is the mean of its asks. The
+    refresh asks 3 times, because the answers vary as much as the judge does (#109, measured 8 Dec 2026).
+    """
+    if asks < 1:
+        raise ValueError("asks must be at least 1")
     post = post or http_post
     references = golden_module.reference_answers(golden)  # fails clearly without the private full file
     questions = golden_module.by_id(golden)
@@ -118,34 +135,41 @@ def run(
     judge = judge or _default_judge(judge_model, charge_judge_attempt)  # an injected judge charges for itself
     coverage = coverage or _default_coverage()
     results: dict[str, QScore] = {}
+    per_ask: dict[str, list[QScore]] = {}
     collections: set[str] = set()
     for qid in valid_ids:
         question = questions[qid]["question"]
-        for attempt in (1, 2):
-            # Calls are charged before they are sent, so any failure leaves them in the spend (a failed request
-            # may still have been billed); the dollars come from the answer, once there is one.
-            budget.charge(model_calls=ANSWER_CALLS)
-            try:
-                body = post(f"{base_url}/query", {"query": question, "use_cache": False})
-            except requests.RequestException:  # a 5xx or a dropped connection is not a score
-                body = {}
-            meta = body.get("metadata") or {}
-            budget.charge(usd=float(meta.get("cost_usd") or 0.0))
-            if not does_not_count(body):
-                break
-            if attempt == 2:
-                raise EvaluationContaminated(f"evaluation contaminated at {qid}")
-        collections.add(str(meta.get("collection") or ""))
-        contexts = [c.get("content", "") for c in body["contexts"]]
-        judged = judge(question, body["answer"], references[qid], contexts)
-        results[qid] = QScore(
-            faithfulness=float(judged["faithfulness"]),
-            coverage=float(coverage(references[qid], contexts)),
-            completeness=float(judged["completeness"]),
-        )
+        scored: list[QScore] = []
+        for _ in range(asks):
+            for attempt in (1, 2):
+                # Calls are charged before they are sent, so any failure leaves them in the spend (a failed request
+                # may still have been billed); the dollars come from the answer, once there is one.
+                budget.charge(model_calls=ANSWER_CALLS)
+                try:
+                    body = post(f"{base_url}/query", {"query": question, "use_cache": False})
+                except requests.RequestException:  # a 5xx or a dropped connection is not a score
+                    body = {}
+                meta = body.get("metadata") or {}
+                budget.charge(usd=float(meta.get("cost_usd") or 0.0))
+                if not does_not_count(body):
+                    break
+                if attempt == 2:
+                    raise EvaluationContaminated(f"evaluation contaminated at {qid}")
+            collections.add(str(meta.get("collection") or ""))
+            contexts = [c.get("content", "") for c in body["contexts"]]
+            judged = judge(question, body["answer"], references[qid], contexts)
+            scored.append(
+                QScore(
+                    faithfulness=float(judged["faithfulness"]),
+                    coverage=float(coverage(references[qid], contexts)),
+                    completeness=float(judged["completeness"]),
+                )
+            )
+        results[qid] = _mean(scored)
+        per_ask[qid] = scored
     if len(collections) != 1 or "" in collections:
         raise CollectionMismatch("the answers did not report one collection")
-    return RagResult(per_question=results, collection=collections.pop())
+    return RagResult(per_question=results, collection=collections.pop(), per_ask=per_ask)
 
 
 class NoBudget:
