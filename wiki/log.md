@@ -11,6 +11,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Index:** Voyage tokens are counted batch by batch as Voyage answers, so a failure on a later Voyage batch, in FastEmbed or in Qdrant still charges every billed batch, and the retry starts from them (R8).
 - **Docs mirror:** only 404 and 410 mean "page gone". 5xx, 429 and network errors (a dropped connection mid-page included) are tried three times, and one that lasts stops the crawl at once; those, and any other error such as 403, then fail the stage (`docs-unavailable`, a page count) or check-changes (`probe-error`). Before, an outage or a blocked crawler read as removed pages.
 - **Thread selection:** a recent pick that is also an all-time pick is replaced from the recent window first; old threads fill only what is left. The probe's `recent_ids` are unchanged.
+- **Codex round 2:** each Gemini call (categoriser, golden-health judge, evaluation answers and judge) is charged before it is sent, so a model or network error keeps every call made in the failed manifest's spend. Publish refuses a run made with `--bootstrap-baseline` (`bootstrap-decision`), closing the `--until decide` then `--stage publish --publish` route.
 - **Pages touched:** [[corpus-refresh]].
 
 ---

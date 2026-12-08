@@ -282,8 +282,8 @@ def test_the_flag_reaches_every_stage_and_goes_with_stage_runs_only(tmp_path, mo
             refresh.parse_args(["--bootstrap-baseline", *mode])
 
 
-def test_a_run_with_the_flag_reaches_decide_and_applies_the_floors(tmp_path, monkeypatch):
-    """C2 end to end through the runner: nothing published, golden-health and decide are the real adapters."""
+def _register_bootstrap_run(monkeypatch) -> None:
+    """Fake stages up to evaluate; golden-health and decide are the real adapters; nothing is published."""
     monkeypatch.setattr(refresh, "_STAGE_FUNCS", {})
 
     def check(ctx):
@@ -310,8 +310,46 @@ def test_a_run_with_the_flag_reaches_decide_and_applies_the_floors(tmp_path, mon
         refresh.register_stage(name, fn)
     monkeypatch.setattr(golden_health, "load_golden", lambda: make_golden())
     monkeypatch.setattr(check_changes, "open_store", lambda: FakeStore())
+
+
+def test_a_run_with_the_flag_reaches_decide_and_applies_the_floors(tmp_path, monkeypatch):
+    """C2 end to end through the runner: nothing published, golden-health and decide are the real adapters."""
+    _register_bootstrap_run(monkeypatch)
     argv = ["--work-dir", str(tmp_path), "--run-id", "run-1", "--until", "decide"]
     assert refresh.main([*argv, "--bootstrap-baseline"]) == 0
     assert manifests.read("decide", tmp_path).details["bootstrap_baseline"] is True
     assert refresh.main(argv) == 1  # the same run without the flag fails closed at golden-health
     assert manifests.read("golden-health", tmp_path).details["reason"] == "no-previous-corpus"
+
+
+def test_a_bootstrap_decision_cannot_be_published_by_a_later_publish_stage(tmp_path, monkeypatch):
+    """Codex round 2, PR #105: ``--bootstrap-baseline --until decide``, then ``--stage publish --publish`` with the
+    same work dir and run id. The command line refuses the flag with ``--publish``; the gate must refuse too."""
+    from corpus.issues import KNOWN_REASONS
+    from corpus.stages import publish
+
+    _register_bootstrap_run(monkeypatch)
+    refresh.register_stage("publish", publish.stage)
+    store = FakeStore()
+    monkeypatch.setattr(publish, "open_write_store", lambda: store)
+    monkeypatch.setattr(publish.GitHubIssues, "from_env", classmethod(lambda cls: None))
+    base = ["--work-dir", str(tmp_path), "--run-id", "run-1"]
+    assert refresh.main([*base, "--bootstrap-baseline", "--until", "decide"]) == 0
+    assert refresh.main([*base, "--stage", "publish", "--publish"]) == 1
+    refused = manifests.read("publish", tmp_path)
+    assert refused.status == "failed" and refused.details["reason"] == "bootstrap-decision"
+    assert "bootstrap-decision" in KNOWN_REASONS
+    assert store.objects == {} and store.deleted == []  # nothing claimed, uploaded or listed
+
+
+def test_the_publish_gate_refuses_a_bootstrap_golden_health_too(tmp_path):
+    """A decide manifest without the mark, after a bootstrap golden-health, is refused as well."""
+    from corpus.stages import publish
+
+    cfg = RefreshConfig(work_dir=tmp_path, run_id="run-1")
+    for name in ("build", "index", "evaluate", "decide"):
+        manifests.write(Manifest(name, "run-1", "ok", details={}), tmp_path)
+    manifests.write(Manifest("golden-health", "run-1", "ok", details={"bootstrap_baseline": True}), tmp_path)
+    store = FakeStore()
+    refused = publish.run(cfg, store=store, gh=None)
+    assert refused.details["reason"] == "bootstrap-decision" and store.objects == {}

@@ -43,7 +43,7 @@ KNOWN_REASONS = frozenset(
         "floor-coverage", "floor-agent", "no-baseline", "missing-score", "rerun-missing", "regression",
         "version exists", "upload-mismatch", "index-conflict", "snapshot-changed", "store-error", "missing-input",
         "bad-tag", "unknown-tag", "not-published", "only-published-version", "baseline-gone", "baseline-moved",
-        "already-published", "qdrant-key-missing", "docs-unavailable",
+        "already-published", "qdrant-key-missing", "docs-unavailable", "bootstrap-decision",
     }
 )  # fmt: skip
 STALE_REASONS = frozenset(

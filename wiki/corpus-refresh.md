@@ -50,7 +50,8 @@ flowchart TD
     I --> J[notice issue<br/>stale-question issues<br/>retention]
 ```
 
-Every stage records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
+Every model call is charged to the budget before it is sent, so a call that fails is counted too. Every stage
+records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
 process (or a retry) carries the total forward and the budget holds across pieces.
 
 ## Running it locally
@@ -65,7 +66,7 @@ uv run --frozen python -m corpus.refresh [flags]
 | `--until <stage>` | Run the stages up to and including this one. |
 | `--stage <stage>` | Run only this stage. Earlier manifests must already be `ok` for the same `--run-id`. |
 | `--publish` | Really publish. Without it, publish only writes `<work-dir>/publish/report.json`. |
-| `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. The command line refuses it with `--publish`, when `GITHUB_ACTIONS=true`, and as an abbreviation (`--bootstrap-b`). |
+| `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. The command line refuses it with `--publish`, when `GITHUB_ACTIONS=true`, and as an abbreviation (`--bootstrap-b`). Publish also refuses a run made with it (`bootstrap-decision`), so a later `--stage publish --publish` on the same run cannot publish it. |
 | `--rollback <tag>` | Mark one version `rolled-back` in `index.json` (needs the write token). Touches no file. Refuses an unknown tag or the only `published` version. |
 | `--report-failure` | Open or update the one failure issue and copy the manifests to `runs/<run-id>/`. |
 | `--work-dir <path>` | Where manifests and build output go (default `.corpus-work`). |
@@ -98,6 +99,7 @@ and an error type or reason code to the console.
   - `already-published`: the newest entry already has this run's snapshot hash (a rerun after the index write).
   - `settings-migration`: a query-compatibility field differs from the baseline (see below).
   - `budget`: a spend limit was crossed (Gemini calls, Gemini dollars or Voyage tokens; the defaults in `corpus/config.py` are placeholders until the measured run).
+  - `bootstrap-decision`: publish found a golden-health or decide manifest made with `--bootstrap-baseline` (local only, never published).
   - `docs-unavailable`: fetch could not load some docs pages: an answer other than 200, 404 or 410 (server errors, rate limits and network errors after three tries). The manifest counts them in `docs_pages_unavailable`. Run again later.
   - `evaluation contaminated`: an answer hit a rate limit, used the fallback model, had no contexts, or came from the wrong collection, and a second ask did the same.
 - **Create-only version files, conditional index writes.** publish claims `corpus/<tag>/`, writes each file create-only, and reads each back to compare its SHA-256. A file that exists fails the run and nothing is deleted. `index.json` is written last, conditional on the ETag read before (`If-Match`); a conflict fails the run and nothing is retried. After the index write nothing can fail the run: errors become warning codes.

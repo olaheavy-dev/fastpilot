@@ -24,8 +24,10 @@ opens or updates one issue from fixed templates (stage name and reason codes onl
 
 Before anything is written, publish refuses (and changes nothing) when the newest ``index.json`` entry already
 has this run's snapshot hash (``already-published``: a rerun after the index write) or when the newest published
-version is no longer the baseline check-changes pinned (``baseline-moved``). The freshness-probe results come from
-the evaluate manifest, so publish holds no model key and builds no retriever.
+version is no longer the baseline check-changes pinned (``baseline-moved``). It also refuses a run whose
+golden-health or decide manifest records ``bootstrap_baseline: true`` (``bootstrap-decision``): that flag is
+local only, and a later ``--stage publish --publish`` on the same run must not get round the command line. The
+freshness-probe results come from the evaluate manifest, so publish holds no model key and builds no retriever.
 
 Without ``--publish`` the stage only writes ``<work_dir>/publish/report.json`` and reports what it would do.
 Manifests hold ids, counts and codes only; never corpus text.
@@ -103,6 +105,9 @@ def open_read_store() -> CorpusStore:
     from corpus.stages.check_changes import open_store
 
     return open_store()
+
+
+BOOTSTRAP_MARKED = ("golden-health", "decide")  # the stages that record ``bootstrap_baseline: true``
 
 
 def _failed(stage: str, run_id: str, reason: str, **details: Any) -> Manifest:
@@ -216,6 +221,10 @@ def run(
         return _failed(STAGE, cfg.run_id, "missing-input")
     if found["decide"].status != "ok":
         return _failed(STAGE, cfg.run_id, "gate")
+    if any(found[name].details.get("bootstrap_baseline") is True for name in BOOTSTRAP_MARKED):
+        # a --bootstrap-baseline run is local only: the command line refuses it with --publish, and a later
+        # ``--stage publish --publish`` on the same run must not get round that (fails before any claim or upload)
+        return _failed(STAGE, cfg.run_id, "bootstrap-decision")
     try:
         ref = previous_module.pinned_baseline(cfg.work_dir, cfg.run_id)
     except previous_module.BaselineGone:
