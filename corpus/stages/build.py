@@ -46,8 +46,8 @@ from app.components.vector_names import UNKNOWN, index_settings, provenance_only
 from app.config import get_settings
 from corpus import build as documents_build
 from corpus import manifest as manifests
-from corpus.budget import Budget, BudgetExceeded
-from corpus.categorise import CATEGORIES, THREAD_SOURCES, CategoriseError, categorise_documents, prompt_fingerprint
+from corpus.budget import Budget
+from corpus.categorise import CATEGORIES, THREAD_SOURCES, categorise_documents, prompt_fingerprint
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
@@ -295,7 +295,8 @@ def run(
 ) -> Manifest:
     """Process, redact, categorise and check; ``ok`` with ``documents.jsonl`` written, else ``failed``.
 
-    ``call`` is the model call for the categoriser (tests pass a fake) and its calls are charged to ``budget``.
+    ``call`` is the model call for the categoriser (tests pass a fake); each call is charged to ``budget`` as it is
+    sent, so a failure of any kind leaves every call made in the spend.
     A budget crossing raises ``BudgetExceeded``, which the runner turns into a failed "budget" run.
     """
     fetch_details = _fetch_details(cfg)
@@ -317,19 +318,20 @@ def run(
         failures.append({"check": "missing-fields", "documents": len(missing)})
 
     allowed = max(0, cfg.max_model_calls - int(budget.spent()["model_calls"]))
-    try:
-        result = categorise_documents(
-            [categoriser_input(d) for d in docs],
-            call=call,
-            cache=cache,
-            max_calls=allowed,
-            on_answer=_answer_saver(cache_path(cfg), fingerprint),  # each answer is on disk before the next call
-        )
-    except (BudgetExceeded, CategoriseError) as error:
-        with contextlib.suppress(BudgetExceeded):  # the calls were made; record them, then fail as before
-            budget.charge(model_calls=error.calls)
-        raise
-    budget.charge(model_calls=result.calls)
+
+    def charged(prompt: str) -> str:
+        # Charged before it is sent: a call that then fails (a network or API error) may still have been billed,
+        # and whatever ends the stage, the budget already holds every call made (R8 carries it to a retry).
+        budget.charge(model_calls=1)
+        return call(prompt)
+
+    result = categorise_documents(
+        [categoriser_input(d) for d in docs],
+        call=charged,
+        cache=cache,
+        max_calls=allowed,  # stops before the call that would pass the limit (BudgetExceeded, ruling R1)
+        on_answer=_answer_saver(cache_path(cfg), fingerprint),  # each answer is on disk before the next call
+    )
 
     category_counts = dict(sorted(Counter(result.categories[d.meta["content_sha256"]] for d in docs).items()))
     rebaseline = category_rebaseline(previous)

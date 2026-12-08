@@ -171,7 +171,8 @@ def make_judge(
     model: Callable[[str], str],
     budget: Budget,
 ) -> STILL_TRUE:
-    """A ``still_true`` that asks ``model`` and charges one model call each. It needs the private full golden file.
+    """A ``still_true`` that asks ``model`` and charges one model call each, before it is sent (so a call that
+    fails is in the spend too). It needs the private full golden file.
 
     The judge sees every source of the question that is in the new corpus (changed or not), so an unchanged
     supporting source is not missing. With no text at all it asks nothing and answers False.
@@ -184,8 +185,9 @@ def make_judge(
         texts = {p: t for p in cited[question_id] if (t := text_of(p)) is not None}
         if not texts:
             return False
-        reply = model(judge_prompt(questions[question_id]["question"], answer, texts))
-        budget.charge(model_calls=1)
+        prompt = judge_prompt(questions[question_id]["question"], answer, texts)
+        budget.charge(model_calls=1)  # before the call: one that then fails may still have been billed
+        reply = model(prompt)
         return reply.strip().upper().startswith("YES")
 
     return still_true

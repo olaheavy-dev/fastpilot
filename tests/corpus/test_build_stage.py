@@ -178,6 +178,43 @@ def test_a_build_stopped_by_budget_keeps_its_answers_for_the_retry(cfg):
     assert saved.exists()  # a later build does not delete it
 
 
+def test_a_model_error_keeps_the_calls_already_made_in_the_spend(cfg, monkeypatch):
+    """Codex round 2, PR #105: two answers, then Gemini raises. All three calls were sent (the third may have
+    been billed), so the failed manifest's spend counts 3 and the retry starts from 3 (R8)."""
+    fetch_ok(cfg)
+    manifests.write(Manifest(stage="check-changes", run_id=cfg.run_id, status="ok"), cfg.work_dir)
+    manifests.write(Manifest(stage="validate", run_id=cfg.run_id, status="ok"), cfg.work_dir)
+    attempts: list[float] = []
+
+    class Breaks(Gemini):
+        def __call__(self, prompt: str) -> str:
+            if len(self.prompts) == 2:
+                self.prompts.append(prompt)
+                raise RuntimeError("gemini down")
+            return super().__call__(prompt)
+
+    def stage(ctx):
+        attempts.append(ctx.budget.spent()["model_calls"])
+        return build_stage.run(ctx.cfg, None, call=Breaks(), budget=ctx.budget, cache={})
+
+    monkeypatch.setattr(refresh, "_STAGE_FUNCS", {**refresh._STAGE_FUNCS, "build": stage})
+    argv = ["--work-dir", str(cfg.work_dir), "--run-id", cfg.run_id, "--stage", "build"]
+    assert refresh.main(argv) == 1
+    failed = manifests.read("build", cfg.work_dir)
+    assert failed.details["reason"] == "error" and failed.details["spent"]["model_calls"] == 3
+    assert refresh.main(argv) == 1
+    assert attempts == [0, 3]
+    assert manifests.read("build", cfg.work_dir).details["spent"]["model_calls"] == 6
+
+
+def test_the_build_charges_each_call_once(cfg):
+    fetch_ok(cfg)
+    budget = Budget(cfg)
+    gemini = Gemini("routing")
+    manifest = build(cfg, call=gemini, budget=budget)
+    assert manifest.counts["model_calls"] == len(gemini.prompts) == budget.spent()["model_calls"]
+
+
 def test_saved_answers_with_a_bad_line_or_unknown_category_are_skipped(tmp_path):
     path = tmp_path / "c.jsonl"
 

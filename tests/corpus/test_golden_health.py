@@ -372,3 +372,17 @@ def test_judge_prompt_marks_the_sources_as_quoted_material():
     # the quoted text cannot close or reopen the block: exactly one opening and one closing tag remain
     assert prompt.count("<context>") == 1 and prompt.count("</context>") == 1
     assert prompt.index("</context>") < prompt.index("Reply with YES or NO only")
+
+
+def test_a_judge_call_that_raises_is_still_charged(cfg):
+    """Codex round 2, PR #105: the request was sent and may have been billed, so it is in the spend."""
+    golden = Golden(make_golden(1).questions, "g" * 64, {"Q1": "answer"})
+
+    def broken(prompt: str) -> str:
+        raise RuntimeError("gemini down")
+
+    budget = Budget(cfg)
+    judge = golden_health.make_judge(golden, lambda p: "text", broken, budget)
+    with pytest.raises(RuntimeError, match="gemini down"):
+        judge("Q1", ["github_issue::1"])
+    assert budget.spent()["model_calls"] == 1

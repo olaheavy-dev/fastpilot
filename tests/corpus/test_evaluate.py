@@ -830,3 +830,33 @@ def test_make_retriever_embeds_searches_and_charges_the_budget(monkeypatch):
     retrieve = evaluate.make_retriever("http://q", "", budget)
     assert retrieve("a question of some length") == ["official_docs::a"]
     assert budget.spent()["embed_tokens"] > 0
+
+
+def test_a_judge_or_backend_error_keeps_the_calls_already_made_in_the_spend(cfg):
+    """Codex round 2, PR #105: any exception leaves every call sent in the budget, the failing one included."""
+    backends.clear()
+    backends["http://new/query"] = Backend("c")
+    budget = Budget(cfg)
+    judged: list[str] = []
+    kwargs = rag_kwargs(None, judged)
+    good_judge = kwargs["judge"]
+
+    def judge(question, answer, reference, contexts):
+        if judged:
+            judged.append(answer)
+            raise RuntimeError("judge down")
+        return good_judge(question, answer, reference, contexts)
+
+    kwargs["judge"] = judge
+    with pytest.raises(RuntimeError, match="judge down"):
+        run_rag.run(golden(), valid_ids=IDS[:2], base_url="http://new", judge_model="j", budget=budget, **kwargs)
+    assert budget.spent()["model_calls"] == 2 * (run_rag.ANSWER_CALLS + run_rag.JUDGE_CALLS)
+
+    def broken_post(url, payload):
+        raise ValueError("not JSON")  # not a requests error, so it is not read as an empty answer
+
+    budget = Budget(cfg)
+    with pytest.raises(ValueError):
+        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="j", budget=budget,
+                    **{**rag_kwargs(None, []), "post": broken_post})
+    assert budget.spent()["model_calls"] == run_rag.ANSWER_CALLS

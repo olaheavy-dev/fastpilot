@@ -112,20 +112,23 @@ def run(
     for qid in valid_ids:
         question = questions[qid]["question"]
         for attempt in (1, 2):
+            # Calls are charged before they are sent, so any failure leaves them in the spend (a failed request
+            # may still have been billed); the dollars come from the answer, once there is one.
+            budget.charge(model_calls=ANSWER_CALLS)
             try:
                 body = post(f"{base_url}/query", {"query": question, "use_cache": False})
             except requests.RequestException:  # a 5xx or a dropped connection is not a score
                 body = {}
             meta = body.get("metadata") or {}
-            budget.charge(model_calls=ANSWER_CALLS, usd=float(meta.get("cost_usd") or 0.0))
+            budget.charge(usd=float(meta.get("cost_usd") or 0.0))
             if not does_not_count(body):
                 break
             if attempt == 2:
                 raise EvaluationContaminated(f"evaluation contaminated at {qid}")
         collections.add(str(meta.get("collection") or ""))
         contexts = [c.get("content", "") for c in body["contexts"]]
-        judged = judge(question, body["answer"], references[qid], contexts)
         budget.charge(model_calls=JUDGE_CALLS, usd=JUDGE_CALLS * USD_PER_JUDGE_CALL)
+        judged = judge(question, body["answer"], references[qid], contexts)
         results[qid] = QScore(
             faithfulness=float(judged["faithfulness"]),
             coverage=float(coverage(references[qid], contexts)),
