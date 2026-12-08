@@ -341,7 +341,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 - Spend limits are now `max_model_calls` 1000 and `max_embed_tokens` 4,500,000 (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"); see `corpus/config.py` for the basis. *(Changed 8 Dec 2026, #109: `max_model_calls` is 1,700.)*
 
 **From #114 (deferred Part 2 review findings, 8 Dec 2026):**
-- Open the CI Qdrant service's **gRPC port 6334** as well as 6333: the freshness probes use it.
+- Open the CI Qdrant service's **gRPC port 6334** as well as 6333: the backend under evaluation and the freshness probes both connect over gRPC (`prefer_grpc=True` in `app/components/qdrant_hybrid_retriever.py`). Without it every RAG answer fails and the run is marked contaminated, not only the probes.
 - The job's Qdrant must be **its own container**, never production's `qdrant`: the Qdrant target guard cannot tell the two apart on one server (this applies to Part 5 too).
 - Wire `--bootstrap-baseline` to `allow_no_baseline` where the workflow needs it, and keep it out of every scheduled run (see `test_bootstrap_baseline_never_in_workflows`).
 
