@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — R2 write check passed; golden file uploaded; end-of-session handover
+
+- **R2 write check** against the real `fastpilot-corpus` bucket with the write keys, only under `test/r2-write-check-<time>/` (never `corpus/`), using `corpus.store.CorpusStore`'s own writes: 11 of 11 passed. A create-only single PUT and a create-only multipart upload over an existing key are refused with 412 and the object is unchanged; `If-Match` with the current ETag replaces and with a stale one is refused; no unfinished multipart upload is left; `DeleteObjects` emptied the test folder. This confirms the publish step's no-overwrite guarantee before Part 3 (founder, 7 Dec: "Before Part 3 (Recommended)").
+- **Golden file** uploaded create-only to `eval/golden_full.json` (12 questions with reference answers; bucket copy matches byte for byte).
+- **Handover:** next is #118 (re-derive the timeout), then planning Part 3.
+- **Pages touched:** none (status only).
+
+---
+
 ## 2026-12-08 — #114 "before Part 3" items; #100 closed
 
 - **Agent runner** (`evaluations/run_agent.py`): a 5xx or a connection dropped while reading `/agent/stream` is now asked once more, then marks the run `evaluation-contaminated`, as `run_rag` does. Before, the error failed the stage with the generic reason `error`.
