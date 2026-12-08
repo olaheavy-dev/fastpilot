@@ -2,12 +2,12 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 8 Dec 2026 (corpus refresh Part 2 deployed: production runs `sha-ae644cc` since about 10:12 UTC; all checks passed)
+**Updated:** 8 Dec 2026 (Part 2 deployed, `sha-ae644cc`; Dependabot #107 and #108 merged; #109 built on its pull request: 3 asks per question and gate rule C)
 
 ## Start of the next session
 
-0. **Part 2 deployed 8 Dec** (about 10:12 UTC, `sha-ae644cc`, infra's `deploy-fastpilot.sh`, containers stage only). Checks passed: all five containers healthy; `/health` healthy with `executor: runner` and the new `index_settings`, `query_compat` and `corpus` (4,241 points, `tag: null` until the first published refresh); one live answer with 10 contexts; site 200; WebSocket 101; memory within caps. Answers and the live corpus did not change. Next: merge Dependabot #107 and #108 (green; each needs an update merge and a fresh `@codex review`).
-   **Then Part 3 of the corpus refresh. Before Part 3:** #109 (steady the judge scores), #100 (stale raw threads), the items marked "before Part 3" in #114, upload the full golden file to `eval/golden_full.json` in the bucket, start the job's own Qdrant with a per-job random API key (plan, Part 3 notes), and test the bucket's create-only and conditional writes for real with the R2 write keys under a throw-away test folder (your choice, 7 Dec: "Before Part 3 (Recommended)"). Re-measure the call limits on the first Part 3 run (headroom about 29 calls; `wiki/corpus-refresh.md`).
+0. **Part 2 deployed 8 Dec** (about 10:12 UTC, `sha-ae644cc`, infra's `deploy-fastpilot.sh`, containers stage only). Checks passed: all five containers healthy; `/health` healthy with `executor: runner` and the new `index_settings`, `query_compat` and `corpus` (4,241 points, `tag: null` until the first published refresh); one live answer with 10 contexts; site 200; WebSocket 101; memory within caps. Answers and the live corpus did not change. Dependabot #107 and #108 merged 8 Dec (update merge, Codex clean, green). The #107 Python image reaches production at the next deploy.
+   **Then Part 3 of the corpus refresh. Before Part 3:** #109 is built (your choices, 8 Dec: "Measure first", "Ask 3 + widen the margin", "C: average, 0.03", then "Rescore on a dip" after the review; on its pull request, merge it first), #100 (stale raw threads), the items marked "before Part 3" in #114, upload the full golden file to `eval/golden_full.json` in the bucket, start the job's own Qdrant with a per-job random API key (plan, Part 3 notes), and test the bucket's create-only and conditional writes for real with the R2 write keys under a throw-away test folder (your choice, 7 Dec: "Before Part 3 (Recommended)"). Re-measure the call limits on the first Part 3 run (limit 1,700 from #109, worst case about 1,550; `wiki/corpus-refresh.md`). **Re-derive the 120-minute workflow timeout before Part 3:** 3 asks triple the RAG part of each scoring; a dip-and-rerun run may take about 160 minutes (unmeasured guess).
 1. **Website video, personal-website #161 stage 2:** your choice "Cut inline + demo link (Recommended)". First re-render the cut in personal-website on `main` (`pnpm --filter explainers prepare-footage ~/source/code/portfolio/fastpilot/tools/demo/out`, then `pnpm --filter explainers render:fastpilot-cut`): the rendered cut files were lost when the merge removed the worktree (agent-workflows#69). The demo itself is in `docs/assets/demo/`.
 2. **Closed 8 Dec:** the old-prompt answer cache window (after the 6 Dec deploy) ended about 01:10 UTC on 7 Dec. The 8 Dec deploy replaced the backend container, so its old log is gone; the site and a live answer were checked after the 8 Dec deploy instead.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
@@ -20,7 +20,7 @@ Dependabot unless stated. None of the Dependabot ones is a security fix, and non
 None from agents.
 - **New kind, from #77:** one grouped weekly PR moves the `python:3.12-slim` digest in the backend, frontend and runner Dockerfiles together. Merge on green checks. Check that the first one really is a single PR (Dependabot run logs).
 
-Merged on 8 Dec: #105 (corpus refresh Part 2, squash `ae644cc`; Codex: three rounds, six findings fixed, clean on `daa98a0`). Deployed 8 Dec, about 10:12 UTC.
+Merged on 8 Dec: #116 (status: Part 2 deployed); #107 (`python:3.12-slim` digest in all three Dockerfiles, one grouped PR as hoped); #108 (fakeredis 2.40.0 to 2.41.0). Both Dependabot PRs needed a second update merge and review, because merging one left the other behind `main` (agent-workflows#66). #105 (corpus refresh Part 2, squash `ae644cc`; Codex: three rounds, six findings fixed, clean on `daa98a0`). Deployed 8 Dec, about 10:12 UTC.
 
 Merged on 6 Dec: #104 (Python floor 3.11.5; cleared `soupsieve` alerts #139–#141, closed 01:25 UTC; Codex clean); #99 (corpus refresh Part 1, squash 9760cc9; three Codex rounds, five P2s fixed, one deferred to #100). Infra #182 (Part 0) merged 5 Dec.
 
@@ -82,7 +82,7 @@ flowchart LR
 - [ ] Recheck the Sources title on the live site in Chrome (reload with ⌘⇧R), with the Mac in Dark and then Light.
 - [ ] Voyage: check the monthly bill, charged around the 2nd; first check was due 2 Dec 2026 and is overdue. The measured run on 7 Dec used about 3.85M tokens (two index passes).
 - [ ] Gemini: check the real cost of the 7 Dec measured run on the `fastpilot-refresh` AI Studio usage page (about 1,590 calls in all: 1,335 flash-lite categoriser calls over three attempts (400 + 452 + 483), about 130 for scoring the new corpus, and about 122 for scoring May's corpus for comparison).
-- [ ] Before Part 3: upload the full golden file (with reference answers) to `eval/golden_full.json` in the `fastpilot-corpus` bucket.
+- [ ] Before Part 3: upload the full golden file (with reference answers) to `eval/golden_full.json` in the `fastpilot-corpus` bucket. The full file on the Mac is `~/source/code/rag/rag-accelerator-capstone/week-4/evaluations/golden_dataset.json` (it loads with FastPilot's golden loader; used for the 8 Dec measurement).
 - [x] Old worktree `../fastpilot-refresh-design` removed (7 Dec, your answer: "yes remove the old worktree"); its branch stays on GitHub.
 - [ ] Opik: read the `fastpilot` project's trace retention and tell the agent, to record it.
 - [ ] Delete the old Qdrant Cloud cluster in its dashboard, and the `QDRANT_URL` line in FastPilot's `.env`.

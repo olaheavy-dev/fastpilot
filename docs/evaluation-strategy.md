@@ -153,7 +153,7 @@ build. They do not (CLAUDE.md rule 8; `wiki/log.md`).*
 and `evaluations/run_agent.py` (the code the monthly corpus refresh runs against the published images). They
 call a **running** backend over HTTP (`--base-url`, default `http://localhost:8000`, or `FASTPILOT_EVAL_URL`),
 so start the backend with an empty Opik key: `OPIK_API_KEY= uv run uvicorn app.main:app`, then
-`uv run python scripts/05_run_rag_eval.py [--base-url URL]` (and `06_run_agent_eval.py [--base-url URL]`). Script 05 also needs `FASTPILOT_GOLDEN_FULL` (the private reference answers). The app's start-up registers the
+`uv run python scripts/05_run_rag_eval.py [--base-url URL] [--asks N]` (and `06_run_agent_eval.py [--base-url URL]`). `--asks` asks each question N times and averages (default 1; the refresh uses 3, because fresh answers vary as much as the judge, #109). Script 05 also needs `FASTPILOT_GOLDEN_FULL` (the private reference answers). The app's start-up registers the
 branch's prompt templates in Opik's prompt library as a new version. Production fetches the *latest*
 version (60-second cache), so a backend started from a checkout whose `.env` holds the production Opik key
 would put an unmerged prompt in front of live users within a minute. With an empty key, `configure_opik`

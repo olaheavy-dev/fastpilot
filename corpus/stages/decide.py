@@ -5,9 +5,10 @@ The rules (Global Constraints):
 * Floors, always: RAG faithfulness at least 0.80 (first 0.90, lowered 7 Dec 2026, #109), answer coverage at least 0.90,
   Agent success at least 0.80.
 * Dip rule: when the new corpus scores below the baseline on any of the three, both corpora were scored once
-  more side by side (the ``evaluate`` stage did it and recorded it). The run is blocked only if the new one is
-  worse on **both** runs: faithfulness or coverage lower by more than 0.03, or Agent success lower by 2 or
-  more tasks (the ten Agent tasks move in steps of 0.10, so one chance failure never blocks).
+  more side by side (the ``evaluate`` stage did it and recorded it). The run is blocked when faithfulness or
+  coverage, **averaged over the two runs**, is lower by more than 0.03 (founder, 8 Dec 2026, #109: "C: average,
+  0.03"; the averages are steadier than either run), or when Agent success is lower by 2 or more tasks on
+  **both** runs (the ten Agent tasks move in steps of 0.10, so one chance failure never blocks).
 * Means are always taken over the same ``valid_ids`` on both sides, from the per-question scores. The Agent
   tasks are the ``agent:<id>`` entries of ``per_question``.
 * No baseline fails closed, unless the one-off ``--bootstrap-baseline`` run asks for floors only.
@@ -82,15 +83,20 @@ def is_dip(new: Scores, current: Scores, valid_ids: list[str]) -> bool:
     return a.faithfulness < b.faithfulness - _EPS or a.coverage < b.coverage - _EPS or a.agent_ok < b.agent_ok
 
 
-def _worse(new: Scores, current: Scores, valid_ids: list[str], cfg: RefreshConfig) -> bool:
-    """A real drop: faithfulness or coverage lower by more than the margin, or the Agent lower by enough tasks."""
-    tasks = agent_ids(new)
-    a, b = _figures(new, valid_ids, tasks), _figures(current, valid_ids, tasks)
-    return (
-        b.faithfulness - a.faithfulness > cfg.dip_rag_max + _EPS
-        or b.coverage - a.coverage > cfg.dip_rag_max + _EPS
-        or b.agent_ok - a.agent_ok >= cfg.dip_agent_tasks
+def _blocked(
+    first: tuple[Scores, Scores], second: tuple[Scores, Scores], valid_ids: list[str], cfg: RefreshConfig
+) -> bool:
+    """A real drop (rule C): faithfulness or coverage lower on the average of the two side-by-side runs by more
+    than the margin, or the Agent lower by enough tasks on both runs. Each pair is ``(new, current)``."""
+    tasks = agent_ids(first[0])
+    (n1, c1), (n2, c2) = (
+        (_figures(new, valid_ids, tasks), _figures(cur, valid_ids, tasks)) for new, cur in (first, second)
     )
+    margin = cfg.dip_rag_max + _EPS
+    faith_drop = (c1.faithfulness + c2.faithfulness - n1.faithfulness - n2.faithfulness) / 2
+    cov_drop = (c1.coverage + c2.coverage - n1.coverage - n2.coverage) / 2
+    agent_twice = c1.agent_ok - n1.agent_ok >= cfg.dip_agent_tasks and c2.agent_ok - n2.agent_ok >= cfg.dip_agent_tasks
+    return faith_drop > margin or cov_drop > margin or agent_twice
 
 
 def _floors(f: _Figures, cfg: RefreshConfig) -> list[str]:
@@ -131,7 +137,7 @@ def decide(
         second = rerun()  # any dip is scored side by side once more, even one that is small on this run
         if second is None:
             return Decision("failed", ["rerun-missing"])
-        blocked = _worse(new, current, valid_ids, cfg) and _worse(*second, valid_ids, cfg)
+        blocked = _blocked((new, current), second, valid_ids, cfg)
         return Decision("failed", ["regression"]) if blocked else Decision("ok")
     except MissingScore:
         return Decision("failed", ["missing-score"])

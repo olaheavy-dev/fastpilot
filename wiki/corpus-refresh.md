@@ -31,8 +31,8 @@ ids, counts and reason codes only, never corpus text.
 | 4 | `build` | Converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. Each valid model answer is saved at once in `<work_dir>/cache/categories.jsonl` (kept across failed or stopped builds, so a retry does not pay again). If the model says `general`, it is asked once more for the most specific category; if it says `general` again, the document stays `general` and the 6% gate decides. Saved answers carry a fingerprint of the categoriser model and prompt, so a change of either means they are not used. `reasked_general` and `stayed_general` count only documents asked in this attempt (answers from the cache or the previous corpus are not re-asked). A failed build keeps `build/documents.failed.jsonl` for diagnosis (index never reads it), and the `general-share` failure lists the `file_path`s filed as general. | counts, category counts, `category_rebaseline`, `reasked_general`, `stayed_general`, `template_ref`, `recent_ids` |
 | 5 | `index` | Embeds the documents (Voyage dense, BM25 sparse) into a Qdrant collection and takes a snapshot with its SHA-256. Checks the chunk count (at most 6,000 and within 25% of the last corpus) and the snapshot size (at most 200 MB). The Voyage tokens are counted batch by batch as Voyage answers (the index refuses to start if the Voyage embedder has no client to count on), so a failure on a later Voyage batch, in FastEmbed or in Qdrant still records every billed batch in the failed manifest and a retry starts from them. Fails early with reason `qdrant-key-missing` when `CORPUS_QDRANT_API_KEY` is empty, before any Voyage tokens are spent (the backend refuses to query Qdrant without a key; Part 3 starts the job's Qdrant with a per-job random key). | counts, index settings fingerprint, `settings_migration` |
 | 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is re-judged by Gemini. At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
-| 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed and does a side-by-side rerun on a dip. Also runs the freshness probes (report only). Fails with reason `qdrant-key-missing` before any container starts when the key is empty. | scores, baseline scores, rescore reasons, rerun, probes |
-| 8 | `decide` | The gate. Floors: faithfulness at least 0.80, answer coverage at least 0.90, Agent success at least 0.80 (faithfulness was 0.90 until 7 Dec 2026; see the note under the monthly checklist). Dip rule: block only if the new corpus is worse on both side-by-side runs (more than 0.03 on RAG, or 2 or more Agent tasks). | decision status and reason codes |
+| 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed, including on a dip against the previous report's scores (reason `dip`, from 8 Dec 2026, #109), and does a side-by-side rerun when the dip stays. Also runs the freshness probes (report only). Fails with reason `qdrant-key-missing` before any container starts when the key is empty. | scores, baseline scores, rescore reasons, rerun, probes |
+| 8 | `decide` | The gate. Floors: faithfulness at least 0.80, answer coverage at least 0.90, Agent success at least 0.80 (faithfulness was 0.90 until 7 Dec 2026; see the note under the monthly checklist). Dip rule (changed 8 Dec 2026, #109): block if faithfulness or coverage, averaged over the two side-by-side runs, is lower by more than 0.03, or if the Agent is 2 or more tasks lower on both runs. Until 8 Dec the RAG part needed both runs to be worse. Each golden question is asked 3 times per scoring (`rag_asks`). | decision status and reason codes |
 | 9 | `publish` | With `--publish`: uploads six files, then adds the version to `index.json`, then opens the notice issue and stale-question issues, then applies retention. Without it: writes what it would do. | tag, warnings, report path |
 
 ```mermaid
@@ -158,7 +158,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
 4. **Check the server picked it up.** `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The server installs a published version within a day.
 5. **Rollback if something looks wrong.** A bad published version: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set (the "Corpus rollback" workflow comes with Part 3). It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
-6. **Check cost against the caps.** The limits (founder, 7 Dec 2026: "Worst case + one retry") are 1000 model calls, 4,500,000 Voyage tokens and 5.00 USD of Gemini. Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks) and each scoring takes 122, so the worst case is 483 + 4 x 122 = 971; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to 120 minutes (the measured cold run took about 32). Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills.
+6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 5.00 USD of Gemini (founder, 7 Dec 2026: "Worst case + one retry"). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to 120 minutes (the measured cold run took about 32). **Re-derive it before Part 3** (#109): 3 asks triple the RAG part of each scoring, and the worst case is 4 scorings, so a dip-and-rerun run may take well over 120 minutes (a rough guess is about 160). Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills.
 
 ## Measured run (Task 2.6 Step 5)
 
@@ -190,15 +190,36 @@ attempts; each stop found a real gap, now fixed:
 (worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00,
 workflow timeout 120 minutes for Part 3.
 
-**Headroom note (8 Dec 2026).** The 122 calls per scoring assume no judge retries, and the 971 worst case leaves
-out golden-health's judge calls (about 1 per judged question). Judge retries are now charged per request, so the
-real headroom is about 29 calls. Re-measure on the first Part 3 run; no limit change for now.
+**Changed 8 Dec 2026 (#109):** with 3 asks per question a scoring is about 3 × 72 RAG calls + 50 Agent calls = 266,
+so the worst case is 483 + 4 × 266 = 1,547 and `max_model_calls` is now **1,700** (about 150 calls for judge retries
+and golden-health's judge). `max_spend_usd` stays 5.00 (worst case about $3.50, about $3.90 with retries, at the charged estimates). Per-ask scores stay in memory (`RagResult.per_ask`); the report records each question's mean only. The
+8 Dec "headroom note" (about 29 calls) no longer applies. Re-measure on the first Part 3 run.
 
 **Scores.** New corpus: faithfulness 0.869, coverage 0.942, Agent 9 of 10 (`form_data` failed, as on 5 Dec). May's
 corpus scored the same night with the same backend image and judge (`gemini-3.8-flash`): faithfulness 0.853, coverage
 0.932. So the new corpus is not worse. May under the same judge has scored 0.906 (24 Nov), 0.900 (5 Dec) and 0.853
 (7 Dec): the judge varies by about 0.05 between runs, and one question by up to 0.22. The founder lowered the
 faithfulness floor to 0.80 and opened #109 to make the scores steadier before Part 3.
+
+### Score noise measured (8 Dec 2026, #109)
+
+The production backend image `sha-ae644cc` ran locally against the 4,241-point snapshot, with the v3 judge on
+`gemini-3.8-flash`. It answered the 12 golden questions 5 times, scored one set of answers 5 times, and scored the
+other sets once (about 120 answer calls and 460 judge calls).
+
+| | Faithfulness | Spread (standard deviation) |
+|---|---|---|
+| Same answers, judged 5 times (judge noise only) | 0.874 – 0.927 | 0.022 |
+| Fresh answers each time (answer and judge noise) | 0.859 – 0.927 | 0.033 |
+
+The judge causes 49% of the noise and the changing answers 51%. Coverage was steady (0.932 – 0.935). The judge
+sends about 4 requests per question. The fix (founder, 8 Dec 2026: "Ask 3 + widen the margin", "C: average, 0.03
+(Recommended)", then "Rescore on a dip (Recommended)" after the review): each question is asked 3 times and its
+score is the mean of the asks; a dip against last month's recorded scores first rescores the live corpus the same
+day; and the gate compares the average of the two side-by-side runs. Estimated from the measurement: a real 0.05 drop is now caught about 87% of
+the time (about 46% before), and an unchanged corpus is blocked about 1 refresh in 20. Judging each answer 3 times
+was rejected: it removes only the judge's half of the noise for the same number of calls. Design:
+`docs/superpowers/specs/2026-12-08-steady-judge-scores-design.md`.
 
 ## Related
 - [[component-architecture]] — the `corpus/` and `evaluations/` modules.
