@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — Corpus refresh Part 2 deployed (`sha-ae644cc`)
+
+- **Deployed** at about 10:12 UTC with infra's `deploy-fastpilot.sh` (containers stage only; the Caddy block is unchanged). Runner, backend and frontend now run `sha-ae644cc`; Qdrant (v1.18.3) and Redis were not recreated.
+- **Checks passed:** all five containers healthy; `/health` healthy with `executor: runner` and the new `index_settings`, `query_compat` and `corpus` (`points: 4241`, `tag: null` until the first published refresh); one live answer with 10 contexts; site 200; WebSocket 101 (over HTTP/1.1); memory within caps (backend 241 of 384 MiB); no proxy-key warning in the backend log. Answers and the live corpus did not change.
+- **Not checked:** the old container's log for the 7 Dec answer-cache window (status item 2): the deploy replaced the container, so that log is gone. The live answer above covers the site side.
+- **Pages touched:** none (status file only).
+
+---
+
 ## 2026-12-08 — Corpus refresh Part 2: Codex round 1 fixes (PR #105)
 
 - **CI fix:** the corpus tests now clear `GITHUB_ACTIONS` (autouse fixture in `tests/corpus/conftest.py`), so the `--bootstrap-baseline` tests pass in CI. The suite passes with and without `GITHUB_ACTIONS=true`.
@@ -16,6 +25,11 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Pages touched:** [[corpus-refresh]].
 
 ---
+
+## 2026-12-08 — Corpus refresh Part 2 merged (#105)
+
+- **Merged** as squash `ae644cc` after three Codex rounds. Fixed in review: CI ran the tests with `GITHUB_ACTIONS=true` (the new `--bootstrap-baseline` refusal hit two tests only there; process issue agent-workflows#88); Voyage tokens and every Gemini request, retries included, are charged as they happen, so a failure part-way can no longer hide spend from the limits; a docs-site outage or block stops the run (`docs-unavailable`, `probe-error`) instead of reading as removed pages; recent threads fill the recent share first; publish refuses a run made with `--bootstrap-baseline` (`bootstrap-decision`).
+- **Not deployed yet** (founder, 8 Dec: "Deploy next session"). Production stays on `sha-11f3052`.
 
 ## 2026-12-07 — Corpus refresh Part 2: Tasks 2.2–2.6 built and reviewed (draft PR #105)
 
