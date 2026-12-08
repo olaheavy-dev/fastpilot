@@ -56,9 +56,9 @@ class RefreshConfig:
     # 3 x 72 + 50 = 266, so the worst case is 483 + 4 x 266 = 1,547; the limit leaves about 150 calls for judge
     # retries and golden-health's judge (about 1 call per judged question). Re-measure on the first Part 3 run.
     max_model_calls: int = 1700  # Gemini calls (categoriser, answers, judge)
-    # Worst case at the charged estimates: judge 4 x 12 x 3 x 4 = 576 calls x $0.003 = $1.73, Agent 4 x 10 tasks x
-    # $0.02 = $0.80, categoriser and answers about $0.42 (the 7 Dec run's whole Gemini bill), plus the extra answers'
-    # cost_usd (a few cents a scoring): about $3.10, so $5 holds.
+    # Worst case at the charged estimates: one 3-ask scoring is about 144 judge calls x $0.003 = $0.43, Agent 10 x
+    # $0.02 = $0.20 and 36 answers' cost_usd (about $0.24, three times the 7 Dec $0.08) = about $0.87 (7 Dec: $0.42
+    # per 1-ask scoring). Four scorings are about $3.50, about $3.90 with 150 retry calls, so $5 holds.
     max_spend_usd: float = 5.00  # Gemini
     # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so
     # two passes are about 3.85M.

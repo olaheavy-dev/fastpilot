@@ -219,10 +219,11 @@ def test_adapter_fails_closed_without_a_baseline(cfg):
 
 def test_adapter_reads_a_manifest_without_rag_asks(cfg):
     """An evaluate manifest written before #109 has no ``rag_asks``: decide still reads it."""
-    write_evaluate(cfg, scores(), scores())
+    low, high = scores(faith=0.91), scores(faith=0.96)  # a dip, so decide reads the recorded rerun
+    write_evaluate(cfg, low, high, rerun={"new": high.to_dict(), "current": high.to_dict()})
     details = manifests.read("evaluate", cfg.work_dir).details
-    assert "rag_asks" not in details
-    assert decide.stage(StageContext(cfg=cfg, budget=Budget(cfg))).status == "ok"
+    assert "rag_asks" not in details and details["rerun"] is not None
+    assert decide.stage(StageContext(cfg=cfg, budget=Budget(cfg))).status == "ok"  # average drop 0.025
 
 
 def test_rag_asks_defaults_to_3():

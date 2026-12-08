@@ -17,6 +17,8 @@ in the yardstick never passes for a change in quality:
   runbook in ``wiki/corpus-refresh.md``);
 * the judge model, FastPilot's model, the fallback or the rerank model differs from the recorded scores, or the
   golden set's hash does;
+* the new corpus dips against the previous report's scores (reason ``dip``; #109, founder 8 Dec 2026: "Rescore on a
+  dip"): the gate averages both side-by-side pairs, so the first pair must be scored the same day too;
 * a valid question (or Agent task) has no score in the previous ``report.json``: a stale question that is
   valid again (#35), or a bootstrap report without Agent scores.
 
@@ -207,6 +209,11 @@ def run(
                 reasons = rescore_reasons(previous, golden, valid_ids, task_ids, migration=migration)
                 if reasons:
                     baseline = score("prev")
+            if previous is not None and not reasons and decide_stage.is_dip(new, baseline, valid_ids):
+                # The gate averages both pairs (rule C), so a dip against last month's recorded score is first
+                # checked against the live corpus scored the same day (#109, founder 8 Dec 2026: "Rescore on a dip").
+                reasons = ["dip"]
+                baseline = score("prev")
             rerun = None
             if baseline is not None and decide_stage.is_dip(new, baseline, valid_ids):
                 rerun = {"new": score("new").to_dict(), "current": score("prev").to_dict()}

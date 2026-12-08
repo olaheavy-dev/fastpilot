@@ -168,14 +168,33 @@ def test_scores_the_new_collection_and_records_what_publish_needs(cfg):
 
 
 def test_a_dip_scores_both_corpora_once_more(cfg):
-    world = World({"new": [(0.90, 0.95, 10), (0.90, 0.95, 10)], "prev": [(0.96, 0.95, 10)]})
+    """A dip against last month's recorded score first rescores the live corpus the same day, so both compared pairs
+    are side by side (#109, founder 8 Dec 2026: "Rescore on a dip"); a dip that stays gets the rerun pair."""
+    world = World({"new": [(0.90, 0.95, 10), (0.90, 0.95, 10)], "prev": [(0.96, 0.95, 10), (0.96, 0.95, 10)]})
     manifest, _, qdrant = run(cfg, world, previous=previous_corpus(scores=scores_for(faith=0.96)))
     d = manifest.details
-    assert world.calls == ["new", "new", "prev"]  # new, then the side-by-side rerun of both
+    assert world.calls == ["new", "prev", "new", "prev"]  # new, the live corpus fresh, then the rerun of both
+    assert d["rescored_previous"] is True and d["rescore_reasons"] == ["dip"]
+    assert Scores.from_dict(d["baseline_scores"]).backend_image == FakeBackends.backend_image  # the fresh one
     assert Scores.from_dict(d["rerun"]["new"]).mean(IDS)["faithfulness"] == pytest.approx(0.90)
     assert Scores.from_dict(d["rerun"]["current"]).mean(IDS)["faithfulness"] == pytest.approx(0.96)
-    assert qdrant.restored[0][0] == "rag_accelerator_capstone_final_prev"
+    assert qdrant.restored[0][0] == "rag_accelerator_capstone_final_prev" and len(qdrant.restored) == 1
     assert qdrant.deleted == ["rag_accelerator_capstone_final_prev"]  # cleaned up afterwards
+
+
+def test_a_dip_that_goes_away_on_the_fresh_rescore_needs_no_rerun(cfg):
+    world = World({"new": [(0.90, 0.95, 10)], "prev": [(0.90, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=previous_corpus(scores=scores_for(faith=0.96)))
+    d = manifest.details
+    assert world.calls == ["new", "prev"] and d["rerun"] is None
+    assert d["rescore_reasons"] == ["dip"]
+
+
+def test_a_dip_after_a_rescore_for_another_reason_rescores_no_more(cfg):
+    world = World({"new": [(0.90, 0.95, 10), (0.90, 0.95, 10)], "prev": [(0.96, 0.95, 10), (0.96, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=previous_corpus(scores=scores_for(judge="gemini-2.5-flash")))
+    assert world.calls == ["new", "prev", "new", "prev"]  # 4 scorings at most, as before
+    assert "dip" not in manifest.details["rescore_reasons"]
 
 
 # --- rescoring the previous snapshot first ------------------------------------------------------------------
