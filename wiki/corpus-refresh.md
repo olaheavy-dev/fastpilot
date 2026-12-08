@@ -53,8 +53,8 @@ flowchart TD
 Every model request is charged to the budget before it is sent, retries included, so a request that fails is
 counted too and a limit stops the run before the request that would pass it. The categoriser and the
 golden-health judge send one request per call (SDK retries off); the evaluation judge charges each attempt of
-its JSON retry loop. The backend's own Gemini calls for an answer happen inside its container, so they are an
-estimate: 2 calls per ask, with the dollars read from the answer. Every stage
+its JSON retry loop (SDK retries off there too). The backend's own Gemini calls happen inside its container, so
+they are estimates: 2 calls per ask (dollars read from the answer) and 5 per Agent task. Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
 process (or a retry) carries the total forward and the budget holds across pieces.
 
@@ -189,6 +189,10 @@ attempts; each stop found a real gap, now fixed:
 **Limits set from it** (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"): `max_model_calls` 1,000
 (worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00,
 workflow timeout 120 minutes for Part 3.
+
+**Headroom note (8 Dec 2026).** The 122 calls per scoring assume no judge retries, and the 971 worst case leaves
+out golden-health's judge calls (about 1 per judged question). Judge retries are now charged per request, so the
+real headroom is about 29 calls. Re-measure on the first Part 3 run; no limit change for now.
 
 **Scores.** New corpus: faithfulness 0.869, coverage 0.942, Agent 9 of 10 (`form_data` failed, as on 5 Dec). May's
 corpus scored the same night with the same backend image and judge (`gemini-3.8-flash`): faithfulness 0.853, coverage

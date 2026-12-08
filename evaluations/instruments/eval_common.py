@@ -144,7 +144,7 @@ def call_gemini_json(
 
     ``on_attempt`` runs before every request, retries included (the refresh charges its budget there, so a
     retry is counted like any other call). An exception it raises stops at once: no request, no retry. The
-    generator is built without SDK retries (its default), so each attempt here is exactly one request.
+    generator is built with ``max_retries=1`` (no SDK retries), so each attempt here is exactly one request.
     """
     from haystack.dataclasses import ChatMessage
     from haystack_integrations.components.generators.google_genai import GoogleGenAIChatGenerator
@@ -153,7 +153,8 @@ def call_gemini_json(
     if use_thinking:
         generation_kwargs["thinking_config"] = {"thinking_budget": 10000}
 
-    generator = GoogleGenAIChatGenerator(model=model, generation_kwargs=generation_kwargs)
+    # max_retries=1: one attempt is one request (no SDK retry), so a per-attempt budget charge counts every request
+    generator = GoogleGenAIChatGenerator(model=model, generation_kwargs=generation_kwargs, max_retries=1)
 
     for attempt in range(max_retries):
         if on_attempt is not None:

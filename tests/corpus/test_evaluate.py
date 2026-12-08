@@ -880,7 +880,7 @@ def _gemini_that_fails_json_once(monkeypatch) -> list[str]:
                         "checks": [{"satisfied": True}]})
 
     class Generator:
-        def __init__(self, model, generation_kwargs):
+        def __init__(self, model, generation_kwargs, **kwargs):
             pass
 
         def run(self, messages):
@@ -934,7 +934,7 @@ def test_a_judge_request_that_keeps_failing_is_charged_for_every_attempt(cfg, mo
     sent: list[int] = []
 
     class Down:
-        def __init__(self, model, generation_kwargs):
+        def __init__(self, model, generation_kwargs, **kwargs):
             pass
 
         def run(self, messages):

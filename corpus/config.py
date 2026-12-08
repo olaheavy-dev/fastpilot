@@ -52,6 +52,8 @@ class RefreshConfig:
     # --- Spend limits: crossing any one fails the run as "budget" ---
     # Limits from the measured cold run of 7 Dec 2026 (founder: "Worst case + one retry"):
     # 483 categoriser calls (453 + 30 re-asks) + 122 per scoring; worst case 483 + 4 x 122 = 971.
+    # 122 assumes no judge retries and excludes golden-health's judge (about 1 call per judged question); retries
+    # are now charged per request, so the headroom is about 29 calls. Re-measure on the first Part 3 run.
     max_model_calls: int = 1000  # Gemini calls (categoriser, answers, judge)
     max_spend_usd: float = 5.00  # Gemini
     # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so

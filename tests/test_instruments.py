@@ -287,8 +287,8 @@ def _install_fake_generator(monkeypatch: pytest.MonkeyPatch, outcomes: list) -> 
     made: list[dict] = []
 
     class FakeGenerator:
-        def __init__(self, model: str, generation_kwargs: dict):
-            made.append({"model": model, "kwargs": generation_kwargs})
+        def __init__(self, model: str, generation_kwargs: dict, **extra):
+            made.append({"model": model, "kwargs": generation_kwargs, "extra": extra})
 
         def run(self, messages):
             outcome = outcomes.pop(0)
@@ -371,3 +371,10 @@ def test_an_on_attempt_error_stops_before_the_request_and_is_not_retried(monkeyp
     with pytest.raises(Stop):
         ec.call_gemini_json("p", "m", on_attempt=on_attempt)
     assert outcomes == ['{"ok": 1}']  # the second request was never sent
+
+
+def test_call_gemini_json_turns_sdk_retries_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each attempt here must be exactly one request (the budget is charged per attempt), whatever the SDK's default."""
+    made = _install_fake_generator(monkeypatch, ['{"ok": 1}'])
+    ec.call_gemini_json("p", "m")
+    assert made[0]["extra"] == {"max_retries": 1}
