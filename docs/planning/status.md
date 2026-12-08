@@ -2,11 +2,12 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 7 Dec 2026 (corpus refresh Part 2 built and reviewed on draft PR #105, Tasks 2.1–2.6; measured local run done; founder decisions on the `general` cap (6%), spending limits and the faithfulness floor (0.80); #109 opened)
+**Updated:** 8 Dec 2026 (corpus refresh Part 2 merged as #105, squash `ae644cc`, after three Codex rounds; not deployed yet, your choice: "Deploy next session")
 
 ## Start of the next session
 
-0. **Corpus refresh Part 2 is built on draft PR #105** (branch `feat/corpus-refresh-part2`): Tasks 2.1–2.6 done, each reviewed, plus a whole-branch review and one fix wave. The measured local run (Task 2.6 Step 5) ran on 7 Dec: about 32 min cold, 605 Gemini calls, 1.93M Voyage tokens per index pass, peak 1.1 GB; figures in `wiki/corpus-refresh.md` ("Measured run"). Five attempts found five real gaps, all fixed on the branch. **Next:** #105 is ready for review and `@codex review` was asked on 7 Dec: fix its findings, then **founder merge** (Part 2), and deploy right after merge (the compose bind mount moved to Part 5). Then delete the plan's scratch workspace (`.superpowers/sdd/2026-11-24-corpus-refresh/`). Then Part 3. **Before Part 3:** #109 (steady the judge scores), #100 (stale raw threads), upload the full golden file to `eval/golden_full.json` in the bucket, start the job's own Qdrant with a per-job random API key (plan, Part 3 notes), and test the bucket's create-only and conditional writes for real with the R2 write keys under a throw-away test folder (your choice, 7 Dec: "Before Part 3 (Recommended)").
+0. **Deploy Part 2** (your choice, 8 Dec: "Deploy next session"). #105 merged 8 Dec as squash `ae644cc`; production still runs `sha-11f3052`. Run infra's `deploy-fastpilot.sh` with `sha-ae644cc` (check the "Publish GHCR images" run for `ae644cc` passed first), then check: all containers healthy, `/health` healthy and now showing `index_settings`, `query_compat` and `corpus`, the site, one live answer, memory within caps. Answers and the live corpus do not change.
+   **Then Part 3 of the corpus refresh. Before Part 3:** #109 (steady the judge scores), #100 (stale raw threads), the items marked "before Part 3" in #114, upload the full golden file to `eval/golden_full.json` in the bucket, start the job's own Qdrant with a per-job random API key (plan, Part 3 notes), and test the bucket's create-only and conditional writes for real with the R2 write keys under a throw-away test folder (your choice, 7 Dec: "Before Part 3 (Recommended)"). Re-measure the call limits on the first Part 3 run (headroom about 29 calls; `wiki/corpus-refresh.md`).
 1. **Website video, personal-website #161 stage 2:** your choice "Cut inline + demo link (Recommended)". First re-render the cut in personal-website on `main` (`pnpm --filter explainers prepare-footage ~/source/code/portfolio/fastpilot/tools/demo/out`, then `pnpm --filter explainers render:fastpilot-cut`): the rendered cut files were lost when the merge removed the worktree (agent-workflows#69). The demo itself is in `docs/assets/demo/`.
 2. **Deployed 6 Dec** (`sha-11f3052`, Qdrant v1.18.3): the old-prompt answer cache window ended about 01:10 UTC on 7 Dec; check the site and the backend log once more (not yet checked).
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
@@ -16,8 +17,10 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-- **#105 (draft, agent):** corpus refresh Part 2, Tasks 2.1–2.6 complete and reviewed, measured run recorded; ready for review; `@codex review` asked 7 Dec. Founder merge (Part 2).
+None from agents.
 - **New kind, from #77:** one grouped weekly PR moves the `python:3.12-slim` digest in the backend, frontend and runner Dockerfiles together. Merge on green checks. Check that the first one really is a single PR (Dependabot run logs).
+
+Merged on 8 Dec: #105 (corpus refresh Part 2, squash `ae644cc`; Codex: three rounds, six findings fixed, clean on `daa98a0`). Not deployed yet.
 
 Merged on 6 Dec: #104 (Python floor 3.11.5; cleared `soupsieve` alerts #139–#141, closed 01:25 UTC; Codex clean); #99 (corpus refresh Part 1, squash 9760cc9; three Codex rounds, five P2s fixed, one deferred to #100). Infra #182 (Part 0) merged 5 Dec.
 
