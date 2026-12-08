@@ -1,9 +1,10 @@
 """Run the golden Agent tasks through a running backend's ``POST /agent/stream`` and read the verdicts.
 
 Per task: ``success`` is the agent's final verdict (with self-correction) and ``first_attempt_ok`` whether the
-first execution already exited 0 (the success rate without self-correction). A task that comes back rate
-limited is asked once more; twice raises ``EvaluationContaminated`` (the backends of an evaluation run with
-the Agent rate limits off, so this means something is wrong). Errors carry task ids only.
+first execution already exited 0 (the success rate without self-correction). A task that comes back rate limited,
+or whose request fails (a 5xx or a dropped connection, #114), is asked once more; twice raises
+``EvaluationContaminated`` (the backends of an evaluation run with the Agent rate limits off, so this means
+something is wrong). Errors carry task ids only.
 """
 
 from __future__ import annotations
@@ -74,7 +75,10 @@ def run(tasks: list[dict], *, base_url: str, budget: Any, post_stream: PostStrea
     for task in tasks:
         for attempt in (1, 2):
             budget.charge(model_calls=AGENT_CALLS, usd=USD_PER_AGENT_TASK)
-            result, limited = _read(post_stream(f"{base_url}/agent/stream", {"task": task["task"]}))
+            try:  # the stream is read lazily, so a 5xx or a connection dropped part-way surfaces here
+                result, limited = _read(post_stream(f"{base_url}/agent/stream", {"task": task["task"]}))
+            except requests.RequestException:  # not a verdict: ask once more, as run_rag does (#114)
+                result, limited = TaskResult(False, False, 0), True
             if not limited:
                 break
             if attempt == 2:
