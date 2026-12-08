@@ -118,11 +118,13 @@ class World:
     def __init__(self, plan):
         self.plan = {k: list(v) for k, v in plan.items()}
         self.calls: list[str] = []
+        self.asks: list[int] = []
         self.collection_override: dict[str, str] = {}
 
-    def rag(self, g, *, valid_ids, base_url, judge_model, budget):
+    def rag(self, g, *, valid_ids, base_url, judge_model, budget, asks=1):
         which = base_url.removeprefix("http://")
         self.calls.append(which)
+        self.asks.append(asks)
         faith, cov, self.agent_ok = self.plan[which].pop(0)
         suffix = "_prev" if which == "prev" else ""
         collection = self.collection_override.get(which, FINGERPRINT["collection"] + suffix)
@@ -276,7 +278,7 @@ def test_budget_stops_evaluation(cfg):
     spent = RefreshConfig(work_dir=cfg.work_dir, run_id="run-1", max_model_calls=5)
     budget = Budget(spent)
 
-    def greedy(g, *, valid_ids, base_url, judge_model, budget):
+    def greedy(g, *, valid_ids, base_url, judge_model, budget, asks=1):
         budget.charge(model_calls=6)
 
     world = World({"new": []})
@@ -288,7 +290,7 @@ def test_budget_stops_evaluation(cfg):
 
 
 def test_contamination_fails_the_run_with_a_reason(cfg):
-    def contaminated(g, *, valid_ids, base_url, judge_model, budget):
+    def contaminated(g, *, valid_ids, base_url, judge_model, budget, asks=1):
         raise EvaluationContaminated("q3")
 
     world = World({"new": []})
@@ -1024,3 +1026,9 @@ def test_rag_asks_rejects_zero(cfg):
     with pytest.raises(ValueError):
         run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg),
                     asks=0, **rag_kwargs(None, []))
+
+
+def test_evaluate_passes_rag_asks(cfg):
+    world = World({"new": [(0.95, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=None)
+    assert world.asks == [3] and manifest.details["rag_asks"] == 3

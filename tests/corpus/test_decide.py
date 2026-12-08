@@ -215,3 +215,15 @@ def test_adapter_fails_closed_without_a_baseline(cfg):
     write_evaluate(cfg, scores(), None)
     m = decide.stage(StageContext(cfg=cfg, budget=Budget(cfg)))
     assert m.status == "failed" and m.details["reasons"] == ["no-baseline"]
+
+
+def test_adapter_reads_a_manifest_without_rag_asks(cfg):
+    """An evaluate manifest written before #109 has no ``rag_asks``: decide still reads it."""
+    write_evaluate(cfg, scores(), scores())
+    details = manifests.read("evaluate", cfg.work_dir).details
+    assert "rag_asks" not in details
+    assert decide.stage(StageContext(cfg=cfg, budget=Budget(cfg))).status == "ok"
+
+
+def test_rag_asks_defaults_to_3():
+    assert RefreshConfig(work_dir=Path("."), run_id="r").rag_asks == 3
