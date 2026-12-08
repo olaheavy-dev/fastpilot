@@ -48,6 +48,7 @@ SPARSE_VECTOR_NAME = SPARSE
 SIMILARITY = "cosine"
 QDRANT_TIMEOUT_SECONDS = 120  # the Voyage calls are slow; the store waits on the same connection
 VOYAGE_KEY_VARIABLE = "VOYAGE_API_KEY"
+_REAL_VOYAGE = VoyageDocumentEmbedder  # kept at import: tests replace the module name with fakes
 
 
 def _qdrant_client(qdrant_url: str, api_key: str) -> Any:
@@ -114,8 +115,9 @@ class _UsageRecorder:
 
     Voyage is paid batch by batch. The pipeline's result exists only when every component succeeds, so reading
     the count from it would lose the tokens when a later Voyage batch, the sparse embedder or the writer fails.
-    The count is kept per ``embed`` call on the embedder's client (``_CountingClient``); an embedder without a
-    client (a test fake) reports through its ``meta`` when it returns.
+    The count is kept per ``embed`` call on the embedder's client (``_CountingClient``). The real Voyage
+    embedder must have one (``_require_counting_client`` refuses it otherwise); only a test fake without a client
+    reports through its ``meta`` when it returns.
     """
 
     def __init__(self, embedder: Any, usage: dict[str, int] | None) -> None:
@@ -139,6 +141,15 @@ class _UsageRecorder:
         if not counting:
             spent["embed_tokens"] = int(meta.get("total_tokens", 0) or 0)
         return {"documents": result["documents"], "meta": meta}
+
+
+def _require_counting_client(embedder: Any) -> None:
+    """Refuse a real Voyage embedder whose client cannot be counted per batch (say, after an integration rename).
+
+    Without the client, a failure partway would charge 0 tokens again; this fails before anything is sent.
+    """
+    if isinstance(embedder, _REAL_VOYAGE) and not callable(getattr(getattr(embedder, "client", None), "embed", None)):
+        raise RuntimeError("the Voyage embedder has no client.embed to count tokens per batch; check the integration")
 
 
 def _voyage_key(settings: Any) -> str:
@@ -196,6 +207,7 @@ def create_hybrid_pipeline(
         output_dimension=dimension,
         api_key=Secret.from_token(voyage_key),
     )
+    _require_counting_client(dense)
     pipeline.add_component("dense_embedder", _UsageRecorder(dense, usage))
     pipeline.add_component(
         "sparse_embedder",

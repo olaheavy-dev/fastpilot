@@ -391,3 +391,26 @@ def test_every_batch_is_counted_once_on_success():
     again = index._UsageRecorder(_real_voyage(1, _BatchClient(ok=5)), usage)
     again.run(documents=_two_docs()[:1])
     assert usage == {"embed_tokens": 100}  # each run reports its own spend; the stage charges it once
+
+
+def test_a_real_voyage_embedder_without_a_client_is_refused_before_anything_is_sent(offline, monkeypatch):
+    """If the integration renamed ``client``, per-batch counting would silently stop: refuse to build instead."""
+    from haystack_integrations.components.embedders.voyage_embedders import VoyageDocumentEmbedder
+
+    class Renamed(VoyageDocumentEmbedder):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            self.voyage_client = self.__dict__.pop("client")
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", Renamed)
+    with pytest.raises(RuntimeError, match="client"):
+        index.create_hybrid_pipeline(qdrant_url="http://q", api_key="k", collection="c")
+    assert FakeClient.built == [] and FakeClient.events == []
+
+
+def test_the_real_voyage_embedder_is_counted_per_batch(offline, monkeypatch):
+    from haystack_integrations.components.embedders.voyage_embedders import VoyageDocumentEmbedder
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", VoyageDocumentEmbedder)
+    pipeline, _ = index.create_hybrid_pipeline(qdrant_url="http://q", api_key="k", collection="c")
+    assert hasattr(pipeline.get_component("dense_embedder").embedder.client, "embed")
