@@ -56,9 +56,9 @@ def test_the_floors_are_080_090_080():
     assert (cfg.min_faithfulness, cfg.min_coverage, cfg.min_agent_success) == (0.80, 0.90, 0.80)
 
 
-def test_dip_reruns_once_and_blocks_only_if_worse_twice():
+def test_dip_reruns_once_and_blocks_on_the_average():
     low, high = scores(faith=0.91), scores(faith=0.96)  # lower by 0.05 (> 0.03)
-    # worse on the first run, fine on the second: passes, rerun asked once
+    # worse on the first run, equal on the second: the average drop is 0.025, so it passes; rerun asked once
     decision, calls = run(low, high, rerun=(scores(faith=0.96), scores(faith=0.96)))
     assert decision.status == "ok" and calls == [1]
     # worse on both: blocked
@@ -71,6 +71,46 @@ def test_dip_reruns_once_and_blocks_only_if_worse_twice():
     # no dip at all: no rerun
     decision, calls = run(high, high)
     assert decision.status == "ok" and calls == []
+
+
+def _drop(first: float, second: float, metric: str = "faithfulness"):
+    """``run`` arguments where the new corpus is lower than the live one by ``first``, then by ``second``."""
+    key = "faith" if metric == "faithfulness" else "cov"
+    live = scores()
+    one, two = scores(**{key: 0.95 - first}), scores(**{key: 0.95 - second})
+    return one, live, (two, live)
+
+
+def test_average_rule_blocks_0031():
+    new, live, rerun = _drop(0.031, 0.031)
+    decision, _ = run(new, live, rerun=rerun)
+    assert decision.status == "failed" and decision.reasons == ["regression"]
+
+
+def test_average_rule_passes_0029():
+    new, live, rerun = _drop(0.029, 0.029)
+    assert run(new, live, rerun=rerun)[0].status == "ok"
+
+
+def test_average_rule_one_big_dip_blocks():
+    new, live, rerun = _drop(0.07, 0.0)  # the average drop is 0.035
+    assert run(new, live, rerun=rerun)[0].reasons == ["regression"]
+
+
+def test_average_rule_one_moderate_dip_passes():
+    new, live, rerun = _drop(0.05, 0.0)  # the average drop is 0.025
+    assert run(new, live, rerun=rerun)[0].status == "ok"
+
+
+def test_average_rule_applies_to_coverage():
+    new, live, rerun = _drop(0.04, 0.03, metric="coverage")  # the average drop is 0.035
+    assert run(new, live, rerun=rerun)[0].reasons == ["regression"]
+
+
+def test_average_rule_missing_score_fails_closed():
+    new, live = scores(faith=0.91), scores(faith=0.96)
+    decision, _ = run(new, live, rerun=(scores(faith=0.91, ids=IDS[:11]), live))
+    assert decision.reasons == ["missing-score"]
 
 
 def test_coverage_dip_counts_too():
