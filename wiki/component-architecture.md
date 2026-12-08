@@ -81,8 +81,8 @@ concurrently because both depend only on the standalone query.
 ## Corpus and evaluations
 
 ### Corpus — `corpus/`
-Fetches the sources, builds the documents and writes the hybrid index. Run by hand today
-(`scripts/07_reindex_production.py`); the staged pipeline that runs it on a schedule is Part 2 of the corpus refresh plan.
+Fetches the sources, builds the documents and writes the hybrid index. Run by hand with
+`scripts/07_reindex_production.py`, or as the nine-stage monthly refresh (`python -m corpus.refresh`); see [[corpus-refresh]].
 
 | Module | Role |
 |---|---|
@@ -94,6 +94,10 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 | `categorise.py` | Gives each document a topic category: reliable rules first, Gemini (`categoriser_model`) for the rest, cached by content hash. |
 | `index.py` | The hybrid pipeline: chunk, embed (Voyage dense + BM25 sparse), write to Qdrant. Refuses an empty document list; replaces the collection only when writing starts (a failed embedding run leaves the old one); sets the named vectors `text-dense` (cosine) and `text-sparse` (with the IDF modifier `Qdrant/bm25` expects) itself. Written clean on 5 Dec 2026 (see `docs/production-decisions.md`). |
 | `_network.py` | Uses the operating system's trust store for HTTPS. |
+| `refresh.py`, `stages/` | The refresh command and its nine stages (check-changes, fetch, validate, build, index, golden-health, evaluate, decide, publish), plus rollback and failure report. |
+| `store.py`, `previous.py`, `manifest.py`, `schema.py`, `config.py`, `budget.py` | The private R2 store (create-only and conditional writes), the previous version, stage manifests, the `index.json` schema, every limit in one record, and the spend budget. |
+| `backends.py` | Starts the published backend and runner images for scoring, one backend per collection, with an allowlisted environment. |
+| `issues.py`, `probes.py`, `selection.py`, `sources/` | Notice and failure issues from fixed templates, freshness probes, thread selection, and the source fetchers. |
 
 ### Evaluations — `evaluations/`
 | Module | Role |
@@ -103,6 +107,7 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 | `instruments/eval_common.py` | Shared helpers: environment set-up, record readers, a JSON-mode Gemini call with retry. |
 | `golden.py` | Reads the golden set. The public `golden_dataset.json` holds only ids, questions and sources; the reference answers are private (`FASTPILOT_GOLDEN_FULL`). |
 | `parity.py` | Compares a score with the recorded baseline, only when the same judge scored both. |
+| `run_rag.py`, `run_agent.py` | The RAG and Agent runners: they call a running backend over HTTP (`/query`, `/agent/stream`) and return per-question scores. `scripts/05` and `scripts/06` are thin wrappers; the refresh's evaluate stage uses the same code. |
 | `eval_results/` | Captured evidence from the eval scripts (`scripts/05`-`12`). |
 
 ## Augmentations (`app/augmentations/`)

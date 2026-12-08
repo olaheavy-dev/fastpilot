@@ -69,3 +69,6 @@ tools/demo/**/*.wav
 
 # The private golden set (reference answers and context text of real GitHub threads)
 golden_full*.json
+
+# Corpus refresh working folder (python -m corpus.refresh; manifests and downloads)
+.corpus-work/

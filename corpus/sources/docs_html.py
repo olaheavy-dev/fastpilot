@@ -33,6 +33,7 @@ NOISE_SELECTORS = [
     "div.md-sidebar--secondary",
     "footer.md-footer",
     "div.md-search",
+    "aside.md-banner",  # today's sponsor/announcement bar (outside the article, but dropped if it is inside)
     "nav.md-nav",
     'form[data-md-component="palette"]',
     '[data-md-component="announce"]',
@@ -40,7 +41,9 @@ NOISE_SELECTORS = [
     '[data-md-component="search"]',
 ]
 
-GENERIC_NOISE_PATTERNS = re.compile(r"breadcrumb|pagination|cookie|banner|^ad$|^ads$", re.IGNORECASE)
+# "banner" is not here: the site's chrome is removed by ``aside.md-banner`` above, and a block with "banner" in
+# its class inside the article is page content.
+GENERIC_NOISE_PATTERNS = re.compile(r"breadcrumb|pagination|cookie|^ad$|^ads$", re.IGNORECASE)
 
 
 def find_content_container(soup: BeautifulSoup) -> Tag | None:

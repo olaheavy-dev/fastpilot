@@ -65,10 +65,21 @@ class ConversationResponse(BaseModel):
 
 
 # --- Health / metrics ---
+class CorpusHealth(BaseModel):
+    tag: Optional[str] = None  # from the updater's status.json; None when the file is missing
+    points: int = 0  # the collection's point count; 0 when the collection is missing
+    checked_at: Optional[str] = None
+
+
 class HealthResponse(BaseModel):
     status: str  # "healthy" | "degraded"
     components: dict[str, str] = Field(default_factory=dict)
     executor: Optional[str] = None  # "runner" | "local"
+    index_settings: dict[str, Any] = Field(default_factory=dict)  # the corpus refresh's settings fingerprint
+    # The subset the server's updater compares with a version's index_settings (founder, 6 Dec 2026: "Split the
+    # list"); the other index_settings fields are provenance and never block an install.
+    query_compat: dict[str, Any] = Field(default_factory=dict)
+    corpus: CorpusHealth = Field(default_factory=CorpusHealth)
 
 
 class MetricsResponse(BaseModel):

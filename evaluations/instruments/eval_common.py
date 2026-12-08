@@ -10,6 +10,7 @@ import json
 import os
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -137,8 +138,14 @@ def call_gemini_json(
     model: str,
     max_retries: int = 4,
     use_thinking: bool = False,
+    on_attempt: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Single Gemini call in JSON mode with retry, 429 backoff and JSON repair."""
+    """Single Gemini call in JSON mode with retry, 429 backoff and JSON repair.
+
+    ``on_attempt`` runs before every request, retries included (the refresh charges its budget there, so a
+    retry is counted like any other call). An exception it raises stops at once: no request, no retry. The
+    generator is built with ``max_retries=1`` (no SDK retries), so each attempt here is exactly one request.
+    """
     from haystack.dataclasses import ChatMessage
     from haystack_integrations.components.generators.google_genai import GoogleGenAIChatGenerator
 
@@ -146,9 +153,12 @@ def call_gemini_json(
     if use_thinking:
         generation_kwargs["thinking_config"] = {"thinking_budget": 10000}
 
-    generator = GoogleGenAIChatGenerator(model=model, generation_kwargs=generation_kwargs)
+    # max_retries=1: one attempt is one request (no SDK retry), so a per-attempt budget charge counts every request
+    generator = GoogleGenAIChatGenerator(model=model, generation_kwargs=generation_kwargs, max_retries=1)
 
     for attempt in range(max_retries):
+        if on_attempt is not None:
+            on_attempt()  # outside the try: a budget stop is never mistaken for a retryable error
         try:
             response = generator.run(messages=[ChatMessage.from_user(prompt)])
             return _parse_json(response["replies"][0].text)

@@ -11,6 +11,7 @@ current when you add or rename one (see [[CLAUDE.md]] rule 3).
 | [[onboarding]] | Read-me-first article: mental model + how to get productive fast. |
 | [[overview]] | High-level project map — purpose, tech stack, system architecture. |
 | [[component-architecture]] | The building blocks under `app/` (services, components, augmentations, prompts) and how they collaborate. |
+| [[corpus-refresh]] | The monthly corpus refresh: stages, local run, safety rules, settings-migration runbook, founder's monthly checklist. |
 | [[endpoint-summary]] | HTTP API surface, request/response schemas, and data flow (SSE contracts). |
 | [[coding-conventions]] | The house style — typing, lint rules, patterns, error handling. |
 | [[dependency-updates]] | Dependabot alerts and weekly update PRs: the config, the constraints step every `uv` PR needs, merge rules, extra checks for search packages. |

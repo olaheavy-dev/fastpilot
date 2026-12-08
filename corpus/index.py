@@ -13,6 +13,8 @@ Safety rules:
 - An empty document list is refused before Qdrant or Voyage is touched.
 - The collection is dropped and created again only when the writer starts, after every chunk has
   both vectors. If Voyage or FastEmbed fails, the old collection is still there.
+- The Voyage tokens are recorded batch by batch as Voyage answers (``_UsageRecorder``), so a failure on a
+  later Voyage batch, in FastEmbed or in Qdrant still charges every batch Voyage was paid for.
 - The collection layout is set here, not left to library defaults: named vectors ``text-dense``
   (cosine, dimension from settings) and ``text-sparse``. The app's retriever queries these names.
 
@@ -34,17 +36,19 @@ from haystack_integrations.components.embedders.voyage_embedders import VoyageDo
 from haystack_integrations.document_stores.qdrant import QdrantDocumentStore
 from qdrant_client import QdrantClient, models
 
+from app.components.vector_names import DENSE, SPARSE
 from app.config import get_settings
 from corpus._network import configure_system_trust_store
 from corpus.chunkers import ASTCodeChunkerComponent
 
 logger = logging.getLogger(__name__)
 
-DENSE_VECTOR_NAME = "text-dense"
-SPARSE_VECTOR_NAME = "text-sparse"
+DENSE_VECTOR_NAME = DENSE  # the names live in app/components/vector_names.py (one source)
+SPARSE_VECTOR_NAME = SPARSE
 SIMILARITY = "cosine"
 QDRANT_TIMEOUT_SECONDS = 120  # the Voyage calls are slow; the store waits on the same connection
 VOYAGE_KEY_VARIABLE = "VOYAGE_API_KEY"
+_REAL_VOYAGE = VoyageDocumentEmbedder  # kept at import: tests replace the module name with fakes
 
 
 def _qdrant_client(qdrant_url: str, api_key: str) -> Any:
@@ -86,6 +90,68 @@ class _ReplacingWriter:
         return {"documents_written": self.writer.run(documents=documents)["documents_written"]}
 
 
+class _CountingClient:
+    """Wraps the Voyage client: each ``embed`` call that returns adds its ``total_tokens`` to ``usage``.
+
+    Voyage bills each batch when it answers, so the count must grow batch by batch: a failure on a later batch
+    must not lose the batches already billed.
+    """
+
+    def __init__(self, client: Any, usage: dict[str, int]) -> None:
+        self._client = client
+        self._usage = usage
+
+    def embed(self, *args: Any, **kwargs: Any) -> Any:
+        response = self._client.embed(*args, **kwargs)
+        self._usage["embed_tokens"] = self._usage.get("embed_tokens", 0) + int(
+            getattr(response, "total_tokens", 0) or 0
+        )
+        return response
+
+
+@component
+class _UsageRecorder:
+    """Runs the dense embedder and keeps ``usage["embed_tokens"]`` current while it runs.
+
+    Voyage is paid batch by batch. The pipeline's result exists only when every component succeeds, so reading
+    the count from it would lose the tokens when a later Voyage batch, the sparse embedder or the writer fails.
+    The count is kept per ``embed`` call on the embedder's client (``_CountingClient``). The real Voyage
+    embedder must have one (``_require_counting_client`` refuses it otherwise); only a test fake without a client
+    reports through its ``meta`` when it returns.
+    """
+
+    def __init__(self, embedder: Any, usage: dict[str, int] | None) -> None:
+        self.embedder = embedder
+        self.usage = usage
+
+    @component.output_types(documents=list[Document], meta=dict)
+    def run(self, documents: list[Document]) -> dict[str, Any]:
+        spent: dict[str, int] = self.usage if self.usage is not None else {}
+        spent["embed_tokens"] = 0  # this run's spend: the stage charges it once
+        client = getattr(self.embedder, "client", None)
+        counting = client is not None and hasattr(client, "embed")
+        if counting:
+            self.embedder.client = _CountingClient(client, spent)
+        try:
+            result = self.embedder.run(documents=documents)
+        finally:
+            if counting:
+                self.embedder.client = client
+        meta = result.get("meta") or {}
+        if not counting:
+            spent["embed_tokens"] = int(meta.get("total_tokens", 0) or 0)
+        return {"documents": result["documents"], "meta": meta}
+
+
+def _require_counting_client(embedder: Any) -> None:
+    """Refuse a real Voyage embedder whose client cannot be counted per batch (say, after an integration rename).
+
+    Without the client, a failure partway would charge 0 tokens again; this fails before anything is sent.
+    """
+    if isinstance(embedder, _REAL_VOYAGE) and not callable(getattr(getattr(embedder, "client", None), "embed", None)):
+        raise RuntimeError("the Voyage embedder has no client.embed to count tokens per batch; check the integration")
+
+
 def _voyage_key(settings: Any) -> str:
     key = getattr(settings, "voyage_api_key", "") or ""
     if not key.strip():
@@ -100,8 +166,12 @@ def create_hybrid_pipeline(
     collection: str,
     code_chunk_size: int = 2048,
     markdown_chunk_size: int = 3000,
+    usage: dict[str, int] | None = None,
 ) -> tuple[Pipeline, dict[str, Any]]:
     """Build the indexing pipeline for ``collection``. Nothing is sent to Qdrant or Voyage here.
+
+    When ``usage`` is given, the dense embedder keeps the Voyage tokens spent in ``usage["embed_tokens"]``,
+    batch by batch, so the count is right even if a later batch or a later component fails.
 
     Raises ``RuntimeError`` when the Voyage key is missing, before any store or client is made.
     Returns the pipeline and a summary of its settings.
@@ -132,14 +202,13 @@ def create_hybrid_pipeline(
         "chunker",
         ASTCodeChunkerComponent(code_chunk_size=code_chunk_size, markdown_chunk_size=markdown_chunk_size),
     )
-    pipeline.add_component(
-        "dense_embedder",
-        VoyageDocumentEmbedder(
-            model=settings.voyage_embed_model,
-            output_dimension=dimension,
-            api_key=Secret.from_token(voyage_key),
-        ),
+    dense = VoyageDocumentEmbedder(
+        model=settings.voyage_embed_model,
+        output_dimension=dimension,
+        api_key=Secret.from_token(voyage_key),
     )
+    _require_counting_client(dense)
+    pipeline.add_component("dense_embedder", _UsageRecorder(dense, usage))
     pipeline.add_component(
         "sparse_embedder",
         FastembedSparseDocumentEmbedder(model=settings.sparse_model, progress_bar=True),
@@ -169,17 +238,31 @@ def _points_count(client: Any, collection: str) -> int:
         return 0
 
 
-def build_index(documents: list[Document], *, qdrant_url: str, api_key: str, collection: str) -> int:
+def build_index(
+    documents: list[Document],
+    *,
+    qdrant_url: str,
+    api_key: str,
+    collection: str,
+    usage: dict[str, int] | None = None,
+) -> int:
     """Chunk, embed and write ``documents`` into ``collection``, replacing what it held.
 
     Refuses an empty list before Qdrant or Voyage is touched. Spends Voyage credit. Returns the
-    collection's point count read back from Qdrant after writing.
+    collection's point count read back from Qdrant after writing. When ``usage`` is given, the Voyage tokens
+    spent are stored in it as ``usage["embed_tokens"]`` (the refresh charges them to its budget), also when a
+    later Voyage batch, the sparse embedder or the writer fails.
     """
     if not documents:
         raise ValueError(f"no documents to index; refusing to replace collection '{collection}' with nothing")
 
-    pipeline, config = create_hybrid_pipeline(qdrant_url=qdrant_url, api_key=api_key, collection=collection)
-    result = pipeline.run(data={"chunker": {"documents": documents}})
+    pipeline, config = create_hybrid_pipeline(
+        qdrant_url=qdrant_url, api_key=api_key, collection=collection, usage=usage
+    )
+    result = pipeline.run(data={"chunker": {"documents": documents}}, include_outputs_from={"dense_embedder"})
+    reported = result.get("dense_embedder", {}).get("meta", {}).get("total_tokens")
+    if usage is not None and reported is not None:  # the recorder has set it already; this keeps the two in step
+        usage["embed_tokens"] = int(reported or 0)
     written = int(result.get("writer", {}).get("documents_written", 0))
     points = _points_count(_qdrant_client(qdrant_url, api_key), collection)
 

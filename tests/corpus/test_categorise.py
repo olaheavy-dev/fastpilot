@@ -355,3 +355,72 @@ def test_model_path_matches_may_live():
     print(f"\nrules placed {result.by_rules}, model filed {result.by_model} ({result.calls} calls)")
     for source, (hit, total) in sorted(tally.items()):
         print(f"{source}: {hit}/{total} = {hit / total:.1%} match May")
+
+
+# --- a model answer of general is asked once more ------------------------------------------------------
+
+
+def test_general_then_specific_uses_the_specific_answer_in_two_calls():
+    model = FakeModel("general", "routing")
+    result = categorise_documents([thread("a")], call=model, cache={})
+    assert result.categories == {sha("a"): "routing"}
+    assert result.calls == 2 and result.reasked == 1 and result.stayed_general == 0
+    assert "most specific category" not in model.prompts[0]
+    assert "most specific category" in model.prompts[1]
+    assert QUOTED_MATERIAL_LINE in model.prompts[1]
+
+
+def test_general_then_general_keeps_general_and_does_not_fail():
+    result = categorise_documents([thread("a")], call=FakeModel("general", "general"), cache={})
+    assert result.categories == {sha("a"): "general"}
+    assert (result.calls, result.reasked, result.stayed_general) == (2, 1, 1)
+
+
+def test_general_then_nonsense_keeps_general():
+    result = categorise_documents([thread("a")], call=FakeModel("general", "networking"), cache={})
+    assert result.categories == {sha("a"): "general"}
+
+
+def test_the_budget_is_charged_for_both_calls_of_a_re_ask():
+    with pytest.raises(BudgetExceeded) as raised:
+        categorise_documents([thread("a")], call=FakeModel("general", "routing"), cache={}, max_calls=1)
+    assert raised.value.calls == 1
+    result = categorise_documents([thread("a")], call=FakeModel("general", "routing"), cache={}, max_calls=2)
+    assert result.calls == 2
+
+
+def test_every_valid_answer_is_handed_to_on_answer_as_it_arrives():
+    saved: list[tuple[str, str]] = []
+    model = FakeModel("routing", "nonsense", "database", "general", "general")
+    with pytest.raises(BudgetExceeded):
+        categorise_documents(
+            [thread("a"), thread("b"), thread("c")],
+            call=model,
+            cache={},
+            max_calls=4,
+            on_answer=lambda key, category: saved.append((key, category)),
+        )
+    assert saved == [(sha("a"), "routing"), (sha("b"), "database")]
+
+
+def test_the_gemini_call_sends_one_request_per_call(monkeypatch):
+    """Codex round 3, PR #105: the build and golden-health charge per call, so the SDK must not retry inside one."""
+    from types import SimpleNamespace
+
+    from google import genai
+    from google.genai import types
+
+    made: list[dict] = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            made.append(kwargs)
+            self.models = SimpleNamespace(generate_content=lambda **kw: SimpleNamespace(text="routing"))
+
+    monkeypatch.setattr(genai, "Client", Client)
+    from corpus import categorise
+
+    call = categorise.gemini_call("m", api_key="k")
+    assert call("prompt") == "routing"
+    options = made[0]["http_options"]
+    assert isinstance(options, types.HttpOptions) and options.retry_options.attempts == 1

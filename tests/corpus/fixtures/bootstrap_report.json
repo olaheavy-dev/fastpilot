@@ -1,0 +1,85 @@
+{
+  "backend_image": "ghcr.io/olaheavy-dev/fastpilot-backend:sha-0000000",
+  "baseline_means": null,
+  "bootstrap": true,
+  "category_counts": {
+    "async_concurrency": 1,
+    "core_concepts": 4,
+    "routing": 4,
+    "template_repo": 1,
+    "validation": 1
+  },
+  "chunks": 4241,
+  "counts": {
+    "github_discussion": 1,
+    "github_issue": 1,
+    "official_docs": 8,
+    "template_repo": 1
+  },
+  "date": "2026-05-14",
+  "documents": 11,
+  "golden_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "health_queries": [
+    {
+      "file_path": "official_docs::tutorial/first-steps/index.md",
+      "question": "How do I create a first FastAPI application and run it?"
+    },
+    {
+      "file_path": "official_docs::tutorial/security/oauth2-jwt/index.md",
+      "question": "How do I use OAuth2 with JWT tokens and password hashing in FastAPI?"
+    },
+    {
+      "file_path": "official_docs::advanced/websockets/index.md",
+      "question": "How do I accept WebSocket connections in FastAPI?"
+    }
+  ],
+  "index_settings": {
+    "chunker_version": "1",
+    "collection": "rag_accelerator_capstone_final",
+    "dense": "text-dense",
+    "fastembed_version": "0.7.1",
+    "qdrant_version": "1.18.3",
+    "sparse": "text-sparse",
+    "sparse_model": "Qdrant/bm25",
+    "voyage_dimension": 2048,
+    "voyage_embed_model": "voyage-4-lite"
+  },
+  "means": {
+    "coverage": 1.0,
+    "faithfulness": 0.9
+  },
+  "probes": {
+    "asked": 0,
+    "found": 0,
+    "results": [],
+    "skipped": "no-changed-pages"
+  },
+  "recent_ids": [
+    "9000001",
+    "9000002"
+  ],
+  "run_id": "bootstrap",
+  "scores": {
+    "backend_image": "ghcr.io/olaheavy-dev/fastpilot-backend:sha-0000000",
+    "fallback_model": "gemini-3.8-flash-lite",
+    "golden_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "judge_model": "gemini-3.8-flash",
+    "model": "gemini-3.8-flash",
+    "per_question": {
+      "q1": {
+        "coverage": 1.0,
+        "faithfulness": 0.9
+      }
+    },
+    "rerank_model": "rerank-2.5",
+    "voyage_embed_model": "voyage-4-lite"
+  },
+  "spent": {
+    "embed_tokens": 0,
+    "model_calls": 0,
+    "usd": 0.0
+  },
+  "stale": [],
+  "tag": "corpus-2026-05-14",
+  "template_ref": "v0.8.0"
+}

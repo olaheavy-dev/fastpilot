@@ -5,6 +5,30 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — Corpus refresh Part 2: Codex round 1 fixes (PR #105)
+
+- **CI fix:** the corpus tests now clear `GITHUB_ACTIONS` (autouse fixture in `tests/corpus/conftest.py`), so the `--bootstrap-baseline` tests pass in CI. The suite passes with and without `GITHUB_ACTIONS=true`.
+- **Index:** Voyage tokens are counted batch by batch as Voyage answers, so a failure on a later Voyage batch, in FastEmbed or in Qdrant still charges every billed batch, and the retry starts from them (R8).
+- **Docs mirror:** only 404 and 410 mean "page gone". 5xx, 429 and network errors (a dropped connection mid-page included) are tried three times, and one that lasts stops the crawl at once; those, and any other error such as 403, then fail the stage (`docs-unavailable`, a page count) or check-changes (`probe-error`). Before, an outage or a blocked crawler read as removed pages.
+- **Thread selection:** a recent pick that is also an all-time pick is replaced from the recent window first; old threads fill only what is left. The probe's `recent_ids` are unchanged.
+- **Codex round 2:** each Gemini call (categoriser, golden-health judge, evaluation answers and judge) is charged before it is sent, so a model or network error keeps every call made in the failed manifest's spend. Publish refuses a run made with `--bootstrap-baseline` (`bootstrap-decision`), closing the `--until decide` then `--stage publish --publish` route.
+- **Codex round 3:** the evaluation judge's retries were not charged (4 calls per question were recorded, whatever the retries). Each Gemini request is now charged before it is sent, retries included; the fixed 4-call lump sum is gone. The categoriser and golden-health judge turn SDK retries off, so one call is one request. Answers from the backend stay an estimate (2 calls per ask).
+- **Pages touched:** [[corpus-refresh]].
+
+---
+
+## 2026-12-07 — Corpus refresh Part 2: Tasks 2.2–2.6 built and reviewed (draft PR #105)
+
+- **Built:** the nine stages (`corpus/stages/`), the previous-corpus loader, GitHub thread selection, the docs mirror, the build with redaction and categorising, the index stage with its Qdrant target guard, golden-health, the evaluate stage (published backend and runner images, `corpus/backends.py`), decide, publish with rollback, retention and the failure report, and the HTTP runners `evaluations/run_rag.py` and `run_agent.py`. `/health` gained `index_settings`, `query_compat` and `corpus`; `/query` metadata gained `fallback_used`. `scripts/05` and `06` now call a running backend (`--base-url`).
+- **Founder, 6 Dec 2026:** "Split the list (Recommended)": only query-compatibility fields must match; chunker, Qdrant and FastEmbed versions are provenance, and a provenance-only change takes the migration path. "Move it to Part 5 (Recommended)": the compose bind mount leaves Part 2, so Part 2 deploys right after merge.
+- **Final review:** one fix wave of seven commits (one baseline pinned per run, probes moved into evaluate, `--bootstrap-baseline` made a local flag, first-refresh category re-baseline, pinned threads within totals). The two parked command-line items (refuse `--bootstrap-baseline` with `--publish` or in `GITHUB_ACTIONS`; `allow_abbrev=False`) were fixed on 7 Dec.
+- **Measured run (7 Dec, local):** about 32 min cold; 483 categoriser calls + 122 per scoring ($0.42); 1.93M Voyage tokens per index pass; peak 1.1 GB. Five attempts, each finding a real gap, all fixed: categoriser answers now saved across failed builds, a second ask when the model says `general`, a failed build keeps its output locally, `qdrant-key-missing` stops index and evaluate early. Details in [[corpus-refresh]].
+- **Founder, 7 Dec 2026:** "Raise the cap to 6% (Recommended)" (`general` was 4.8% honestly, mostly project pages May had misfiled); "Worst case + one retry (Recommended)" (1,000 calls, 4.5M tokens, $5, 120-minute timeout); "Floor 0.80, issue for noise (Recommended)" after May's corpus scored 0.853 on the same pipeline against the new corpus's 0.869 (#109). Contradicts the earlier 2% cap, 0.90 faithfulness floor and 400-call limit; the spec, plan and decision register carry dated notes.
+- **Open gap:** a change to a query-compatibility field has no supported publish route yet (runbook in [[corpus-refresh]]).
+- **Docs:** new [[corpus-refresh]] (stages, local run, safety rules, settings-migration runbook, monthly checklist). Changed: [[endpoint-summary]], [[component-architecture]], [[overview]], [[index]]; `docs/evaluation-strategy.md`; a dated change note in the spec; the plan's stale lines (Task 2.1 interface, probes) and a "Part 2 complete" note.
+
+---
+
 ## 2026-12-06 — Corpus refresh Part 2: Task 2.1 done (draft PR #105)
 
 - Task 2.1 built subagent-driven on `feat/corpus-refresh-part2`: `corpus/schema.py`, `config.py`, `manifest.py`, `store.py` (R2 with create-only and `If-Match` writes, plus `FakeStore`), `budget.py`, `refresh.py` (the stage runner). Task review: no Critical or Important; five Minor fixed, three left as Task 2.6 follow-ups. 803 tests, coverage 96.85%.

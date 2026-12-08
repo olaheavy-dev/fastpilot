@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "versions": [
+    {
+      "seq": 1,
+      "tag": "corpus-2026-05-14",
+      "date": "2026-05-14",
+      "status": "published",
+      "chunks": 4241,
+      "snapshot_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "snapshot_bytes": 52428800,
+      "index_settings": {
+        "collection": "rag_accelerator_capstone_final",
+        "voyage_embed_model": "voyage-4-lite",
+        "voyage_dimension": 2048,
+        "sparse_model": "Qdrant/bm25",
+        "fastembed_version": "0.7.1",
+        "dense": "text-dense",
+        "sparse": "text-sparse",
+        "chunker_version": "1",
+        "qdrant_version": "1.18.3"
+      },
+      "qdrant_version": "1.18.3",
+      "backend_image": "ghcr.io/olaheavy-dev/fastpilot-backend:sha-0000000",
+      "bootstrap": true
+    },
+    {
+      "seq": 2,
+      "tag": "corpus-2027-01-02",
+      "date": "2027-01-02",
+      "status": "rolled-back",
+      "chunks": 3296,
+      "snapshot_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "snapshot_bytes": 41943040,
+      "index_settings": {
+        "collection": "rag_accelerator_capstone_final",
+        "voyage_embed_model": "voyage-4-lite",
+        "voyage_dimension": 2048,
+        "sparse_model": "Qdrant/bm25",
+        "fastembed_version": "0.7.1",
+        "dense": "text-dense",
+        "sparse": "text-sparse",
+        "chunker_version": "2",
+        "qdrant_version": "1.18.3"
+      },
+      "qdrant_version": "1.18.3",
+      "backend_image": "ghcr.io/olaheavy-dev/fastpilot-backend:sha-1111111",
+      "bootstrap": false
+    },
+    {
+      "seq": 3,
+      "tag": "corpus-2027-01-02.2",
+      "date": "2027-01-02",
+      "status": "published",
+      "chunks": 3301,
+      "snapshot_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "snapshot_bytes": 42991616,
+      "index_settings": {
+        "collection": "rag_accelerator_capstone_final",
+        "voyage_embed_model": "voyage-4-lite",
+        "voyage_dimension": 2048,
+        "sparse_model": "Qdrant/bm25",
+        "fastembed_version": "0.7.1",
+        "dense": "text-dense",
+        "sparse": "text-sparse",
+        "chunker_version": "2",
+        "qdrant_version": "1.18.3"
+      },
+      "qdrant_version": "1.18.3",
+      "backend_image": "ghcr.io/olaheavy-dev/fastpilot-backend:sha-2222222",
+      "bootstrap": false
+    }
+  ]
+}

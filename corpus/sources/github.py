@@ -2,9 +2,10 @@
 
 The caller passes the folders.
 
-Fetching needs ``GITHUB_TOKEN`` (GraphQL needs a token even for public repositories). Rendering is
-offline: ``render_issue`` and ``render_discussion`` turn one raw record into Markdown plus a manifest
-record, dropping bot comments, reaction-only comments, HTML comments and the issue-template scaffolding.
+Fetching goes through ``Client`` and needs ``GITHUB_TOKEN`` (GraphQL needs a token even for public
+repositories); which threads to keep is decided by ``corpus.selection``. Rendering is offline:
+``render_issue`` and ``render_discussion`` turn one raw record into Markdown plus a manifest record,
+dropping bot comments, reaction-only comments, HTML comments and the issue-template scaffolding.
 """
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +22,7 @@ import requests
 from dotenv import load_dotenv
 
 from corpus._network import configure_system_trust_store
+from corpus.selection import MAINTAINER_ASSOCIATIONS
 
 REPO_OWNER = "fastapi"
 REPO_NAME = "fastapi"
@@ -32,55 +34,65 @@ ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 # --- Fetching -----------------------------------------------------------------------------------
 
-ISSUE_LIMIT = 200
-MIN_COMMENTS = 1
-# Cap how deep we page so the fetch stays bounded even if matches are sparse.
-MAX_PAGES = 60
-# FastAPI issue labels that signal a useful, answerable thread.
-USEFUL_LABELS = {"bug", "question", "docs", "documentation", "answered", "confirmed"}
+PAGE_SIZE = 50  # discussions per GraphQL page
+REST_PAGE_SIZE = 100
+TIMEOUT_SECONDS = 30
 
-DISCUSSION_LIMIT = 100
-# Stop paging once this many discussions have been scanned — keeps the fetch bounded even though
-# the repo has thousands of discussions.
-SCAN_CAP = 800
-PAGE_SIZE = 50
-
-DISCUSSIONS_QUERY = """
-query($owner: String!, $repo: String!, $cursor: String, $pageSize: Int!) {
+# One discussion, with its answer and comment tree (what the renderer needs).
+DISCUSSION_QUERY = """
+query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
-    discussions(first: $pageSize, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number
-        title
+    discussion(number: $number) {
+      number
+      title
+      body
+      url
+      createdAt
+      updatedAt
+      upvoteCount
+      isAnswered
+      category { name }
+      author { login }
+      answer {
         body
-        url
         createdAt
-        updatedAt
         upvoteCount
-        isAnswered
-        category { name }
+        authorAssociation
         author { login }
-        answer {
+      }
+      comments(first: 30) {
+        totalCount
+        nodes {
           body
           createdAt
           upvoteCount
+          isAnswer
+          authorAssociation
           author { login }
-        }
-        comments(first: 30) {
-          totalCount
-          nodes {
-            body
-            createdAt
-            upvoteCount
-            isAnswer
-            authorAssociation
-            author { login }
-            replies(first: 15) {
-              nodes { body createdAt authorAssociation author { login } }
-            }
+          replies(first: 15) {
+            nodes { body createdAt authorAssociation author { login } }
           }
         }
+      }
+    }
+  }
+}
+"""
+
+# The ranking fields only (no bodies), for scanning many answered discussions cheaply.
+DISCUSSIONS_LIGHT_QUERY = """
+query($owner: String!, $repo: String!, $cursor: String, $pageSize: Int!) {
+  repository(owner: $owner, name: $repo) {
+    discussions(first: $pageSize, after: $cursor, answered: true, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        number
+        url
+        createdAt
+        upvoteCount
+        isAnswered
+        answer { createdAt upvoteCount authorAssociation }
+        comments { totalCount }
       }
     }
   }
@@ -110,173 +122,167 @@ def make_session(token: str) -> requests.Session:
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
-            "User-Agent": "fastpilot-corpus",
+            "User-Agent": "FastPilot-corpus-refresh",
         }
     )
     return session
 
 
-def _sleep_until_reset(response: requests.Response) -> None:
-    """Pause until the rate-limit window resets, if it is exhausted."""
-    remaining = response.headers.get("X-RateLimit-Remaining", "")
-    reset = response.headers.get("X-RateLimit-Reset", "")
-    if remaining == "0" and reset.isdigit():
-        wait = max(0, int(reset) - int(time.time())) + 1
-        print(f"  [rate-limit] window exhausted; sleeping {wait}s ...", file=sys.stderr)
-        time.sleep(wait)
+class GitHubError(RuntimeError):
+    """GitHub answered with an error, or with a body that is not the data asked for (rate-limit JSON, an error).
+
+    The message holds a status or an error kind only, never a response body (it may quote thread text).
+    """
+
+    def __init__(self, message: str, *, status: int = 0, kinds: tuple[str, ...] = ()):
+        super().__init__(message)
+        self.status = status
+        self.kinds = kinds
 
 
-def request_with_retry(
-    session: requests.Session,
-    method: str,
-    url: str,
-    *,
-    max_retries: int = 5,
-    **kwargs: Any,
-) -> requests.Response:
-    """Issue a request, handling rate limits (403/429) and transient 5xx errors."""
-    for attempt in range(1, max_retries + 1):
-        response = session.request(method, url, timeout=30, **kwargs)
+def _headers(response: Any) -> dict[str, str]:
+    return {str(k).lower(): str(v) for k, v in (getattr(response, "headers", None) or {}).items()}
 
-        if response.status_code in (403, 429):
-            retry_after = response.headers.get("Retry-After", "")
-            if retry_after.isdigit():
-                wait = int(retry_after) + 1
-                print(f"  [retry] {response.status_code}; sleeping {wait}s ...", file=sys.stderr)
-                time.sleep(wait)
+
+class Client:
+    """A GitHub REST and GraphQL client that obeys the rate limit and counts every call.
+
+    It waits out ``retry-after`` and an exhausted ``x-ratelimit-remaining`` (until ``x-ratelimit-reset``),
+    backs off on 5xx, and turns a rate-limit message sent with status 200, or any GraphQL error, into a
+    ``GitHubError`` so a source that answers but is wrong never looks like an empty result. ``calls`` is the
+    number of HTTP requests sent, retries included; the fetch manifest records it as ``github_calls``.
+    """
+
+    def __init__(
+        self,
+        session: Any,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.time,
+        max_retries: int = 5,
+    ):
+        self.session = session
+        self.calls = 0
+        self._sleep = sleep
+        self._clock = clock
+        self._max_retries = max_retries
+
+    def _send(self, method: str, url: str, *, allow_404: bool = False, **kwargs: Any) -> Any:
+        for attempt in range(1, self._max_retries + 1):
+            response = self.session.request(method, url, timeout=TIMEOUT_SECONDS, **kwargs)
+            self.calls += 1
+            status = response.status_code
+            headers = _headers(response)
+            if status in (403, 429):
+                retry_after = headers.get("retry-after", "")
+                if retry_after.isdigit():
+                    self._sleep(int(retry_after) + 1)
+                    continue
+                if headers.get("x-ratelimit-remaining") == "0":
+                    self._sleep_until_reset(headers)
+                    continue
+            if status >= 500:
+                self._sleep(2**attempt)
                 continue
-            if response.headers.get("X-RateLimit-Remaining") == "0":
-                _sleep_until_reset(response)
-                continue
+            if status == 404 and allow_404:
+                return response
+            if status >= 400:
+                raise GitHubError(f"GitHub answered HTTP {status}", status=status)
+            self._pause_if_spent(headers)
+            return response
+        raise GitHubError("GitHub kept failing after retries")
 
-        if response.status_code >= 500:
-            wait = 2**attempt
-            print(f"  [retry] {response.status_code}; sleeping {wait}s ...", file=sys.stderr)
-            time.sleep(wait)
-            continue
+    def _sleep_until_reset(self, headers: dict[str, str]) -> None:
+        reset = headers.get("x-ratelimit-reset", "")
+        wait = max(0, int(reset) - int(self._clock())) + 1 if reset.isdigit() else 60
+        self._sleep(wait)
 
-        response.raise_for_status()
-        _sleep_until_reset(response)  # proactively pause if this call hit the limit
-        return response
+    def _pause_if_spent(self, headers: dict[str, str]) -> None:
+        if headers.get("x-ratelimit-remaining") == "0" and headers.get("x-ratelimit-reset", "").isdigit():
+            self._sleep_until_reset(headers)
 
-    raise RuntimeError(f"{method} {url} failed after {max_retries} retries")
+    @staticmethod
+    def _checked(payload: Any, expect: type) -> Any:
+        if isinstance(payload, dict) and "rate limit" in str(payload.get("message", "")).lower():
+            raise GitHubError("GitHub sent a rate-limit message instead of data", status=429)
+        if not isinstance(payload, expect):
+            raise GitHubError("GitHub sent an unexpected response shape")
+        return payload
 
+    def get(self, url: str, *, params: dict[str, Any] | None = None, expect: type = list) -> Any:
+        """GET ``url`` and return its JSON, which must be an ``expect`` (a list or a dict)."""
+        return self._checked(self._send("GET", url, params=params or {}).json(), expect)
 
-def fetch_issue_page(session: requests.Session, page: int) -> list[dict]:
-    url = f"{REST_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues"
-    params = {
-        "state": "closed",
-        "sort": "comments",
-        "direction": "desc",
-        "per_page": 100,
-        "page": page,
-    }
-    return request_with_retry(session, "GET", url, params=params).json()
+    def get_response(self, url: str, *, headers: dict[str, str] | None = None) -> Any:
+        """GET ``url`` and return the response untouched except for retries; a 404 is returned, not raised."""
+        return self._send("GET", url, allow_404=True, headers=headers or {})
 
+    def download(self, url: str, max_bytes: int) -> bytes:
+        """GET ``url`` as bytes (an archive); raises ``GitHubError`` when it is larger than ``max_bytes``."""
+        content = self._send("GET", url).content
+        if len(content) > max_bytes:
+            raise GitHubError("a download is larger than its cap")
+        return bytes(content)
 
-def fetch_comments(session: requests.Session, number: int) -> list[dict]:
-    url = f"{REST_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{number}/comments"
-    comments: list[dict] = []
-    page = 1
-    while True:
-        batch = request_with_retry(session, "GET", url, params={"per_page": 100, "page": page}).json()
-        comments.extend(batch)
-        if len(batch) < 100:
-            return comments
-        page += 1
+    def graphql(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        response = self._send("POST", GRAPHQL_API, json={"query": query, "variables": variables})
+        payload = self._checked(response.json(), dict)
+        if payload.get("errors"):
+            kinds = tuple(str(e.get("type", "ERROR")) for e in payload["errors"] if isinstance(e, dict))
+            raise GitHubError("GitHub returned GraphQL errors: " + ", ".join(kinds), kinds=kinds)
+        if not isinstance(payload.get("data"), dict):
+            raise GitHubError("GitHub returned no GraphQL data")
+        return payload["data"]
 
+    # --- the calls the fetch stage uses ---
 
-def is_useful(issue: dict) -> bool:
-    if "pull_request" in issue:  # the issues endpoint also returns PRs
-        return False
-    if issue.get("comments", 0) < MIN_COMMENTS:
-        return False
-    if not (issue.get("body") or "").strip():
-        return False
-    labels = {lbl["name"].lower() for lbl in issue.get("labels", [])}
-    return bool(labels & USEFUL_LABELS)
+    def closed_issues(self, page: int, *, since: str | None = None) -> list[dict[str, Any]]:
+        """One page of closed issues (pull requests included), most commented first."""
+        params: dict[str, Any] = {
+            "state": "closed",
+            "sort": "comments",
+            "direction": "desc",
+            "per_page": REST_PAGE_SIZE,
+            "page": page,
+        }
+        if since:
+            params["since"] = since
+        return self.get(f"{REST_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues", params=params)
 
+    def issue(self, number: int) -> dict[str, Any] | None:
+        """One issue, or ``None`` when it does not exist."""
+        response = self._send("GET", f"{REST_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{number}", allow_404=True)
+        if response.status_code == 404:
+            return None
+        return self._checked(response.json(), dict)
 
-def fetch_issues(session: requests.Session, output_dir: Path, limit: int = ISSUE_LIMIT) -> int:
-    """Write up to ``limit`` useful closed issues (with their comments) as ``<number>.json``."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Fetching up to {limit} closed+labelled issues from {REPO_OWNER}/{REPO_NAME} ...")
-    collected = 0
-    for page in range(1, MAX_PAGES + 1):
-        if collected >= limit:
-            break
-        issues = fetch_issue_page(session, page)
-        if not issues:
-            print("Reached the end of the issues list.")
-            break
+    def issue_comments(self, number: int) -> list[dict[str, Any]]:
+        url = f"{REST_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{number}/comments"
+        comments: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            batch = self.get(url, params={"per_page": REST_PAGE_SIZE, "page": page})
+            comments.extend(batch)
+            if len(batch) < REST_PAGE_SIZE:
+                return comments
+            page += 1
 
-        for issue in issues:
-            if collected >= limit:
-                break
-            if not is_useful(issue):
-                continue
-            number = issue["number"]
-            record = {"issue": issue, "comments": fetch_comments(session, number)}
-            (output_dir / f"{number}.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
-            collected += 1
-            if collected % 25 == 0:
-                print(f"  collected {collected} ...")
+    def answered_discussions(self, cursor: str | None) -> tuple[list[dict[str, Any]], str | None]:
+        """One page of answered discussions (ranking fields only) and the cursor of the next page."""
+        variables = {"owner": REPO_OWNER, "repo": REPO_NAME, "cursor": cursor, "pageSize": PAGE_SIZE}
+        page = self.graphql(DISCUSSIONS_LIGHT_QUERY, variables)["repository"]["discussions"]
+        info = page["pageInfo"]
+        return page["nodes"], (info["endCursor"] if info["hasNextPage"] else None)
 
-    print(f"Wrote {collected} issue files to {output_dir}")
-    if collected < limit:
-        print(f"(Below the {limit} target — matching issues exhausted or page cap hit.)")
-    return collected
-
-
-def run_query(session: requests.Session, cursor: str | None) -> dict:
-    variables = {
-        "owner": REPO_OWNER,
-        "repo": REPO_NAME,
-        "cursor": cursor,
-        "pageSize": PAGE_SIZE,
-    }
-    response = request_with_retry(
-        session,
-        "POST",
-        GRAPHQL_API,
-        json={"query": DISCUSSIONS_QUERY, "variables": variables},
-    )
-    payload = response.json()
-    if "errors" in payload:
-        raise RuntimeError(f"GraphQL errors:\n{json.dumps(payload['errors'], indent=2)}")
-    return payload["data"]["repository"]["discussions"]
-
-
-def engagement_score(discussion: dict) -> int:
-    comments = discussion.get("comments", {}).get("totalCount", 0)
-    return discussion.get("upvoteCount", 0) + comments
-
-
-def fetch_discussions(session: requests.Session, output_dir: Path, limit: int = DISCUSSION_LIMIT) -> int:
-    """Write the ``limit`` most engaged answered discussions as ``<number>.json``."""
-    output_dir.mkdir(parents=True, exist_ok=True)
-    print(f"Scanning up to {SCAN_CAP} discussions from {REPO_OWNER}/{REPO_NAME} ...")
-    scanned: list[dict] = []
-    cursor: str | None = None
-    while len(scanned) < SCAN_CAP:
-        page = run_query(session, cursor)
-        scanned.extend(page["nodes"])
-        if not page["pageInfo"]["hasNextPage"]:
-            break
-        cursor = page["pageInfo"]["endCursor"]
-    print(f"Scanned {len(scanned)} discussions.")
-
-    # Prefer answered threads; fall back to all if answered ones are too few.
-    answered = [d for d in scanned if d.get("isAnswered")]
-    pool = answered if len(answered) >= limit else scanned
-    pool = sorted(pool, key=engagement_score, reverse=True)[:limit]
-
-    for discussion in pool:
-        (output_dir / f"{discussion['number']}.json").write_text(json.dumps(discussion, indent=2), encoding="utf-8")
-
-    print(f"Wrote {len(pool)} discussion files to {output_dir}")
-    print(f"  ({len(answered)} of {len(scanned)} scanned were answered)")
-    return len(pool)
+    def discussion(self, number: int) -> dict[str, Any] | None:
+        """One discussion with its answer and comments, or ``None`` when it does not exist."""
+        variables = {"owner": REPO_OWNER, "repo": REPO_NAME, "number": number}
+        try:
+            return self.graphql(DISCUSSION_QUERY, variables)["repository"]["discussion"]
+        except GitHubError as error:
+            if "NOT_FOUND" in error.kinds:
+                return None
+            raise
 
 
 # --- Rendering ----------------------------------------------------------------------------------
@@ -304,7 +310,6 @@ BOT_LOGINS = {
     "github-actions", "codecov", "dependabot", "pre-commit-ci",
     "sourcery-ai", "fastapi-actions", "github-actions-bot",
 }
-MAINTAINER_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 
 def is_bot(login: str | None) -> bool:

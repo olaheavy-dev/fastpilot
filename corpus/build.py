@@ -28,6 +28,8 @@ from pathlib import Path
 
 from haystack import Document
 
+from corpus.sources.docs_mirror import DOCS_BASE_URL
+
 # Retrieval-weighting support baked in now; the weighting logic itself is downstream.
 PRIORITY = {
     "official_docs": 1.0,
@@ -38,10 +40,9 @@ PRIORITY = {
 COMMON_FIELDS = ("source", "priority", "title", "source_id")
 
 TEMPLATE_REPO_URL = "https://github.com/fastapi/full-stack-fastapi-template"
-DOCS_BASE_URL = "https://fastapi.tiangolo.com/"
 
 
-def _parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
+def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     """Split the simple ``key: value`` YAML frontmatter written by the docs converter from the body."""
     if not text.startswith("---"):
         return {}, text
@@ -87,7 +88,7 @@ def _load_official_docs(docs_dir: Path) -> Iterator[Document]:
     if not docs_dir.exists():
         return
     for md_path in sorted(docs_dir.rglob("*.md")):
-        frontmatter, body = _parse_frontmatter(md_path.read_text(encoding="utf-8"))
+        frontmatter, body = parse_frontmatter(md_path.read_text(encoding="utf-8"))
         rel = md_path.relative_to(docs_dir).as_posix()
         source_html = (frontmatter.get("source_html") or "").replace("\\", "/")
         yield _document(
