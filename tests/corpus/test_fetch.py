@@ -310,3 +310,57 @@ def test_a_docs_outage_fails_the_fetch_with_a_count_not_a_partial_corpus(cfg):
     from corpus.issues import KNOWN_REASONS
 
     assert "docs-unavailable" in KNOWN_REASONS  # the failure report and the run summary show the code
+
+
+# --- a recent pick that is also an all-time pick (Codex review, PR #105) ---
+
+
+def _choose_and_select(items, *, all_time, recent, pinned=None):
+    """Run the fetch's candidate gathering and ``selection.select`` over plain items; every item is eligible.
+
+    Pinned items join the candidates as ``_finish`` adds them (they are fetched by number, not ranked)."""
+    from app.augmentations.security import InputGuard
+    from corpus import selection
+
+    pinned = set(pinned or ())
+    scores = {i["number"]: i["score"] for i in items}
+    examiner = fetch._Examiner(
+        "github_issue", load=lambda i: [], eligible=lambda i, d: True, text=lambda i, d: "fine", guard=InputGuard()
+    )
+    score = lambda i: scores[i["number"]]  # noqa: E731
+    candidates, recent_ids = fetch._choose(
+        examiner, items, score, all_time=all_time, recent=recent, now=NOW, window_days=365
+    )
+    by_id = {str(c["number"]): c for c in candidates}
+    by_id |= {str(i["number"]): i for i in items if str(i["number"]) in pinned}
+    chosen = selection.select(
+        list(by_id.values()), score=score, all_time=all_time, recent=recent, recent_days=365, now=NOW, pinned=pinned
+    )
+    return {str(c["number"]): c["reason"] for c in chosen}, recent_ids
+
+
+def _thread(n: int, score: int, days_ago: int) -> dict:
+    from datetime import timedelta
+
+    closed = (NOW - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"number": n, "score": score, "closed_at": closed}
+
+
+def test_an_overlapping_recent_pick_is_replaced_by_the_next_recent_thread_not_an_old_one():
+    """Codex's example: targets one all-time and one recent; ranked recent A, old B, recent C gives A and C."""
+    a, b, c = _thread(1, 30, 10), _thread(2, 20, 800), _thread(3, 10, 20)
+    reasons, recent_ids = _choose_and_select([a, b, c], all_time=1, recent=1)
+    assert reasons == {"1": "all-time", "3": "recent"}
+    assert recent_ids == ["1"]  # the probe's recent selection still counts A (check-changes compares it)
+
+
+def test_the_fill_from_old_threads_comes_only_when_the_window_runs_out():
+    a, b, c, d = _thread(1, 40, 10), _thread(2, 30, 800), _thread(3, 20, 20), _thread(4, 10, 900)
+    reasons, _ = _choose_and_select([a, b, c, d], all_time=1, recent=2)
+    assert reasons == {"1": "all-time", "3": "recent", "2": "fill"}  # the total stays 3
+
+
+def test_a_pinned_thread_keeps_its_place_with_the_overlap_fix():
+    pinned, a, b, c = _thread(9, 1, 900), _thread(1, 30, 10), _thread(2, 20, 800), _thread(3, 10, 20)
+    reasons, _ = _choose_and_select([pinned, a, b, c], all_time=2, recent=1, pinned={"9"})
+    assert reasons == {"9": "pinned", "1": "all-time", "3": "recent"}

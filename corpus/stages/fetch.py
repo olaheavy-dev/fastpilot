@@ -167,19 +167,26 @@ def _choose(
 
     The **recent selection** is the best ``recent`` eligible threads resolved inside the window, whether or not
     they are also among the all-time picks; check-changes compares it with the last corpus's ``recent_ids``.
-    ``recent_only`` examines nothing else (what the probe needs).
+    ``recent_only`` examines nothing else (what the probe needs). For the corpus, a recent pick that is also an
+    all-time pick is replaced by the next eligible thread of the window; older threads fill only what is left.
     """
     ranked = _rank(pool, score)
+    window = _in_window(ranked, now, window_days)
     top = [] if recent_only else examiner.walk(ranked, all_time, set(), EXAMINE_FACTOR * all_time)
-    fresh = examiner.walk(_in_window(ranked, now, window_days), recent, set(), EXAMINE_FACTOR * recent)
+    fresh = examiner.walk(window, recent, set(), EXAMINE_FACTOR * recent)
     recent_ids = [selection.thread_id(i) for i in fresh]
     if recent_only:
         return [], recent_ids
-    taken = {selection.thread_id(i) for i in top + fresh}
-    new_recent = sum(1 for i in fresh if selection.thread_id(i) not in {selection.thread_id(t) for t in top})
-    shortfall = recent - new_recent
+    top_ids = {selection.thread_id(t) for t in top}
+    taken = top_ids | set(recent_ids)
+    shortfall = recent - sum(1 for key in recent_ids if key not in top_ids)
+    # Recent picks that are also all-time picks leave a gap: fill it with the next threads of the window first
+    # (the spec's recent list is "not already in the all-time list"), and only then with older threads.
+    more = examiner.walk(window, shortfall, taken, EXAMINE_FACTOR * shortfall) if shortfall > 0 else []
+    taken |= {selection.thread_id(i) for i in more}
+    shortfall -= len(more)
     spare = examiner.walk(ranked, shortfall, taken, EXAMINE_FACTOR * shortfall) if shortfall > 0 else []
-    return top + fresh + spare, recent_ids
+    return top + fresh + more + spare, recent_ids
 
 
 def _finish(
