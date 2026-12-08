@@ -9,11 +9,11 @@ The month builds when any one trigger fires (thresholds are ``RefreshConfig`` fi
 * ``min_threads_entered`` (20) thread ids in today's would-be recent selection that were not in the last one;
 * ``max_days_since_last`` (90) days since the last corpus.
 
-A probe that errors fails the run (``probe-error``); it never reads as ``no-change``. A docs page with an outage
-(5xx, 429 or a network error after the mirror's retries) is such an error, never a removed page; the manifest
-then counts those pages in ``counts["docs_pages_unavailable"]``. ``--force`` and a missing
-previous corpus build without asking the probes. The manifest holds counts, trigger names, an error type and the
-pinned baseline (tag, seq, snapshot hash): no page paths, thread ids or text.
+A probe that errors fails the run (``probe-error``); it never reads as ``no-change``. A docs page that fails
+(any answer but 200, 404 or 410, or a network error; outages after the mirror's retries) is such an error,
+never a removed page; the manifest then counts those pages in ``counts["docs_pages_unavailable"]``. ``--force``
+and a missing previous corpus build without asking the probes. The manifest holds counts, trigger names, an
+error type and the pinned baseline (tag, seq, snapshot hash): no page paths, thread ids or text.
 
 ``run`` is pure over a ``ChangeProbe`` (tests pass ``FixtureProbe``); ``stage`` is the thin adapter the runner
 calls: it opens the store read-only, loads the latest published version and builds the ``LiveProbe``.

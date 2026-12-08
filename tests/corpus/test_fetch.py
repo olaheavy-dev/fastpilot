@@ -364,3 +364,16 @@ def test_a_pinned_thread_keeps_its_place_with_the_overlap_fix():
     pinned, a, b, c = _thread(9, 1, 900), _thread(1, 30, 10), _thread(2, 20, 800), _thread(3, 10, 20)
     reasons, _ = _choose_and_select([pinned, a, b, c], all_time=2, recent=1, pinned={"9"})
     assert reasons == {"9": "pinned", "1": "all-time", "3": "recent"}
+
+
+def test_a_blocked_docs_page_fails_the_fetch_and_a_missing_one_does_not(cfg):
+    from test_docs_mirror import Page as StatusPage
+    from test_docs_mirror import Site as RecordingSite
+
+    home = b"<html lang='en'><a href='tutorial/first-steps/'>x</a><a href='gone/'>y</a></html>"
+    blocked = RecordingSite({BASE: home, BASE + "tutorial/first-steps/": StatusPage(b"", 403)})
+    m = go(cfg, world(), blocked)
+    assert m.status == "failed" and m.details == {"reason": "docs-unavailable"}
+    assert m.counts == {"docs_pages_unavailable": 1}
+    fine = RecordingSite({BASE: home, BASE + "tutorial/first-steps/": b"<html></html>"})  # gone/ answers 404
+    assert go(cfg, world(), fine).status == "ok"

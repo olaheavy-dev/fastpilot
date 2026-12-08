@@ -12,9 +12,10 @@ not is dropped and listed by id. Threads the golden set cites are always kept (`
 cannot be kept is listed in ``details["pinned_problems"]``: ``{"id": "github_issue::<n>", "reason": ...}`` with
 reason ``source removed``, ``dropped by input guard`` or ``missing required fields`` (ids and reasons only).
 
-A docs page that still has an outage (5xx, 429 or a network error) after the mirror's retries fails the stage
-with reason ``docs-unavailable`` and ``counts["docs_pages_unavailable"]``: an outage is never read as a removed
-page (validate allows a 15% drop in docs pages, so a partial mirror could otherwise be published).
+A docs page that fails (any answer but 200, 404 or 410, or a network error; outages after the mirror's retries)
+fails the stage with reason ``docs-unavailable`` and ``counts["docs_pages_unavailable"]``: a failure is never
+read as a removed page (validate allows a 15% drop in docs pages, so a partial mirror could otherwise be
+published).
 
 The manifest holds counts, ids and the number of GitHub calls: never a title, a body or a user name.
 """

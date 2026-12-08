@@ -8,12 +8,14 @@
 * refuses a page over ``max_page_bytes`` and stops when the site passes ``max_total_bytes`` (both raise
   ``MirrorError``), reading each body in chunks so a huge page is never held whole,
 * waits ``delay`` seconds between requests and sends a fixed user agent that names FastPilot only,
-* tells an outage from a missing page. A page that answers 404 or 410 is gone and is left out. A page that
+* tells a failure from a missing page. Only 404 and 410 mean the page is gone; it is left out. A page that
   answers a server error (5xx), a rate limit (429) or cannot be reached is asked again (``MAX_ATTEMPTS`` in all,
-  waiting ``RETRY_WAITS`` or the server's ``Retry-After``, at most ``MAX_RETRY_WAIT``); if it still fails,
-  the mirror raises ``DocsUnavailable`` (a ``MirrorError``) with the number of such pages once the crawl
-  ends. Otherwise an outage would read as removed pages to ``check-changes`` and the docs count check, and an
-  incomplete corpus could be published.
+  waiting ``RETRY_WAITS`` or the server's ``Retry-After``, at most ``MAX_RETRY_WAIT``). Any other answer that
+  is not 200 (403 and other 4xx, 204) is not retried. A page that still fails counts, and the mirror raises
+  ``DocsUnavailable`` (a ``MirrorError``) with the number of such pages once the crawl ends. A redirect that
+  leaves the host, loops or has too many hops is not a docs page and is left out. Without this, a failure
+  would read as removed pages to ``check-changes`` and the docs count check, and an incomplete corpus could
+  be published.
 
 The page text is never printed or put in an error message.
 """
@@ -41,6 +43,7 @@ MAX_REDIRECTS = 5
 RETRY_WAITS = (2.0, 5.0)  # seconds before the second and the third try of a page that had an outage
 MAX_ATTEMPTS = len(RETRY_WAITS) + 1
 MAX_RETRY_WAIT = 60.0  # a longer Retry-After is cut to this
+GONE_STATUSES = frozenset({404, 410})  # the only answers that mean "this page is gone"
 
 
 class MirrorError(RuntimeError):
@@ -48,13 +51,13 @@ class MirrorError(RuntimeError):
 
 
 class DocsUnavailable(MirrorError):
-    """Some pages still had an outage after every try; ``pages`` is how many (never which, never their text)."""
+    """Some pages failed (not 404 or 410, after the retries); ``pages`` is how many (never which, never their text)."""
 
     def __init__(self, pages: int) -> None:
         self.pages = pages
         noun = "page" if pages == 1 else "pages"
         super().__init__(
-            f"{pages} docs {noun} had a server, rate-limit or network error after {MAX_ATTEMPTS} tries; "
+            f"{pages} docs {noun} failed (an error other than 404 or 410, outages tried {MAX_ATTEMPTS} times); "
             "a partial mirror would read as removed pages"
         )
 
@@ -185,7 +188,7 @@ def mirror(
     seen = {start[0]}
     written: list[Path] = []
     total = 0
-    unavailable = 0  # pages with an outage after every try: counted, then the mirror fails
+    unavailable = 0  # pages that failed (not 404 or 410): counted, then the mirror fails
     while queue:
         url, rel = queue.popleft()
         if written:
@@ -201,6 +204,8 @@ def mirror(
             if response is None or response.status_code != 200:
                 if not written and url == start[0]:
                     raise MirrorError("the base page did not load")
+                if response is not None and response.status_code not in GONE_STATUSES:
+                    unavailable += 1  # a 403 or another error is not a removed page
                 continue
             if "html" not in str((getattr(response, "headers", None) or {}).get("Content-Type", "html")).lower():
                 continue

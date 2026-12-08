@@ -258,3 +258,18 @@ def test_a_base_page_outage_is_retried_then_fails(tmp_path: Path):
     with pytest.raises(MirrorError, match="base page"):
         run(site, tmp_path / "docs")
     assert site.calls.count(BASE) == docs_mirror.MAX_ATTEMPTS
+
+
+@pytest.mark.parametrize("status", [403, 400, 401, 451, 204])
+def test_any_other_non_success_status_fails_the_mirror_without_a_retry(tmp_path: Path, status):
+    """Only 404 and 410 mean "gone". A 403 (a blocked crawler) on every page must not read as removed pages."""
+    site = Site({BASE: html("a/", "b/"), BASE + "a/": html(), BASE + "b/": Page(b"blocked: secret text", status)})
+    with pytest.raises(MirrorError, match="1 docs page") as raised:
+        run(site, tmp_path / "docs")
+    assert site.calls.count(BASE + "b/") == 1  # not an outage: asking again would not help
+    assert "secret" not in str(raised.value)
+
+
+def test_a_blocked_base_page_fails_as_the_base_page(tmp_path: Path):
+    with pytest.raises(MirrorError, match="base page"):
+        run(Site({BASE: Page(b"", 403)}), tmp_path / "docs")
