@@ -5,6 +5,16 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — Corpus refresh Part 2: Codex round 1 fixes (PR #105)
+
+- **CI fix:** the corpus tests now clear `GITHUB_ACTIONS` (autouse fixture in `tests/corpus/conftest.py`), so the `--bootstrap-baseline` tests pass in CI. The suite passes with and without `GITHUB_ACTIONS=true`.
+- **Index:** Voyage tokens are recorded when the dense embedding returns, so a FastEmbed or Qdrant failure after it still charges them and the retry starts from them (R8).
+- **Docs mirror:** 5xx, 429 and network errors are tried three times, then fail the stage (`docs-unavailable`, a page count) or check-changes (`probe-error`). 404 and 410 stay "page gone". Before, an outage read as removed pages.
+- **Thread selection:** a recent pick that is also an all-time pick is replaced from the recent window first; old threads fill only what is left. The probe's `recent_ids` are unchanged.
+- **Pages touched:** [[corpus-refresh]].
+
+---
+
 ## 2026-12-07 — Corpus refresh Part 2: Tasks 2.2–2.6 built and reviewed (draft PR #105)
 
 - **Built:** the nine stages (`corpus/stages/`), the previous-corpus loader, GitHub thread selection, the docs mirror, the build with redaction and categorising, the index stage with its Qdrant target guard, golden-health, the evaluate stage (published backend and runner images, `corpus/backends.py`), decide, publish with rollback, retention and the failure report, and the HTTP runners `evaluations/run_rag.py` and `run_agent.py`. `/health` gained `index_settings`, `query_compat` and `corpus`; `/query` metadata gained `fallback_used`. `scripts/05` and `06` now call a running backend (`--base-url`).
