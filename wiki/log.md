@@ -9,7 +9,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 - **CI fix:** the corpus tests now clear `GITHUB_ACTIONS` (autouse fixture in `tests/corpus/conftest.py`), so the `--bootstrap-baseline` tests pass in CI. The suite passes with and without `GITHUB_ACTIONS=true`.
 - **Index:** Voyage tokens are counted batch by batch as Voyage answers, so a failure on a later Voyage batch, in FastEmbed or in Qdrant still charges every billed batch, and the retry starts from them (R8).
-- **Docs mirror:** only 404 and 410 mean "page gone". 5xx, 429 and network errors are tried three times; those, and any other error such as 403, then fail the stage (`docs-unavailable`, a page count) or check-changes (`probe-error`). Before, an outage or a blocked crawler read as removed pages.
+- **Docs mirror:** only 404 and 410 mean "page gone". 5xx, 429 and network errors (a dropped connection mid-page included) are tried three times, and one that lasts stops the crawl at once; those, and any other error such as 403, then fail the stage (`docs-unavailable`, a page count) or check-changes (`probe-error`). Before, an outage or a blocked crawler read as removed pages.
 - **Thread selection:** a recent pick that is also an all-time pick is replaced from the recent window first; old threads fill only what is left. The probe's `recent_ids` are unchanged.
 - **Pages touched:** [[corpus-refresh]].
 
