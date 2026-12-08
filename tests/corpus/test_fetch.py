@@ -306,7 +306,7 @@ def test_a_docs_outage_fails_the_fetch_with_a_count_not_a_partial_corpus(cfg):
     m = go(cfg, world(), site)
     assert m.status == "failed"
     assert m.details == {"reason": "docs-unavailable"} and m.counts == {"docs_pages_unavailable": 1}
-    assert site.calls.count(BASE + "gone/") == 1  # a 404 is a missing page: asked once, not counted
+    assert site.calls.count(BASE + "gone/") == 0  # a lasting outage stops the crawl; the queued page is not asked
     from corpus.issues import KNOWN_REASONS
 
     assert "docs-unavailable" in KNOWN_REASONS  # the failure report and the run summary show the code

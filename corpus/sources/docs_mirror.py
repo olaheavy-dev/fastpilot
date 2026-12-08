@@ -10,9 +10,11 @@
 * waits ``delay`` seconds between requests and sends a fixed user agent that names FastPilot only,
 * tells a failure from a missing page. Only 404 and 410 mean the page is gone; it is left out. A page that
   answers a server error (5xx), a rate limit (429) or cannot be reached is asked again (``MAX_ATTEMPTS`` in all,
-  waiting ``RETRY_WAITS`` or the server's ``Retry-After``, at most ``MAX_RETRY_WAIT``). Any other answer that
-  is not 200 (403 and other 4xx, 204) is not retried. A page that still fails counts, and the mirror raises
-  ``DocsUnavailable`` (a ``MirrorError``) with the number of such pages once the crawl ends. A redirect that
+  waiting ``RETRY_WAITS`` or the server's ``Retry-After``, at most ``MAX_RETRY_WAIT``); a connection dropped
+  while the body is read is an outage too. A page whose outage lasts through every try stops the crawl at once
+  with ``DocsUnavailable`` (a ``MirrorError``, "at least N" pages), so a hanging site is not asked about every
+  queued page. Any other answer that is not 200 (403 and other 4xx, 204) is not retried; such pages are
+  counted, and the mirror raises ``DocsUnavailable`` with the number once the crawl ends. A redirect that
   leaves the host, loops or has too many hops is not a docs page and is left out. Without this, a failure
   would read as removed pages to ``check-changes`` and the docs count check, and an incomplete corpus could
   be published.
@@ -51,13 +53,18 @@ class MirrorError(RuntimeError):
 
 
 class DocsUnavailable(MirrorError):
-    """Some pages failed (not 404 or 410, after the retries); ``pages`` is how many (never which, never their text)."""
+    """Docs pages failed (not 404 or 410, after the retries); ``pages`` is how many (never which, never their text).
 
-    def __init__(self, pages: int) -> None:
+    ``stopped`` means the crawl ended at a lasting outage, so more pages may have failed: the count is a minimum.
+    """
+
+    def __init__(self, pages: int, *, stopped: bool = False) -> None:
         self.pages = pages
+        self.stopped = stopped
         noun = "page" if pages == 1 else "pages"
+        count = f"at least {pages}" if stopped else str(pages)
         super().__init__(
-            f"{pages} docs {noun} failed (an error other than 404 or 410, outages tried {MAX_ATTEMPTS} times); "
+            f"{count} docs {noun} failed (an error other than 404 or 410, outages tried {MAX_ATTEMPTS} times); "
             "a partial mirror would read as removed pages"
         )
 
@@ -146,21 +153,37 @@ def _retry_after(response: Any) -> float:
     return min(float(value), MAX_RETRY_WAIT) if value.isdigit() else 0.0
 
 
-def _get_patiently(session: Any, url: str, base_url: str, sleep: Callable[[float], None]) -> Any:
-    """``_get``, asked again after an outage. Raises ``_Unavailable`` when every try had one.
+def _fetch_page(
+    session: Any, url: str, base_url: str, max_page_bytes: int, sleep: Callable[[float], None]
+) -> tuple[int, bytes | None] | None:
+    """``(status, body)`` for ``url``, asked again after an outage. ``None`` when a redirect is refused.
 
-    A network error is an ``OSError`` (``requests``' errors are ``OSError`` too).
+    The body is ``None`` unless the status is 200 and the page is HTML. An outage is a 5xx, a 429 or a network
+    error (an ``OSError``; ``requests``' errors are ``OSError`` too), including one while the body is read, such
+    as a connection dropped mid-body. Raises ``_Unavailable`` when every try had one. A page over the page cap
+    raises ``MirrorError`` at once.
     """
     for wait in (*RETRY_WAITS, None):
+        pause = 0.0
+        response = None
         try:
             response = _get(session, url, base_url)
-        except OSError:
-            pause = 0.0
-        else:
-            if response is None or not _is_outage(response.status_code):
-                return response
+            if response is None:
+                return None
+            status = response.status_code
+            if not _is_outage(status):
+                if status != 200:
+                    return status, None
+                content_type = str((getattr(response, "headers", None) or {}).get("Content-Type", "html"))
+                if "html" not in content_type.lower():
+                    return status, None
+                return status, _read_capped(response, max_page_bytes)
             pause = _retry_after(response)
-            response.close()
+        except OSError:
+            pass
+        finally:
+            if response is not None:
+                response.close()
         if wait is None:
             raise _Unavailable
         sleep(max(wait, pause))
@@ -191,28 +214,23 @@ def mirror(
     unavailable = 0  # pages that failed (not 404 or 410): counted, then the mirror fails
     while queue:
         url, rel = queue.popleft()
+        is_base = not written and url == start[0]
         if written:
             sleep(delay)
         try:
-            response = _get_patiently(session, url, base_url, sleep)
+            fetched = _fetch_page(session, url, base_url, max_page_bytes, sleep)
         except _Unavailable:
-            if not written and url == start[0]:
+            if is_base:
                 raise MirrorError("the base page did not load") from None
-            unavailable += 1
+            # A lasting outage: stop here rather than try every queued page three times against a struggling site.
+            raise DocsUnavailable(unavailable + 1, stopped=True) from None
+        status, body = fetched if fetched is not None else (None, None)
+        if status != 200 and is_base:
+            raise MirrorError("the base page did not load")
+        if status is not None and status != 200 and status not in GONE_STATUSES:
+            unavailable += 1  # a 403 or another error is not a removed page
+        if body is None:
             continue
-        try:
-            if response is None or response.status_code != 200:
-                if not written and url == start[0]:
-                    raise MirrorError("the base page did not load")
-                if response is not None and response.status_code not in GONE_STATUSES:
-                    unavailable += 1  # a 403 or another error is not a removed page
-                continue
-            if "html" not in str((getattr(response, "headers", None) or {}).get("Content-Type", "html")).lower():
-                continue
-            body = _read_capped(response, max_page_bytes)
-        finally:
-            if response is not None:
-                response.close()
         total += len(body)
         if total > max_total_bytes:
             raise MirrorError("the docs site is larger than the site cap")

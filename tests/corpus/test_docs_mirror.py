@@ -212,10 +212,12 @@ def test_a_page_that_keeps_failing_to_connect_fails_the_mirror(tmp_path: Path, e
 
 
 def test_every_failed_page_is_counted(tmp_path: Path):
-    pages = {BASE: html("a/", "b/", "c/"), BASE + "a/": html(), BASE + "b/": html(), BASE + "c/": html()}
-    site = Flaky(pages, {BASE + "a/": [503], BASE + "c/": [429]})
-    with pytest.raises(MirrorError, match="2 docs pages"):
-        run(site, tmp_path / "docs")
+    """Errors that are not outages (no retry, quick) do not stop the crawl: each is counted, the total is exact."""
+    pages = {BASE: html("a/", "b/", "c/"), BASE + "a/": Page(b"", 403), BASE + "b/": html()}
+    pages[BASE + "c/"] = Page(b"", 401)
+    with pytest.raises(MirrorError, match="^2 docs pages") as raised:
+        run(Site(pages), tmp_path / "docs")
+    assert raised.value.stopped is False
 
 
 def test_a_passing_outage_is_retried_and_the_page_is_kept(tmp_path: Path):
@@ -273,3 +275,60 @@ def test_any_other_non_success_status_fails_the_mirror_without_a_retry(tmp_path:
 def test_a_blocked_base_page_fails_as_the_base_page(tmp_path: Path):
     with pytest.raises(MirrorError, match="base page"):
         run(Site({BASE: Page(b"", 403)}), tmp_path / "docs")
+
+
+# --- fresh review: stop at the first outage; a dropped body is an outage too ---
+
+
+def test_the_crawl_stops_at_the_first_page_that_keeps_having_an_outage(tmp_path: Path):
+    """A hanging site must not cost three tries per queued page: the first lasting outage ends the mirror."""
+    pages = {BASE: html("a/", "b/"), BASE + "a/": html(), BASE + "b/": html()}
+    site = Flaky(pages, {BASE + "a/": [503], BASE + "b/": [503]})
+    with pytest.raises(MirrorError, match="at least 1 docs page"):
+        run(site, tmp_path / "docs")
+    assert site.calls.count(BASE + "a/") == docs_mirror.MAX_ATTEMPTS
+    assert site.calls.count(BASE + "b/") == 0  # never tried, let alone three times
+
+
+def test_blocked_pages_before_the_outage_are_counted_too(tmp_path: Path):
+    pages = {BASE: html("a/", "b/"), BASE + "a/": Page(b"", 403), BASE + "b/": html()}
+    site = Flaky(pages, {BASE + "b/": [503]})
+    with pytest.raises(MirrorError, match="at least 2 docs pages"):
+        run(site, tmp_path / "docs")
+
+
+class DroppingPage(Page):
+    """A 200 whose body breaks off: the connection drops while reading."""
+
+    def iter_content(self, size: int):
+        import requests
+
+        yield b"<html>"
+        raise requests.exceptions.ChunkedEncodingError("connection dropped")
+
+
+def test_a_body_that_breaks_off_is_retried_like_an_outage(tmp_path: Path):
+    answers = [DroppingPage(b""), Page(html())]
+    site = Site({BASE: html("a/")})
+
+    def get(url, **kwargs):
+        site.calls.append(url)
+        return answers.pop(0) if url == BASE + "a/" else Site.get(site, url, **kwargs)
+
+    site.get = get
+    files = run(site, tmp_path / "docs")
+    assert sorted(p.relative_to(tmp_path / "docs").as_posix() for p in files) == ["a/index.html", "index.html"]
+    assert site.calls.count(BASE + "a/") == 2
+
+
+def test_a_body_that_keeps_breaking_off_fails_the_mirror_as_unavailable(tmp_path: Path):
+    site = Site({BASE: html("a/")})
+
+    def get(url, **kwargs):
+        site.calls.append(url)
+        return DroppingPage(b"") if url == BASE + "a/" else Site.get(site, url, **kwargs)
+
+    site.get = get
+    with pytest.raises(docs_mirror.DocsUnavailable, match="at least 1 docs page"):
+        run(site, tmp_path / "docs")
+    assert site.calls.count(BASE + "a/") == docs_mirror.MAX_ATTEMPTS
