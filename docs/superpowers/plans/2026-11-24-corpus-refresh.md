@@ -336,9 +336,14 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 ### Task 3.1: `corpus-refresh.yml` and `corpus-rollback.yml`
 
 **Notes from the measured run (7 Dec 2026):**
-- `timeout-minutes: 120` for the refresh job (measured cold run about 32 minutes; twice that is under the 120-minute minimum). No workflow file exists in Part 2.
+- `timeout-minutes: 120` for the refresh job (measured cold run about 32 minutes; twice that is under the 120-minute minimum). No workflow file exists in Part 2. **Re-derive it before this task (#118):** from 8 Dec 2026 each question is asked 3 times (#109), and a dip-and-rerun run may take about 160 minutes.
 - The job's own Qdrant service must be started with a per-job random API key (for example generated in a step, masked, and passed to both the service and `CORPUS_QDRANT_API_KEY`). The backend refuses to build its RAG pipeline without a key, so `index` and `evaluate` now fail early with reason `qdrant-key-missing` when it is empty.
-- Spend limits are now `max_model_calls` 1000 and `max_embed_tokens` 4,500,000 (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"); see `corpus/config.py` for the basis.
+- Spend limits are now `max_model_calls` 1000 and `max_embed_tokens` 4,500,000 (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"); see `corpus/config.py` for the basis. *(Changed 8 Dec 2026, #109: `max_model_calls` is 1,700.)*
+
+**From #114 (deferred Part 2 review findings, 8 Dec 2026):**
+- Open the CI Qdrant service's **gRPC port 6334** as well as 6333: the freshness probes use it.
+- The job's Qdrant must be **its own container**, never production's `qdrant`: the Qdrant target guard cannot tell the two apart on one server (this applies to Part 5 too).
+- Wire `--bootstrap-baseline` to `allow_no_baseline` where the workflow needs it, and keep it out of every scheduled run (see `test_bootstrap_baseline_never_in_workflows`).
 
 **Files:** Create `.github/workflows/corpus-refresh.yml`, `.github/workflows/corpus-rollback.yml`. No change to `.github/dependabot.yml` is needed: its `github-actions` entry (added 25 Nov 2026) covers every workflow under `.github/workflows/`, including SHA-pinned actions. Test: `tests/test_workflows.py`.
 
@@ -402,6 +407,8 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 ## Part 5 (PR 5, infra, founder merge): the server updater
 
 ### Task 5.1: updater, installer and tests
+
+**From #114 (8 Dec 2026):** infra's index reader must accept **only** what FastPilot's stricter `parse_index` accepts (same schema version, tag pattern and unique `seq`), so the server never installs a version the refresh would refuse. Use its own Qdrant container, never production's, when testing (the target guard cannot tell them apart).
 
 **Files (infra):**
 - Create: `templates/fastpilot-index-updater/fastpilot-index-updater.sh`, `fastpilot-index-updater.service`, `fastpilot-index-updater.timer`; `scripts/fixtures/fastpilot-corpus-index.json` (the shared fixture)

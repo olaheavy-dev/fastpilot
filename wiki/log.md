@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — #114 "before Part 3" items; #100 closed
+
+- **Agent runner** (`evaluations/run_agent.py`): a 5xx or a connection dropped while reading `/agent/stream` is now asked once more, then marks the run `evaluation-contaminated`, as `run_rag` does. Before, the error stopped the evaluate stage with no reason code.
+- **Refresh plan:** the other four "before Part 3" items from #114 are written into the Part 3 and Part 5 notes: gRPC port 6334, a Qdrant container separate from production's, `--bootstrap-baseline` wiring, and infra's reader no looser than `parse_index`. Two stale Task 3.1 notes are fixed as well (the call limit is now 1,700; the timeout must be re-derived, #118).
+- **#100 closed as already fixed** by Part 2: fetch and build clear their folders (founder: "Close as fixed (Recommended)").
+- **Pages touched:** none (plan and status only).
+
+---
+
 ## 2026-12-08 — Steady the refresh gate's scores (#109); Dependabot #107, #108 merged
 
 - **Measured** where the faithfulness noise comes from (production image `sha-ae644cc` locally, 4,241-point snapshot): the judge 49%, the changing answers 51% (spread 0.022 judge only, 0.033 together). Coverage is steady.
