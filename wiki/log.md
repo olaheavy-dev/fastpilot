@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — Voyage retry in the evaluation judge (#121); timing one scoring (#118)
+
+- **#121 fixed:** `eval_common.voyage_client()` now builds `voyageai.Client(max_retries=6, timeout=30)`. In voyageai 0.6.0 `max_retries` counts attempts (`stop_after_attempt`), and the client retries a 429, a 502/503/504 or a timeout (not a 500) with exponential backoff (31 to 35 s of waiting in all); the 30 s request limit stops a hung request from holding the stage for 6 × 600 s (fresh review). Before, one brief Voyage overload during coverage scoring failed the run: it stopped two timing runs for #118 within a minute. Two tests use the real client with a fake reply (founder: "Fix #121, then measure").
+- **#118 measuring** (founder: "Measure one scoring first"): `sha-97cc022` images locally (amd64 under emulation), the 4,241-point snapshot, the `fastpilot-refresh` key. The RAG part at 3 asks takes about 82 s per ask (the backend answers in about 15 s; the rest is the judge), so about 49 min per scoring: the worst case of 4 scorings is at least about 215 min before the Agent part. Found on the way: the backend needs Qdrant's gRPC port 6334 (already in the Part 3 notes, #114), and the `fastpilot-refresh` Gemini project ran out of prepaid credit (402; topped up by the founder). The full result follows in a #118 PR.
+- **Noticed:** #122 (a Voyage blip inside the backend under evaluation silently lowers a score).
+- **Pages touched:** [[corpus-refresh]] (the coverage score's Voyage rerank calls retry and are not counted against a limit; what the Voyage token limit does count).
+
+---
+
 ## 2026-12-08 — R2 write check passed; golden file uploaded; end-of-session handover
 
 - **R2 write check** against the real `fastpilot-corpus` bucket with the write keys, only under `test/r2-write-check-<time>/` (never `corpus/`), using `corpus.store.CorpusStore`'s own writes: 11 of 11 passed. A create-only single PUT and a create-only multipart upload over an existing key are refused with 412 and the object is unchanged; `If-Match` with the current ETag replaces and with a stale one is refused; no unfinished multipart upload is left; `DeleteObjects` emptied the test folder. This confirms the publish step's no-overwrite guarantee before Part 3 (founder, 7 Dec: "Before Part 3 (Recommended)").

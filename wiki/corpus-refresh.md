@@ -58,6 +58,13 @@ they are estimates: 2 calls per ask (dollars read from the answer) and 5 per Age
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
 process (or a retry) carries the total forward and the budget holds across pieces.
 
+The evaluation's coverage score reranks with Voyage (`rerank-2.5`). Those rerank calls are not counted against
+any limit: the Voyage token limit counts the index's embedding and the freshness probes' query embeddings
+(estimated), not reranking or the backend under evaluation. Their client (`eval_common.voyage_client`) makes up
+to 6 attempts on a 429, a 502/503/504 or a timeout (not a 500 or a connection error), waiting 31 to 35 seconds
+in all between attempts, with a 30-second limit per request (about 3.5 minutes at worst per call). So a brief
+Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing runs for #118 stopped on one).
+
 ## Running it locally
 
 ```
@@ -158,7 +165,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
 4. **Check the server picked it up.** `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The server installs a published version within a day.
 5. **Rollback if something looks wrong.** A bad published version: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set (the "Corpus rollback" workflow comes with Part 3). It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
-6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 5.00 USD of Gemini (founder, 7 Dec 2026: "Worst case + one retry"). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to 120 minutes (the measured cold run took about 32). **Re-derive it before Part 3** (#109): 3 asks triple the RAG part of each scoring, and the worst case is 4 scorings, so a dip-and-rerun run may take well over 120 minutes (a rough guess is about 160). Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills.
+6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 5.00 USD of Gemini (founder, 7 Dec 2026: "Worst case + one retry"). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to 120 minutes (the measured cold run took about 32). **Re-derive it before Part 3** (#109): 3 asks triple the RAG part of each scoring, and the worst case is 4 scorings, so a dip-and-rerun run may take well over 120 minutes (a rough guess was about 160; measured 8 Dec: at least about 215 before the Agent part, see `docs/planning/status.md`; #118 updates this). Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills.
 
 ## Measured run (Task 2.6 Step 5)
 

@@ -82,10 +82,20 @@ def _split_prose(prose: str) -> list[str]:
 
 
 # -- Voyage reranker ---------------------------------------------------------
+# Total tries per Voyage request. voyageai 0.6.0 passes ``max_retries`` to ``stop_after_attempt``, so it counts
+# attempts, not retries. It retries a 429, a 502/503/504 or a timeout (not a 500 or a connection error), waiting
+# 31 to 35 s in all between attempts (backoff 1, 2, 4, 8, 16 s plus jitter). Without it one brief 503 during
+# coverage scoring failed the whole evaluate stage (#121).
+VOYAGE_ATTEMPTS = 6
+# Seconds per request. A timeout is retried, so the library's 600 s default would let one hung rerank hold the
+# stage about an hour; a coverage rerank normally answers in a second or two. Worst case per call: about 3.5 min.
+VOYAGE_TIMEOUT_S = 30
+
+
 def voyage_client():
     import voyageai
 
-    return voyageai.Client(api_key=os.getenv("VOYAGE_API_KEY"))
+    return voyageai.Client(api_key=os.getenv("VOYAGE_API_KEY"), max_retries=VOYAGE_ATTEMPTS, timeout=VOYAGE_TIMEOUT_S)
 
 
 def rerank_scores(client, query: str, documents: list[str], model: str = "rerank-2.5") -> list[float]:
