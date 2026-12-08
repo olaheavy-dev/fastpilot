@@ -274,12 +274,59 @@ def test_write_json(tmp_path) -> None:
 
 
 def test_voyage_client_uses_the_environment_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    created: list[str] = []
+    created: list[dict] = []
     fake = types.ModuleType("voyageai")
-    fake.Client = lambda api_key: created.append(api_key) or "client"  # type: ignore[attr-defined]
+    fake.Client = lambda **kwargs: created.append(kwargs) or "client"  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "voyageai", fake)
     monkeypatch.setenv("VOYAGE_API_KEY", "k")
-    assert ec.voyage_client() == "client" and created == ["k"]
+    assert ec.voyage_client() == "client" and created[0]["api_key"] == "k"
+
+
+def test_voyage_client_sets_a_short_request_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A timeout is retried: with the library's 600 s default, one hung rerank could hold the stage about an hour.
+    import voyageai
+
+    monkeypatch.setenv("VOYAGE_API_KEY", "k")
+    client = ec.voyage_client()
+    assert isinstance(client, voyageai.Client)
+    assert client._params["request_timeout"] == ec.VOYAGE_TIMEOUT_S == 30
+
+
+def _flaky_rerank(monkeypatch: pytest.MonkeyPatch, failures: int) -> list[int]:
+    """Make the real voyageai client's rerank request fail with a 503 ``failures`` times, then answer (no network)."""
+    import voyageai
+    from voyageai.error import ServiceUnavailableError
+
+    calls: list[int] = []
+
+    def create(**_kwargs):
+        calls.append(1)
+        if len(calls) <= failures:
+            raise ServiceUnavailableError("The server is overloaded or not ready yet.")
+        # the shape RerankingObject reads from a real reply
+        hit = SimpleNamespace(index=0, relevance_score=0.9)
+        return SimpleNamespace(data=[hit], usage=SimpleNamespace(total_tokens=3))
+
+    monkeypatch.setattr(voyageai.Reranking, "create", create)
+    monkeypatch.setattr("time.sleep", lambda _s: None)  # tenacity's backoff waits
+    monkeypatch.setenv("VOYAGE_API_KEY", "k")
+    return calls
+
+
+def test_voyage_client_retries_a_brief_overload(monkeypatch: pytest.MonkeyPatch) -> None:
+    # #121: a 503 from Voyage during coverage scoring failed the whole evaluate stage.
+    calls = _flaky_rerank(monkeypatch, failures=5)
+    assert ec.best_match_score(ec.voyage_client(), "q", ["d"]) == (0.9, 0)
+    assert len(calls) == ec.VOYAGE_ATTEMPTS == 6
+
+
+def test_voyage_client_gives_up_after_its_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
+    from voyageai.error import ServiceUnavailableError
+
+    calls = _flaky_rerank(monkeypatch, failures=99)
+    with pytest.raises(ServiceUnavailableError):
+        ec.best_match_score(ec.voyage_client(), "q", ["d"])
+    assert len(calls) == ec.VOYAGE_ATTEMPTS
 
 
 # --- Gemini call: retry, backoff, repair (fake generator, no network) --------
