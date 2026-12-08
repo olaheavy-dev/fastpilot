@@ -5,6 +5,16 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-08 — Steady the refresh gate's scores (#109); Dependabot #107, #108 merged
+
+- **Measured** where the faithfulness noise comes from (production image `sha-ae644cc` locally, 4,241-point snapshot): the judge 49%, the changing answers 51% (spread 0.022 judge only, 0.033 together). Coverage is steady.
+- **Built** (founder, 8 Dec: "Measure first (Recommended)", "Ask 3 + widen the margin", "C: average, 0.03 (Recommended)"): `run_rag.run(asks=)` asks each question N times and averages; the refresh uses `rag_asks = 3`; `decide` compares faithfulness and coverage on the average of the two side-by-side runs (margin 0.03; Agent rule unchanged); `max_model_calls` 1,000 to 1,700; `scripts/05_run_rag_eval.py --asks`.
+- **Changed and noted:** the dip rule in [[corpus-refresh]] (was "worse on both runs" for RAG), the 7 Dec headroom note (superseded), and the 23 Nov design and 24 Nov plan (dated notes added).
+- **Merged:** #116 (status), #107 (Python image digest), #108 (fakeredis).
+- **Pages touched:** [[corpus-refresh]].
+
+---
+
 ## 2026-12-08 — Corpus refresh Part 2 deployed (`sha-ae644cc`)
 
 - **Deployed** at about 10:12 UTC with infra's `deploy-fastpilot.sh` (containers stage only; the Caddy block is unchanged). Runner, backend and frontend now run `sha-ae644cc`; Qdrant (v1.18.3) and Redis were not recreated.

@@ -32,7 +32,7 @@ ids, counts and reason codes only, never corpus text.
 | 5 | `index` | Embeds the documents (Voyage dense, BM25 sparse) into a Qdrant collection and takes a snapshot with its SHA-256. Checks the chunk count (at most 6,000 and within 25% of the last corpus) and the snapshot size (at most 200 MB). The Voyage tokens are counted batch by batch as Voyage answers (the index refuses to start if the Voyage embedder has no client to count on), so a failure on a later Voyage batch, in FastEmbed or in Qdrant still records every billed batch in the failed manifest and a retry starts from them. Fails early with reason `qdrant-key-missing` when `CORPUS_QDRANT_API_KEY` is empty, before any Voyage tokens are spent (the backend refuses to query Qdrant without a key; Part 3 starts the job's Qdrant with a per-job random key). | counts, index settings fingerprint, `settings_migration` |
 | 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is re-judged by Gemini. At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
 | 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed and does a side-by-side rerun on a dip. Also runs the freshness probes (report only). Fails with reason `qdrant-key-missing` before any container starts when the key is empty. | scores, baseline scores, rescore reasons, rerun, probes |
-| 8 | `decide` | The gate. Floors: faithfulness at least 0.80, answer coverage at least 0.90, Agent success at least 0.80 (faithfulness was 0.90 until 7 Dec 2026; see the note under the monthly checklist). Dip rule: block only if the new corpus is worse on both side-by-side runs (more than 0.03 on RAG, or 2 or more Agent tasks). | decision status and reason codes |
+| 8 | `decide` | The gate. Floors: faithfulness at least 0.80, answer coverage at least 0.90, Agent success at least 0.80 (faithfulness was 0.90 until 7 Dec 2026; see the note under the monthly checklist). Dip rule (changed 8 Dec 2026, #109): block if faithfulness or coverage, averaged over the two side-by-side runs, is lower by more than 0.03, or if the Agent is 2 or more tasks lower on both runs. Until 8 Dec the RAG part needed both runs to be worse. Each golden question is asked 3 times per scoring (`rag_asks`). | decision status and reason codes |
 | 9 | `publish` | With `--publish`: uploads six files, then adds the version to `index.json`, then opens the notice issue and stale-question issues, then applies retention. Without it: writes what it would do. | tag, warnings, report path |
 
 ```mermaid
@@ -190,15 +190,35 @@ attempts; each stop found a real gap, now fixed:
 (worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00,
 workflow timeout 120 minutes for Part 3.
 
-**Headroom note (8 Dec 2026).** The 122 calls per scoring assume no judge retries, and the 971 worst case leaves
-out golden-health's judge calls (about 1 per judged question). Judge retries are now charged per request, so the
-real headroom is about 29 calls. Re-measure on the first Part 3 run; no limit change for now.
+**Changed 8 Dec 2026 (#109):** with 3 asks per question a scoring is about 3 × 72 RAG calls + 50 Agent calls = 266,
+so the worst case is 483 + 4 × 266 = 1,547 and `max_model_calls` is now **1,700** (about 150 calls for judge retries
+and golden-health's judge). `max_spend_usd` stays 5.00 (worst case about $3.10 at the charged estimates). The
+8 Dec "headroom note" (about 29 calls) no longer applies. Re-measure on the first Part 3 run.
 
 **Scores.** New corpus: faithfulness 0.869, coverage 0.942, Agent 9 of 10 (`form_data` failed, as on 5 Dec). May's
 corpus scored the same night with the same backend image and judge (`gemini-3.8-flash`): faithfulness 0.853, coverage
 0.932. So the new corpus is not worse. May under the same judge has scored 0.906 (24 Nov), 0.900 (5 Dec) and 0.853
 (7 Dec): the judge varies by about 0.05 between runs, and one question by up to 0.22. The founder lowered the
 faithfulness floor to 0.80 and opened #109 to make the scores steadier before Part 3.
+
+### Score noise measured (8 Dec 2026, #109)
+
+The production backend image `sha-ae644cc` ran locally against the 4,241-point snapshot, with the v3 judge on
+`gemini-3.8-flash`. It answered the 12 golden questions 5 times, scored one set of answers 5 times, and scored the
+other sets once (about 120 answer calls and 460 judge calls).
+
+| | Faithfulness | Spread (standard deviation) |
+|---|---|---|
+| Same answers, judged 5 times (judge noise only) | 0.874 – 0.927 | 0.022 |
+| Fresh answers each time (answer and judge noise) | 0.859 – 0.927 | 0.033 |
+
+The judge causes 49% of the noise and the changing answers 51%. Coverage was steady (0.932 – 0.935). The judge
+sends about 4 requests per question. The fix (founder, 8 Dec 2026: "Ask 3 + widen the margin", "C: average, 0.03
+(Recommended)"): each question is asked 3 times and its score is the mean of the asks, and the gate compares the
+average of the two side-by-side runs. Estimated from the measurement: a real 0.05 drop is now caught about 87% of
+the time (about 46% before), and an unchanged corpus is blocked about 1 refresh in 20. Judging each answer 3 times
+was rejected: it removes only the judge's half of the noise for the same number of calls. Design:
+`docs/superpowers/specs/2026-12-08-steady-judge-scores-design.md`.
 
 ## Related
 - [[component-architecture]] — the `corpus/` and `evaluations/` modules.
