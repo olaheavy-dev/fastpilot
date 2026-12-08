@@ -51,10 +51,14 @@ class RefreshConfig:
 
     # --- Spend limits: crossing any one fails the run as "budget" ---
     # Limits from the measured cold run of 7 Dec 2026 (founder: "Worst case + one retry"):
-    # 483 categoriser calls (453 + 30 re-asks) + 122 per scoring; worst case 483 + 4 x 122 = 971.
-    # 122 assumes no judge retries and excludes golden-health's judge (about 1 call per judged question); retries
-    # are now charged per request, so the headroom is about 29 calls. Re-measure on the first Part 3 run.
-    max_model_calls: int = 1000  # Gemini calls (categoriser, answers, judge)
+    # 483 categoriser calls (453 + 30 re-asks) + 122 per scoring with one ask per question (72 RAG: 12 x 2 answer
+    # calls + about 12 x 4 judge calls; about 50 Agent). With 3 asks (#109, 8 Dec 2026) a scoring is about
+    # 3 x 72 + 50 = 266, so the worst case is 483 + 4 x 266 = 1,547; the limit leaves about 150 calls for judge
+    # retries and golden-health's judge (about 1 call per judged question). Re-measure on the first Part 3 run.
+    max_model_calls: int = 1700  # Gemini calls (categoriser, answers, judge)
+    # Worst case at the charged estimates: one 3-ask scoring is about 144 judge calls x $0.003 = $0.43, Agent 10 x
+    # $0.02 = $0.20 and 36 answers' cost_usd (about $0.24, three times the 7 Dec $0.08) = about $0.87 (7 Dec: $0.42
+    # per 1-ask scoring). Four scorings are about $3.50, about $3.90 with 150 retry calls, so $5 holds.
     max_spend_usd: float = 5.00  # Gemini
     # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so
     # two passes are about 3.85M.
@@ -96,8 +100,11 @@ class RefreshConfig:
     min_faithfulness: float = 0.80
     min_coverage: float = 0.90
     min_agent_success: float = 0.80
-    dip_rag_max: float = 0.03  # block only if worse by more than this on both side-by-side runs
+    dip_rag_max: float = 0.03  # block if worse by more than this on the average of the two side-by-side runs (#109)
     dip_agent_tasks: int = 2  # block only if this many or more tasks fewer on both runs
+    # Asks per golden question, averaged: the answers vary as much as the judge (49% judge, 51% answers, measured
+    # 8 Dec 2026); three asks catch a real 0.05 drop about 87% of the time with rule C (founder: "Ask 3").
+    rag_asks: int = 3
 
     # --- Server health queries (written into every report.json) ---
     health_queries: tuple[HealthQuery, ...] = HEALTH_QUERIES

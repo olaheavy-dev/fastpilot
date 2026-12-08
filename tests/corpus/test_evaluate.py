@@ -118,11 +118,13 @@ class World:
     def __init__(self, plan):
         self.plan = {k: list(v) for k, v in plan.items()}
         self.calls: list[str] = []
+        self.asks: list[int] = []
         self.collection_override: dict[str, str] = {}
 
-    def rag(self, g, *, valid_ids, base_url, judge_model, budget):
+    def rag(self, g, *, valid_ids, base_url, judge_model, budget, asks=1):
         which = base_url.removeprefix("http://")
         self.calls.append(which)
+        self.asks.append(asks)
         faith, cov, self.agent_ok = self.plan[which].pop(0)
         suffix = "_prev" if which == "prev" else ""
         collection = self.collection_override.get(which, FINGERPRINT["collection"] + suffix)
@@ -166,14 +168,33 @@ def test_scores_the_new_collection_and_records_what_publish_needs(cfg):
 
 
 def test_a_dip_scores_both_corpora_once_more(cfg):
-    world = World({"new": [(0.90, 0.95, 10), (0.90, 0.95, 10)], "prev": [(0.96, 0.95, 10)]})
+    """A dip against last month's recorded score first rescores the live corpus the same day, so both compared pairs
+    are side by side (#109, founder 8 Dec 2026: "Rescore on a dip"); a dip that stays gets the rerun pair."""
+    world = World({"new": [(0.90, 0.95, 10), (0.90, 0.95, 10)], "prev": [(0.96, 0.95, 10), (0.96, 0.95, 10)]})
     manifest, _, qdrant = run(cfg, world, previous=previous_corpus(scores=scores_for(faith=0.96)))
     d = manifest.details
-    assert world.calls == ["new", "new", "prev"]  # new, then the side-by-side rerun of both
+    assert world.calls == ["new", "prev", "new", "prev"]  # new, the live corpus fresh, then the rerun of both
+    assert d["rescored_previous"] is True and d["rescore_reasons"] == ["dip"]
+    assert Scores.from_dict(d["baseline_scores"]).backend_image == FakeBackends.backend_image  # the fresh one
     assert Scores.from_dict(d["rerun"]["new"]).mean(IDS)["faithfulness"] == pytest.approx(0.90)
     assert Scores.from_dict(d["rerun"]["current"]).mean(IDS)["faithfulness"] == pytest.approx(0.96)
-    assert qdrant.restored[0][0] == "rag_accelerator_capstone_final_prev"
+    assert qdrant.restored[0][0] == "rag_accelerator_capstone_final_prev" and len(qdrant.restored) == 1
     assert qdrant.deleted == ["rag_accelerator_capstone_final_prev"]  # cleaned up afterwards
+
+
+def test_a_dip_that_goes_away_on_the_fresh_rescore_needs_no_rerun(cfg):
+    world = World({"new": [(0.90, 0.95, 10)], "prev": [(0.90, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=previous_corpus(scores=scores_for(faith=0.96)))
+    d = manifest.details
+    assert world.calls == ["new", "prev"] and d["rerun"] is None
+    assert d["rescore_reasons"] == ["dip"]
+
+
+def test_a_dip_after_a_rescore_for_another_reason_rescores_no_more(cfg):
+    world = World({"new": [(0.90, 0.95, 10), (0.90, 0.95, 10)], "prev": [(0.96, 0.95, 10), (0.96, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=previous_corpus(scores=scores_for(judge="gemini-2.5-flash")))
+    assert world.calls == ["new", "prev", "new", "prev"]  # 4 scorings at most, as before
+    assert "dip" not in manifest.details["rescore_reasons"]
 
 
 # --- rescoring the previous snapshot first ------------------------------------------------------------------
@@ -276,7 +297,7 @@ def test_budget_stops_evaluation(cfg):
     spent = RefreshConfig(work_dir=cfg.work_dir, run_id="run-1", max_model_calls=5)
     budget = Budget(spent)
 
-    def greedy(g, *, valid_ids, base_url, judge_model, budget):
+    def greedy(g, *, valid_ids, base_url, judge_model, budget, asks=1):
         budget.charge(model_calls=6)
 
     world = World({"new": []})
@@ -288,7 +309,7 @@ def test_budget_stops_evaluation(cfg):
 
 
 def test_contamination_fails_the_run_with_a_reason(cfg):
-    def contaminated(g, *, valid_ids, base_url, judge_model, budget):
+    def contaminated(g, *, valid_ids, base_url, judge_model, budget, asks=1):
         raise EvaluationContaminated("q3")
 
     world = World({"new": []})
@@ -952,3 +973,81 @@ def test_a_judge_request_that_keeps_failing_is_charged_for_every_attempt(cfg, mo
     with pytest.raises(RuntimeError, match="gemini down"):
         run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
     assert len(sent) == 4 and budget.spent()["model_calls"] == run_rag.ANSWER_CALLS + 4
+
+
+# --- several asks per question (#109) ------------------------------------------------------------------------------
+
+
+def test_rag_asks_average_per_question(cfg):
+    backend = Backend("c")
+    scores = iter([0.9, 0.6, 0.9])
+
+    def judge(question, answer, reference, contexts):
+        return {"faithfulness": next(scores), "completeness": 0.8}
+
+    result = run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://x", judge_model="j", budget=Budget(cfg),
+                         post=backend, judge=judge, coverage=lambda r, c: 0.9, asks=3)
+    assert result.per_question[IDS[0]].faithfulness == pytest.approx(0.8)
+    assert len(result.per_ask[IDS[0]]) == 3
+    assert backend.asked == [f"question {IDS[0]}"] * 3
+
+
+def test_rag_asks_default_is_one(cfg):
+    backend = Backend("c")
+    kwargs = {**rag_kwargs(None, []), "post": backend}
+    run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg), **kwargs)
+    assert len(backend.asked) == len(IDS)
+
+
+def test_rag_asks_retry_each_ask_once(cfg):
+    q = f"question {IDS[0]}"
+    answers = []
+
+    class SecondAskFallsBack(Backend):
+        def __call__(self, url, payload):
+            body = super().__call__(url, payload)
+            if len(self.asked) == 2:  # the second ask uses the fallback model once
+                body["metadata"]["fallback_used"] = True
+            return body
+
+    backend = SecondAskFallsBack("c")
+    kwargs = {**rag_kwargs(None, answers), "post": backend}
+    result = run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://x", judge_model="j", budget=Budget(cfg),
+                         asks=3, **kwargs)
+    assert backend.asked == [q] * 4 and len(answers) == 3 and len(result.per_ask[IDS[0]]) == 3
+
+
+def test_rag_asks_an_ask_that_fails_twice_contaminates(cfg):
+    class SecondAskAlwaysFallsBack(Backend):
+        def __call__(self, url, payload):
+            body = super().__call__(url, payload)
+            if len(self.asked) >= 2:
+                body["metadata"]["fallback_used"] = True
+            return body
+
+    kwargs = {**rag_kwargs(None, []), "post": SecondAskAlwaysFallsBack("c")}
+    with pytest.raises(EvaluationContaminated):
+        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://x", judge_model="j", budget=Budget(cfg),
+                    asks=3, **kwargs)
+
+
+def test_rag_asks_charge_each_ask(tmp_path):
+    small = RefreshConfig(work_dir=tmp_path, run_id="run-1", max_model_calls=3 * run_rag.ANSWER_CALLS)
+    backend = Backend("c")
+    kwargs = {**rag_kwargs(None, []), "post": backend}
+    with pytest.raises(BudgetExceeded):
+        run_rag.run(golden(), valid_ids=IDS[:2], base_url="http://x", judge_model="j", budget=Budget(small),
+                    asks=3, **kwargs)
+    assert len(backend.asked) == 3  # the fourth ask was never sent
+
+
+def test_rag_asks_rejects_zero(cfg):
+    with pytest.raises(ValueError):
+        run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg),
+                    asks=0, **rag_kwargs(None, []))
+
+
+def test_evaluate_passes_rag_asks(cfg):
+    world = World({"new": [(0.95, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=None)
+    assert world.asks == [3] and manifest.details["rag_asks"] == 3

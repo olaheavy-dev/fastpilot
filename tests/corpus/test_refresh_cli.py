@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 from corpus import refresh
+from corpus.config import RefreshConfig
 from corpus.manifest import STAGES, Manifest, read
+
+LIMIT = RefreshConfig(work_dir=Path("."), run_id="").max_model_calls  # the default call limit
 
 
 @pytest.fixture(autouse=True)
@@ -91,7 +94,7 @@ def test_budget_exceeded_writes_a_failed_manifest_with_reason_budget(tmp_path: P
     assert refresh.main(_argv(tmp_path, "--stage", "check-changes")) == 1
     manifest = read("check-changes", tmp_path)
     assert manifest.status == "failed" and manifest.details["reason"] == "budget"
-    assert manifest.details["spent"]["model_calls"] == 1001
+    assert manifest.details["spent"]["model_calls"] == LIMIT + 1
 
 
 def test_stage_error_fails_without_printing_its_text(tmp_path: Path, capsys: pytest.CaptureFixture):
@@ -250,18 +253,19 @@ def test_a_separate_stage_run_starts_from_the_spend_already_recorded(tmp_path: P
     def stage_for(name: str):
         def stage(ctx: refresh.StageContext) -> Manifest:
             seen.append(ctx.budget.spent()["model_calls"])
-            ctx.budget.charge(model_calls=250)
+            ctx.budget.charge(model_calls=LIMIT // 4)
             return Manifest(stage=name, run_id=ctx.cfg.run_id, status="ok")
 
         return stage
 
     for name in STAGES:
         refresh.register_stage(name, stage_for(name))
-    assert refresh.main(_argv(tmp_path, "--until", "fetch")) == 0  # 500 calls spent
+    q = LIMIT // 4
+    assert refresh.main(_argv(tmp_path, "--until", "fetch")) == 0  # 2q calls spent
     assert refresh.main(_argv(tmp_path, "--stage", "validate")) == 0
-    assert seen == [0, 250, 500]
-    assert read("validate", tmp_path).details["spent"]["model_calls"] == 750
-    # 1000 is the limit: the next separate run crosses it although it spent only 250 itself
+    assert seen == [0, q, 2 * q]
+    assert read("validate", tmp_path).details["spent"]["model_calls"] == 3 * q
+    # 4q is within the limit; the next separate run crosses it although it spent only q itself
     assert refresh.main(_argv(tmp_path, "--stage", "build")) == 0
     assert refresh.main(_argv(tmp_path, "--stage", "index")) == 1
     assert read("index", tmp_path).details["reason"] == "budget"
@@ -275,7 +279,7 @@ def test_a_retry_starts_from_the_failed_attempts_spend(tmp_path: Path):
 
     def spender(ctx):
         attempts.append(ctx.budget.spent()["model_calls"])
-        ctx.budget.charge(model_calls=600)
+        ctx.budget.charge(model_calls=LIMIT * 3 // 5)
         if len(attempts) == 1:
             raise RuntimeError("boom")  # an ordinary failure: no BudgetExceeded
         return Manifest(stage="fetch", run_id=ctx.cfg.run_id, status="ok")
@@ -283,10 +287,11 @@ def test_a_retry_starts_from_the_failed_attempts_spend(tmp_path: Path):
     refresh.register_stage("check-changes", check)
     refresh.register_stage("fetch", spender)
     assert refresh.main(_argv(tmp_path, "--until", "fetch")) == 1
-    assert read("fetch", tmp_path).details["spent"]["model_calls"] == 600  # the failed manifest records it
-    # the retry (fetch alone, same run id) starts from 600, so 600 more crosses the 1000 limit
+    spent = LIMIT * 3 // 5
+    assert read("fetch", tmp_path).details["spent"]["model_calls"] == spent  # the failed manifest records it
+    # the retry (fetch alone, same run id) starts from 3/5 of the limit, so as much again crosses it
     assert refresh.main(_argv(tmp_path, "--stage", "fetch")) == 1
-    assert attempts == [0, 600]
+    assert attempts == [0, spent]
     assert read("fetch", tmp_path).details["reason"] == "budget"
 
 

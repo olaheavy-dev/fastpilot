@@ -17,6 +17,8 @@ in the yardstick never passes for a change in quality:
   runbook in ``wiki/corpus-refresh.md``);
 * the judge model, FastPilot's model, the fallback or the rerank model differs from the recorded scores, or the
   golden set's hash does;
+* the new corpus dips against the previous report's scores (reason ``dip``; #109, founder 8 Dec 2026: "Rescore on a
+  dip"): the gate averages both side-by-side pairs, so the first pair must be scored the same day too;
 * a valid question (or Agent task) has no score in the previous ``report.json``: a stale question that is
   valid again (#35), or a bootstrap report without Agent scores.
 
@@ -32,7 +34,8 @@ publish through ``details["probes"]`` (``file_path`` and ranks only, or ``skippe
 
 ``details``: ``probes``, ``scores`` (the new ``Scores`` as a dict), ``baseline_scores`` (the ``Scores`` the comparison
 uses, rescored or the previous report's, or ``None`` with no previous corpus), ``rescored_previous``,
-``rescore_reasons``, ``rerun`` (``{"new", "current"}`` or ``None``), ``valid_ids``, ``stale`` and
+``rescore_reasons``, ``rerun`` (``{"new", "current"}`` or ``None``), ``rag_asks`` (asks per golden question,
+#109), ``valid_ids``, ``stale`` and
 ``golden_sha256`` (passed on for ``report.json``), ``settings_migration``, ``backend_image``; on a failure
 ``reason``: ``settings-migration``, ``backend-fingerprint-mismatch``, ``backend-not-ready``,
 ``collection-mismatch``, ``evaluation-contaminated``, ``previous-snapshot-mismatch`` or the
@@ -188,7 +191,9 @@ def run(
         if which == "prev":
             old.ensure()
         url = backends.url(which)
-        rag = rag_run(golden, valid_ids=valid_ids, base_url=url, judge_model=judge_model, budget=budget)
+        rag = rag_run(
+            golden, valid_ids=valid_ids, base_url=url, judge_model=judge_model, budget=budget, asks=cfg.rag_asks
+        )
         if rag.collection != backends.collection(which):
             raise CollectionMismatch(f"the {which} backend answered from another collection")
         agent = agent_run(agent_tasks, base_url=url, budget=budget)
@@ -204,6 +209,11 @@ def run(
                 reasons = rescore_reasons(previous, golden, valid_ids, task_ids, migration=migration)
                 if reasons:
                     baseline = score("prev")
+            if previous is not None and not reasons and decide_stage.is_dip(new, baseline, valid_ids):
+                # The gate averages both pairs (rule C), so a dip against last month's recorded score is first
+                # checked against the live corpus scored the same day (#109, founder 8 Dec 2026: "Rescore on a dip").
+                reasons = ["dip"]
+                baseline = score("prev")
             rerun = None
             if baseline is not None and decide_stage.is_dip(new, baseline, valid_ids):
                 rerun = {"new": score("new").to_dict(), "current": score("prev").to_dict()}
@@ -228,6 +238,7 @@ def run(
         "rescored_previous": bool(reasons),
         "rescore_reasons": reasons,
         "rerun": rerun,
+        "rag_asks": cfg.rag_asks,
         "valid_ids": list(valid_ids),
         "stale": list(stale or []),
         "golden_sha256": golden.sha256,
