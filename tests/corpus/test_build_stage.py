@@ -555,6 +555,31 @@ def test_voyage_tokens_are_charged_and_a_limit_stops_the_run(built):
         run_index(small, None, build_fn=fake_build(100, tokens=5000), budget=Budget(small))
 
 
+def test_a_failed_index_charges_the_voyage_tokens_and_a_retry_starts_from_them(built, monkeypatch):
+    """Codex review, PR #105: Voyage paid, then FastEmbed or Qdrant failed. The failed manifest must record the
+    tokens (R8), so the retry sees what is left of ``max_embed_tokens``, not the full allowance."""
+    for name in ("check-changes", "validate"):
+        manifests.write(Manifest(stage=name, run_id=built.run_id, status="ok"), built.work_dir)
+    attempts: list[float] = []
+
+    def paid_then_failed(documents, *, qdrant_url, api_key, collection, usage=None):
+        usage["embed_tokens"] = 3000  # the dense embedder returned; the writer then failed
+        raise RuntimeError("qdrant down")
+
+    def stage(ctx):
+        attempts.append(ctx.budget.spent()["embed_tokens"])
+        return run_index(ctx.cfg, None, budget=ctx.budget, build_fn=paid_then_failed)
+
+    monkeypatch.setattr(refresh, "_STAGE_FUNCS", {**refresh._STAGE_FUNCS, "index": stage})
+    argv = ["--work-dir", str(built.work_dir), "--run-id", built.run_id, "--stage", "index"]
+    assert refresh.main(argv) == 1
+    failed = manifests.read("index", built.work_dir)
+    assert failed.status == "failed" and failed.details["spent"]["embed_tokens"] == 3000
+    assert refresh.main(argv) == 1
+    assert attempts == [0, 3000]  # the retry starts from the failed attempt's tokens
+    assert manifests.read("index", built.work_dir).details["spent"]["embed_tokens"] == 6000
+
+
 def test_an_embedding_that_cannot_fit_is_refused_before_voyage(built):
     tiny = replace(built, max_embed_tokens=10)
     build_fn = fake_build(100)

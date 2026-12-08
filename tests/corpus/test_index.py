@@ -289,3 +289,58 @@ def test_end_to_end_replaces_the_collection_with_named_vectors(in_memory_qdrant)
 
 def test_the_real_store_class_is_the_one_used():
     assert index.QdrantDocumentStore is QdrantDocumentStore
+
+
+# --- Voyage usage is kept when a later component fails (Codex review, PR #105) ---
+
+
+@pytest.mark.parametrize("failing", ["sparse", "writer"])
+def test_voyage_tokens_are_recorded_even_when_a_later_component_fails(offline, monkeypatch, failing):
+    """Voyage has been paid once the dense embedder returns: a later failure must not lose the tokens."""
+
+    @component
+    class PaidEmbedder:
+        def __init__(self, **kwargs):
+            self.sparse = "progress_bar" in kwargs
+
+        @component.output_types(documents=list[Document], meta=dict)
+        def run(self, documents: list[Document]):
+            if self.sparse:
+                if failing == "sparse":
+                    raise RuntimeError("fastembed down")
+                return {"documents": documents}
+            return {"documents": documents, "meta": {"total_tokens": 777}}
+
+    @component
+    class BrokenWriter:
+        def __init__(self, document_store):
+            pass
+
+        @component.output_types(documents_written=int)
+        def run(self, documents: list[Document]):
+            raise RuntimeError("qdrant down")
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", PaidEmbedder)
+    monkeypatch.setattr(index, "FastembedSparseDocumentEmbedder", PaidEmbedder)
+    if failing == "writer":
+        monkeypatch.setattr(index, "DocumentWriter", BrokenWriter)
+    usage: dict[str, int] = {}
+    with pytest.raises(Exception, match="down"):
+        index.build_index(_two_docs(), qdrant_url="http://q", api_key="k", collection="c", usage=usage)
+    assert usage == {"embed_tokens": 777}
+
+
+def test_a_successful_run_records_the_voyage_tokens_once(offline, monkeypatch):
+    @component
+    class PaidEmbedder:
+        def __init__(self, **kwargs):
+            pass
+
+        @component.output_types(documents=list[Document], meta=dict)
+        def run(self, documents: list[Document]):
+            return {"documents": documents, "meta": {"total_tokens": 55}}
+
+    monkeypatch.setattr(index, "VoyageDocumentEmbedder", PaidEmbedder)
+    usage: dict[str, int] = {}
+    index.build_index(_two_docs(), qdrant_url="http://q", api_key="k", collection="c", usage=usage)
+    assert usage == {"embed_tokens": 55}

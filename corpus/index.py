@@ -13,6 +13,8 @@ Safety rules:
 - An empty document list is refused before Qdrant or Voyage is touched.
 - The collection is dropped and created again only when the writer starts, after every chunk has
   both vectors. If Voyage or FastEmbed fails, the old collection is still there.
+- The Voyage tokens are recorded as soon as the dense embedder returns (``_UsageRecorder``), so a later
+  FastEmbed or Qdrant failure still charges what Voyage was paid.
 - The collection layout is set here, not left to library defaults: named vectors ``text-dense``
   (cosine, dimension from settings) and ``text-sparse``. The app's retriever queries these names.
 
@@ -87,6 +89,27 @@ class _ReplacingWriter:
         return {"documents_written": self.writer.run(documents=documents)["documents_written"]}
 
 
+@component
+class _UsageRecorder:
+    """Runs the dense embedder and writes its token count to ``usage["embed_tokens"]`` at once.
+
+    Voyage is paid when the embedder returns. The pipeline's result exists only when every component succeeds,
+    so reading the count from it would lose the tokens when the sparse embedder or the writer fails after.
+    """
+
+    def __init__(self, embedder: Any, usage: dict[str, int] | None) -> None:
+        self.embedder = embedder
+        self.usage = usage
+
+    @component.output_types(documents=list[Document], meta=dict)
+    def run(self, documents: list[Document]) -> dict[str, Any]:
+        result = self.embedder.run(documents=documents)
+        meta = result.get("meta") or {}
+        if self.usage is not None:
+            self.usage["embed_tokens"] = int(meta.get("total_tokens", 0) or 0)
+        return {"documents": result["documents"], "meta": meta}
+
+
 def _voyage_key(settings: Any) -> str:
     key = getattr(settings, "voyage_api_key", "") or ""
     if not key.strip():
@@ -101,8 +124,12 @@ def create_hybrid_pipeline(
     collection: str,
     code_chunk_size: int = 2048,
     markdown_chunk_size: int = 3000,
+    usage: dict[str, int] | None = None,
 ) -> tuple[Pipeline, dict[str, Any]]:
     """Build the indexing pipeline for ``collection``. Nothing is sent to Qdrant or Voyage here.
+
+    When ``usage`` is given, the dense embedder writes the Voyage tokens it spent to ``usage["embed_tokens"]``
+    as soon as it returns, even if a later component then fails.
 
     Raises ``RuntimeError`` when the Voyage key is missing, before any store or client is made.
     Returns the pipeline and a summary of its settings.
@@ -133,14 +160,12 @@ def create_hybrid_pipeline(
         "chunker",
         ASTCodeChunkerComponent(code_chunk_size=code_chunk_size, markdown_chunk_size=markdown_chunk_size),
     )
-    pipeline.add_component(
-        "dense_embedder",
-        VoyageDocumentEmbedder(
-            model=settings.voyage_embed_model,
-            output_dimension=dimension,
-            api_key=Secret.from_token(voyage_key),
-        ),
+    dense = VoyageDocumentEmbedder(
+        model=settings.voyage_embed_model,
+        output_dimension=dimension,
+        api_key=Secret.from_token(voyage_key),
     )
+    pipeline.add_component("dense_embedder", _UsageRecorder(dense, usage))
     pipeline.add_component(
         "sparse_embedder",
         FastembedSparseDocumentEmbedder(model=settings.sparse_model, progress_bar=True),
@@ -182,15 +207,19 @@ def build_index(
 
     Refuses an empty list before Qdrant or Voyage is touched. Spends Voyage credit. Returns the
     collection's point count read back from Qdrant after writing. When ``usage`` is given, the Voyage tokens
-    spent are stored in it as ``usage["embed_tokens"]`` (the refresh charges them to its budget).
+    spent are stored in it as ``usage["embed_tokens"]`` (the refresh charges them to its budget), also when the
+    sparse embedder or the writer fails after Voyage returned.
     """
     if not documents:
         raise ValueError(f"no documents to index; refusing to replace collection '{collection}' with nothing")
 
-    pipeline, config = create_hybrid_pipeline(qdrant_url=qdrant_url, api_key=api_key, collection=collection)
+    pipeline, config = create_hybrid_pipeline(
+        qdrant_url=qdrant_url, api_key=api_key, collection=collection, usage=usage
+    )
     result = pipeline.run(data={"chunker": {"documents": documents}}, include_outputs_from={"dense_embedder"})
-    if usage is not None:
-        usage["embed_tokens"] = int(result.get("dense_embedder", {}).get("meta", {}).get("total_tokens", 0) or 0)
+    reported = result.get("dense_embedder", {}).get("meta", {}).get("total_tokens")
+    if usage is not None and reported is not None:  # the recorder has set it already; this keeps the two in step
+        usage["embed_tokens"] = int(reported or 0)
     written = int(result.get("writer", {}).get("documents_written", 0))
     points = _points_count(_qdrant_client(qdrant_url, api_key), collection)
 
