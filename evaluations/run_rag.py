@@ -9,11 +9,16 @@ deterministic Voyage rerank metric (coverage), so a number here is comparable wi
 ``RagResult.collection`` is the collection every answer's metadata reported (``CollectionMismatch`` when they
 disagree), so the caller can check that each backend answered from the collection it was asked about.
 Errors carry question ids only, never question or answer text.
+
+``workers`` asks are scored at the same time (#118); each ask makes exactly the calls it makes alone. The first
+error stops the run: asks not yet started never start, asks already running finish, and that error is raised.
 """
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -98,10 +103,12 @@ def _default_coverage() -> Coverage:
     from evaluations.instruments import eval_common as ec
     from evaluations.instruments.semantic_metrics import greedy_match_fraction
 
-    client = ec.voyage_client()
+    local = threading.local()  # one Voyage client per thread: parallel asks never share one
 
     def coverage(reference: str, contexts: list[str]) -> float:
-        return greedy_match_fraction(client, ec.split_sentences(reference), contexts, THRESHOLD)[0]
+        if not hasattr(local, "client"):
+            local.client = ec.voyage_client()
+        return greedy_match_fraction(local.client, ec.split_sentences(reference), contexts, THRESHOLD)[0]
 
     return coverage
 
@@ -117,14 +124,18 @@ def run(
     judge: Judge | None = None,
     coverage: Coverage | None = None,
     asks: int = 1,
+    workers: int = 1,
 ) -> RagResult:
     """Ask and score every question of ``valid_ids`` against ``base_url``. ``BudgetExceeded`` is not caught.
 
     Each question is asked ``asks`` times (fresh answers, cache off); its score is the mean of its asks. The
     refresh asks 3 times, because the answers vary as much as the judge does (#109, measured 8 Dec 2026).
+    Up to ``workers`` asks run at the same time (the refresh uses 4, #118); results keep question and ask order.
     """
     if asks < 1:
         raise ValueError("asks must be at least 1")
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     post = post or http_post
     references = golden_module.reference_answers(golden)  # fails clearly without the private full file
     questions = golden_module.by_id(golden)
@@ -134,39 +145,55 @@ def run(
 
     judge = judge or _default_judge(judge_model, charge_judge_attempt)  # an injected judge charges for itself
     coverage = coverage or _default_coverage()
-    results: dict[str, QScore] = {}
-    per_ask: dict[str, list[QScore]] = {}
-    collections: set[str] = set()
-    for qid in valid_ids:
+
+    def score_ask(qid: str) -> tuple[QScore, str]:
+        """Ask once (twice if the first answer does not count), judge and measure: the ask's score and collection."""
         question = questions[qid]["question"]
-        scored: list[QScore] = []
-        for _ in range(asks):
-            for attempt in (1, 2):
-                # Calls are charged before they are sent, so any failure leaves them in the spend (a failed request
-                # may still have been billed); the dollars come from the answer, once there is one.
-                budget.charge(model_calls=ANSWER_CALLS)
-                try:
-                    body = post(f"{base_url}/query", {"query": question, "use_cache": False})
-                except requests.RequestException:  # a 5xx or a dropped connection is not a score
-                    body = {}
-                meta = body.get("metadata") or {}
-                budget.charge(usd=float(meta.get("cost_usd") or 0.0))
-                if not does_not_count(body):
-                    break
-                if attempt == 2:
-                    raise EvaluationContaminated(f"evaluation contaminated at {qid}")
-            collections.add(str(meta.get("collection") or ""))
-            contexts = [c.get("content", "") for c in body["contexts"]]
-            judged = judge(question, body["answer"], references[qid], contexts)
-            scored.append(
-                QScore(
-                    faithfulness=float(judged["faithfulness"]),
-                    coverage=float(coverage(references[qid], contexts)),
-                    completeness=float(judged["completeness"]),
-                )
-            )
-        results[qid] = _mean(scored)
-        per_ask[qid] = scored
+        for attempt in (1, 2):
+            # Calls are charged before they are sent, so any failure leaves them in the spend (a failed request
+            # may still have been billed); the dollars come from the answer, once there is one.
+            budget.charge(model_calls=ANSWER_CALLS)
+            try:
+                body = post(f"{base_url}/query", {"query": question, "use_cache": False})
+            except requests.RequestException:  # a 5xx or a dropped connection is not a score
+                body = {}
+            meta = body.get("metadata") or {}
+            budget.charge(usd=float(meta.get("cost_usd") or 0.0))
+            if not does_not_count(body):
+                break
+            if attempt == 2:
+                raise EvaluationContaminated(f"evaluation contaminated at {qid}")
+        contexts = [c.get("content", "") for c in body["contexts"]]
+        judged = judge(question, body["answer"], references[qid], contexts)
+        score = QScore(
+            faithfulness=float(judged["faithfulness"]),
+            coverage=float(coverage(references[qid], contexts)),
+            completeness=float(judged["completeness"]),
+        )
+        return score, str(meta.get("collection") or "")
+
+    jobs = [(qid, n) for qid in valid_ids for n in range(asks)]
+    done: dict[tuple[str, int], tuple[QScore, str]] = {}
+    if workers == 1:
+        for job in jobs:
+            done[job] = score_ask(job[0])
+    else:
+        pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="rag-ask")
+        try:
+            futures = {pool.submit(score_ask, qid): (qid, n) for qid, n in jobs}
+            pending = set(futures)
+            while pending:
+                finished, pending = wait(pending, return_when=FIRST_EXCEPTION)
+                for future in finished:
+                    if future.exception() is not None:
+                        raise future.exception()
+                    done[futures[future]] = future.result()
+        finally:
+            # a stop: asks not yet started are cancelled; asks already running finish before the error is raised
+            pool.shutdown(wait=True, cancel_futures=True)
+    per_ask = {qid: [done[(qid, n)][0] for n in range(asks)] for qid in valid_ids}
+    results = {qid: _mean(scored) for qid, scored in per_ask.items()}
+    collections = {collection for _, collection in done.values()}
     if len(collections) != 1 or "" in collections:
         raise CollectionMismatch("the answers did not report one collection")
     return RagResult(per_question=results, collection=collections.pop(), per_ask=per_ask)
