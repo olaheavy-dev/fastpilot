@@ -11,6 +11,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Measured** (local, `sha-97cc022` images, May's snapshot, the `fastpilot-refresh` key): RAG part 12.6 min (50.3 one at a time), 216 model calls, no 429 retries, faithfulness 0.893 and coverage 0.933 (0.883 and 0.934). Worst case about 90 to 118 min, so the Part 3 timeout is **240 minutes** (was 120 before 3 asks; 330 was the alternative).
 - **Found on the way:** the `fastpilot-refresh` project hit its monthly spend cap (founder raised it); the local `.env`'s `LLM_MODEL=gemini-2.5-flash` gives 404 for new projects (founder to-do).
 - **Pages touched:** [[corpus-refresh]] (new section "Scoring several asks at once"; the timeout notes changed from "re-derive before Part 3" to 240 minutes), [[component-architecture]] (`run_rag.run(workers=)`).
+- **Merged:** #126 (squash `5d70816`, Codex clean); #118 closed. Local `.env` `LLM_MODEL` changed to `gemini-3.8-flash` (founder: "change the env"). **Handover:** next is planning Part 3.
 
 ---
 
