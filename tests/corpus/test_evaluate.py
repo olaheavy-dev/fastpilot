@@ -6,6 +6,7 @@ are fakes. No corpus text, no model call, no docker.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
 import random
@@ -1119,9 +1120,28 @@ def test_a_stop_starts_no_new_ask(cfg):
     with pytest.raises(BudgetExceeded):
         run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg), asks=3,
                     workers=4, **parallel_kwargs(judge, backend))
-    # the asks running when the judge tripped, plus at most workers - 1 that had already started
-    assert len(backend.asked) <= 3 + 3
-    assert len(backend.asked) < len(IDS) * 3
+    assert len(backend.asked) <= 4  # only the asks already running when the judge tripped
+
+
+def test_a_budget_stop_records_only_what_was_charged_in_flight(cfg):
+    """Review P1: after a stop, no queued ask may start and charge the budget (it once recorded 88 of a 10 limit)."""
+    budget = Budget(dataclasses.replace(cfg, max_model_calls=10))
+    backend = Backend("c")
+
+    def slow_post(url, payload):  # a real backend takes seconds: the other workers are still waiting on it
+        time.sleep(0.05)
+        return backend(url, payload)
+
+    def judge(question, answer, reference, contexts):
+        budget.charge(model_calls=4)  # like the real judge: charged before each request
+        return {"faithfulness": 1.0, "completeness": 1.0}
+
+    with pytest.raises(BudgetExceeded):
+        run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=budget, asks=3,
+                    workers=4, post=slow_post, judge=judge, coverage=lambda r, c: 0.9)
+    assert len(backend.asked) <= 4
+    # at most the 4 asks in flight: an answer (2) and a judge charge (4) each
+    assert budget.spent()["model_calls"] <= 4 * (run_rag.ANSWER_CALLS + 4)
 
 
 def test_workers_must_be_at_least_one(cfg):

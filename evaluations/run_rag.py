@@ -178,19 +178,33 @@ def run(
         for job in jobs:
             done[job] = score_ask(job[0])
     else:
+        stop = threading.Event()  # set by the first error: an ask that has not started yet never starts
+        errors: list[BaseException] = []  # the first error, recorded when it happens
+        lock = threading.Lock()
+
+        def run_job(job: tuple[str, int]) -> tuple[QScore, str] | None:
+            if stop.is_set():
+                return None  # skipped: nothing sent, nothing charged
+            try:
+                return score_ask(job[0])
+            except BaseException as error:
+                with lock:
+                    if not errors:
+                        errors.append(error)
+                stop.set()
+                raise
+
         pool = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="rag-ask")
         try:
-            futures = {pool.submit(score_ask, qid): (qid, n) for qid, n in jobs}
-            pending = set(futures)
-            while pending:
-                finished, pending = wait(pending, return_when=FIRST_EXCEPTION)
-                for future in finished:
-                    if future.exception() is not None:
-                        raise future.exception()
-                    done[futures[future]] = future.result()
+            futures = {pool.submit(run_job, job): job for job in jobs}
+            wait(futures, return_when=FIRST_EXCEPTION)
         finally:
-            # a stop: asks not yet started are cancelled; asks already running finish before the error is raised
+            stop.set()  # after an error or a Ctrl-C, queued asks are cancelled or skip; running asks finish
             pool.shutdown(wait=True, cancel_futures=True)
+        if errors:
+            raise errors[0]
+        for future, job in futures.items():
+            done[job] = future.result()
     per_ask = {qid: [done[(qid, n)][0] for n in range(asks)] for qid in valid_ids}
     results = {qid: _mean(scored) for qid, scored in per_ask.items()}
     collections = {collection for _, collection in done.values()}
