@@ -4,7 +4,7 @@
 
 ## Why
 
-One RAG scoring run takes about 57 to 64 minutes (measured 8 Dec 2026): 40 questions × 3 asks, one after
+One RAG scoring run takes about 57 to 64 minutes (measured 8 Dec 2026): 12 golden questions × 3 asks = 36 asks, one after
 another, about 84 s per ask, most of it the judge's four Gemini calls in a row. The refresh's worst case is
 4 scoring runs, about 245 to 275 minutes, against GitHub's 360-minute job limit, so the plan's rule "timeout =
 2× the wall time" cannot fit.
