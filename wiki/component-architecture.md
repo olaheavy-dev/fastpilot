@@ -107,7 +107,7 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 | `instruments/eval_common.py` | Shared helpers: environment set-up, record readers, a JSON-mode Gemini call with retry. |
 | `golden.py` | Reads the golden set. The public `golden_dataset.json` holds only ids, questions and sources; the reference answers are private (`FASTPILOT_GOLDEN_FULL`). |
 | `parity.py` | Compares a score with the recorded baseline, only when the same judge scored both. |
-| `run_rag.py`, `run_agent.py` | The RAG and Agent runners: they call a running backend over HTTP (`/query`, `/agent/stream`) and return per-question scores. `scripts/05` and `scripts/06` are thin wrappers; the refresh's evaluate stage uses the same code. |
+| `run_rag.py`, `run_agent.py` | The RAG and Agent runners: they call a running backend over HTTP (`/query`, `/agent/stream`) and return per-question scores. `scripts/05` and `scripts/06` are thin wrappers; the refresh's evaluate stage uses the same code. `run_rag.run(workers=)` scores several asks at once (the refresh uses 4, #118). |
 | `eval_results/` | Captured evidence from the eval scripts (`scripts/05`-`12`). |
 
 ## Augmentations (`app/augmentations/`)
