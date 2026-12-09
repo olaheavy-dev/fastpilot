@@ -105,6 +105,9 @@ class RefreshConfig:
     # Asks per golden question, averaged: the answers vary as much as the judge (49% judge, 51% answers, measured
     # 8 Dec 2026); three asks catch a real 0.05 drop about 87% of the time with rule C (founder: "Ask 3").
     rag_asks: int = 3
+    # Asks scored at the same time (founder, 9 Dec 2026: "Faster scoring generally", #118); each ask makes the same
+    # calls as alone. Re-check against the measured run's 429 retries and wall time.
+    rag_workers: int = 4
 
     # --- Server health queries (written into every report.json) ---
     health_queries: tuple[HealthQuery, ...] = HEALTH_QUERIES

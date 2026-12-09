@@ -35,7 +35,7 @@ publish through ``details["probes"]`` (``file_path`` and ranks only, or ``skippe
 ``details``: ``probes``, ``scores`` (the new ``Scores`` as a dict), ``baseline_scores`` (the ``Scores`` the comparison
 uses, rescored or the previous report's, or ``None`` with no previous corpus), ``rescored_previous``,
 ``rescore_reasons``, ``rerun`` (``{"new", "current"}`` or ``None``), ``rag_asks`` (asks per golden question,
-#109), ``valid_ids``, ``stale`` and
+#109), ``rag_workers`` (asks scored at once, #118), ``valid_ids``, ``stale`` and
 ``golden_sha256`` (passed on for ``report.json``), ``settings_migration``, ``backend_image``; on a failure
 ``reason``: ``settings-migration``, ``backend-fingerprint-mismatch``, ``backend-not-ready``,
 ``collection-mismatch``, ``evaluation-contaminated``, ``previous-snapshot-mismatch`` or the
@@ -192,7 +192,8 @@ def run(
             old.ensure()
         url = backends.url(which)
         rag = rag_run(
-            golden, valid_ids=valid_ids, base_url=url, judge_model=judge_model, budget=budget, asks=cfg.rag_asks
+            golden, valid_ids=valid_ids, base_url=url, judge_model=judge_model, budget=budget, asks=cfg.rag_asks,
+            workers=cfg.rag_workers,
         )
         if rag.collection != backends.collection(which):
             raise CollectionMismatch(f"the {which} backend answered from another collection")
@@ -239,6 +240,7 @@ def run(
         "rescore_reasons": reasons,
         "rerun": rerun,
         "rag_asks": cfg.rag_asks,
+        "rag_workers": cfg.rag_workers,
         "valid_ids": list(valid_ids),
         "stale": list(stale or []),
         "golden_sha256": golden.sha256,

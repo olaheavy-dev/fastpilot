@@ -2,12 +2,13 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 8 Dec 2026, late, end of session (#121 fixed in #123; #118 measured: one scoring about 57 to 64 min, worst case about 245 to 275 min against GitHub's 360. Next: your Part 3 timeout decision, then plan Part 3)
+**Updated:** 9 Dec 2026 (#118 decided and measured: RAG scoring 4 asks at once, 12.6 min instead of 50.3; Part 3 timeout 240 min; PR open for it. Next: merge it, then plan Part 3)
 
 ## Start of the next session
 
-0. **Next: Part 3 of the corpus refresh (the workflows).** Everything listed "before Part 3" is done except one item:
-   - **Decide the Part 3 timeout first (#118, measured 8 Dec; see "Decisions waiting for the founder").** Your choice: "Measure one scoring first". One scoring at 3 asks took **about 57 to 64 minutes** locally: RAG 50.3 min (about 84 s per ask, mostly the judge's calls one after another), Agent 6.7 min measured, about 7 to 14 in practice. The worst case (dip and rerun, 4 scorings) is **about 245 to 275 minutes**, against GitHub's hard limit of 360: it fits, but the plan's "2× the wall time" rule cannot. Full figures and options on #118. #118 stays open until you decide; then one PR updates the plan, `wiki/corpus-refresh.md` and this file.
+0. **Next: Part 3 of the corpus refresh (the workflows).** Everything listed "before Part 3" is done once the #118 PR merges:
+   - **#118 decided and built, 9 Dec (PR `parallel-rag-scoring`, closes #118).** Your choices: "(c) Parallel judge calls", because "Faster scoring generally"; then "B: several asks at once (Recommended)"; you approved the design and chose "Native" execution. `run_rag.run(workers=)` scores 4 asks at once in the refresh (`RefreshConfig.rag_workers`; 1 by hand), the spend counter is locked, and a stop starts no queued ask. Measured 9 Dec (8 Dec images and snapshot, `fastpilot-refresh` key): RAG part **12.6 min** (50.3 one at a time), 216 calls, no 429 retries, faithfulness 0.893 and coverage 0.933 (0.883 and 0.934 before). Worst case about 90 to 118 min, so the Part 3 **`timeout-minutes` is 240** (2×). Fresh review: 1 × P1 (a stop still started and charged queued asks) and 2 × P2 fixed. Noticed: agent-workflows#95 (process: concurrency stop tests need the real counter and a slow fake).
+   - **Spend cap:** the `fastpilot-refresh` project hit its AI Studio **monthly spend cap** during the measurement on 9 Dec (429 "temporarily rate-limited to prevent exceeding its monthly spending cap"); you raised it the same day. The cap must leave room for a worst-case refresh (about $3.90 of Gemini) every month.
      - **Local Agent caveat:** all 10 Agent tasks failed on the Mac with `rosetta error: mmap_anonymous_rw mmap failed` (the amd64 runner image under Rosetta cannot run inside the runner's memory limit). Local only; GitHub's runners are amd64. For a local Agent check, build the images on the Mac (`deploy/docker-compose.local.yml`).
      - **The local stack needs Qdrant's gRPC port 6334** as well as 6333 (the backend queries over gRPC); already in the Part 3 notes (#114).
    - **Done 8 Dec, late:** #121 fixed and merged as #123 (squash `83717ff`; your choice: "Fix #121, then measure"): the judge's Voyage client makes up to 6 attempts with a 30 s limit per request, so a brief Voyage overload no longer fails the evaluate stage (fresh review: 2 × P2 and 3 × P3 fixed; Codex clean). Noticed: #122 (a Voyage blip inside the backend under evaluation quietly lowers that ask's score; low priority).
@@ -91,6 +92,7 @@ flowchart LR
 - [ ] Gemini: check the real cost of the 7 Dec measured run on the `fastpilot-refresh` AI Studio usage page (about 1,590 calls in all: 1,335 flash-lite categoriser calls over three attempts (400 + 452 + 483), about 130 for scoring the new corpus, and about 122 for scoring May's corpus for comparison).
 - [x] Before Part 3: upload the full golden file (with reference answers) to `eval/golden_full.json` in the `fastpilot-corpus` bucket. Done 8 Dec (create-only, byte-for-byte check passed). The full file on the Mac is `~/source/code/rag/rag-accelerator-capstone/week-4/evaluations/golden_dataset.json` (it loads with FastPilot's golden loader; used for the 8 Dec measurement).
 - [x] Old worktree `../fastpilot-refresh-design` removed (7 Dec, your answer: "yes remove the old worktree"); its branch stays on GitHub.
+- [ ] Your local `.env` still sets `LLM_MODEL=gemini-2.5-flash`, which Google no longer offers to new projects (404 with the `fastpilot-refresh` key, 9 Dec). Change it to `gemini-3.8-flash` (the code default) or delete the line; the agent does not edit `.env`.
 - [ ] Opik: read the `fastpilot` project's trace retention and tell the agent, to record it.
 - [ ] Delete the old Qdrant Cloud cluster in its dashboard, and the `QDRANT_URL` line in FastPilot's `.env`.
 - [x] Deploy the Qdrant v1.18.3 image (6 Dec, with Part 1; 4,241 points).
@@ -100,8 +102,6 @@ flowchart LR
 - [ ] When the refresh PRs ask: approve the new packages (`beautifulsoup4`, `markdownify`, `lxml`, `tree-sitter` and grammars, `gitingest`: approved 5 Dec for Part 1; on the server an S3 client and `jq` still to come). `boto3` is already approved (25 Nov, with litellm).
 
 ## Decisions waiting for the founder
-
-- **The Part 3 refresh timeout (#118; needed before Task 3.1).** Measured 8 Dec: worst case about 245 to 275 minutes, GitHub's hard limit 360. Options: (a) `timeout-minutes: 330`, close to the limit, no design change (simple; about 1.2 to 1.35× headroom, and a hung job takes 5.5 hours to fail); (b) score the new and current corpora at the same time (they already run in separate backend containers), roughly halving scoring time so 2× fits (more code; both share the Gemini rate limit); (c) run the judge's calls in parallel within a scoring (same gain, touches the evaluation instruments). Ask in a prompt window at the start of the next session.
 
 - **How the server's corpus status becomes public for the daily GitHub check** (needed by Part 5). The 24 Nov choice "Tag in /health + GitHub check" assumed the backend's `/health` is public; it isn't (only the frontend goes through Caddy), so that option text was wrong. Options: (a) Caddy serves the updater's `status.json` at `/corpus-status.json` (tag, point count, result, time; a Caddy change, founder merge) (recommended); (b) a Healthchecks.io ping (a new outside service); (c) expose one backend path through Caddy (widens what is public). The plan writes (a) as a proposal.
 

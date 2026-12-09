@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-09 — #118 decided: score several RAG asks at once; Part 3 timeout 240 minutes
+
+- **Decided** (founder, 9 Dec: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)"): `run_rag.run(workers=)` scores several asks at the same time; the refresh uses `RefreshConfig.rag_workers = 4`, `scripts/05_run_rag_eval.py --workers` defaults to 1. `corpus.budget.Budget` is locked for several threads; the default coverage keeps one Voyage client per thread; a stop starts no queued ask and raises the first error.
+- **Measured** (local, `sha-97cc022` images, May's snapshot, the `fastpilot-refresh` key): RAG part 12.6 min (50.3 one at a time), 216 model calls, no 429 retries, faithfulness 0.893 and coverage 0.933 (0.883 and 0.934). Worst case about 90 to 118 min, so the Part 3 timeout is **240 minutes** (was 120 before 3 asks; 330 was the alternative).
+- **Found on the way:** the `fastpilot-refresh` project hit its monthly spend cap (founder raised it); the local `.env`'s `LLM_MODEL=gemini-2.5-flash` gives 404 for new projects (founder to-do).
+- **Pages touched:** [[corpus-refresh]] (new section "Scoring several asks at once"; the timeout notes changed from "re-derive before Part 3" to 240 minutes), [[component-architecture]] (`run_rag.run(workers=)`).
+
+---
+
 ## 2026-12-08 — #118 measured; end-of-session handover
 
 - **One scoring measured** (local, `sha-97cc022`, 3 asks, #121 fix in place): RAG 50.3 min (about 84 s per ask), Agent 6.7 min measured (about 7 to 14 in practice), so about 57 to 64 min per scoring and about 245 to 275 min in the worst case (4 scorings), against GitHub's 360-minute job limit. The Part 3 timeout is now a founder decision (330 minutes, or scoring the two corpora at the same time); figures and options on #118.

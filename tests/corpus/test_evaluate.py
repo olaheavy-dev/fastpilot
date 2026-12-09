@@ -6,8 +6,12 @@ are fakes. No corpus text, no model call, no docker.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import json
+import random
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -119,12 +123,14 @@ class World:
         self.plan = {k: list(v) for k, v in plan.items()}
         self.calls: list[str] = []
         self.asks: list[int] = []
+        self.workers: list[int] = []
         self.collection_override: dict[str, str] = {}
 
-    def rag(self, g, *, valid_ids, base_url, judge_model, budget, asks=1):
+    def rag(self, g, *, valid_ids, base_url, judge_model, budget, asks=1, workers=1):
         which = base_url.removeprefix("http://")
         self.calls.append(which)
         self.asks.append(asks)
+        self.workers.append(workers)
         faith, cov, self.agent_ok = self.plan[which].pop(0)
         suffix = "_prev" if which == "prev" else ""
         collection = self.collection_override.get(which, FINGERPRINT["collection"] + suffix)
@@ -297,7 +303,7 @@ def test_budget_stops_evaluation(cfg):
     spent = RefreshConfig(work_dir=cfg.work_dir, run_id="run-1", max_model_calls=5)
     budget = Budget(spent)
 
-    def greedy(g, *, valid_ids, base_url, judge_model, budget, asks=1):
+    def greedy(g, *, valid_ids, base_url, judge_model, budget, asks=1, workers=1):
         budget.charge(model_calls=6)
 
     world = World({"new": []})
@@ -309,7 +315,7 @@ def test_budget_stops_evaluation(cfg):
 
 
 def test_contamination_fails_the_run_with_a_reason(cfg):
-    def contaminated(g, *, valid_ids, base_url, judge_model, budget, asks=1):
+    def contaminated(g, *, valid_ids, base_url, judge_model, budget, asks=1, workers=1):
         raise EvaluationContaminated("q3")
 
     world = World({"new": []})
@@ -383,12 +389,13 @@ def test_each_collection_scored_by_its_own_backend(cfg):
     assert manifest.status == "failed" and manifest.details["reason"] == "collection-mismatch"
 
 
+@pytest.mark.parametrize("workers", [1, 4])
 @pytest.mark.parametrize("flag", ["rate_limited", "refused", "fallback_used", "cache_hit", "empty"])
-def test_contaminated_answers_never_scored(cfg, flag):
+def test_contaminated_answers_never_scored(cfg, flag, workers):
     backends.clear()
     backends["http://new/query"] = Backend("c", bad={"question q2": flag})
     judged: list[str] = []
-    rag = functools.partial(run_rag.run, **rag_kwargs(None, judged))
+    rag = functools.partial(run_rag.run, **rag_kwargs(None, judged), workers=workers)
     result = rag(golden(), valid_ids=IDS, base_url="http://new", judge_model="j", budget=Budget(cfg))
     assert backends["http://new/query"].asked.count("question q2") == 2  # asked once more, then scored
     assert len(judged) == 12 and result.per_question["q2"].faithfulness == 1.0
@@ -399,7 +406,8 @@ def test_contaminated_answers_never_scored(cfg, flag):
         rag(golden(), valid_ids=IDS, base_url="http://new", judge_model="j", budget=Budget(cfg))
     assert backends["http://new/query"].asked.count("question q2") == 2  # never a third try
     assert "question" not in str(error.value) and "q2" in str(error.value)  # an id only, never text
-    assert len(judged) == 1  # q1 was scored before; the contaminated q2 never reached the judge
+    if workers == 1:
+        assert len(judged) == 1  # q1 was scored before; the contaminated q2 never reached the judge
 
 
 def test_the_rag_run_needs_the_private_reference_answers(cfg):
@@ -1051,6 +1059,122 @@ def test_evaluate_passes_rag_asks(cfg):
     world = World({"new": [(0.95, 0.95, 10)]})
     manifest, _, _ = run(cfg, world, previous=None)
     assert world.asks == [3] and manifest.details["rag_asks"] == 3
+
+
+# --- several asks at once (#118) -------------------------------------------------------------------------------------
+
+
+class SlowJudge:
+    """A judge whose scores depend on the question and the ask; it sleeps a little so threads interleave."""
+
+    def __init__(self, stop_after: int | None = None, sleep: float = 0.0):
+        self.lock = threading.Lock()
+        self.inside = self.peak = self.calls = 0
+        self.stop_after, self.sleep = stop_after, sleep
+        self.per_question: dict[str, int] = {}
+
+    def __call__(self, question, answer, reference, contexts):
+        with self.lock:
+            self.calls += 1
+            if self.stop_after is not None and self.calls >= self.stop_after:
+                raise BudgetExceeded("spend limit crossed: model_calls")
+            n = self.per_question.get(question, 0)
+            self.per_question[question] = n + 1
+            self.inside += 1
+            self.peak = max(self.peak, self.inside)
+        time.sleep(self.sleep if self.sleep else random.uniform(0, 0.02))
+        with self.lock:
+            self.inside -= 1
+        q = int(question.removeprefix("question q"))
+        return {"faithfulness": round(q / 20 + n / 100, 3), "completeness": 0.5}
+
+
+def parallel_kwargs(judge, backend=None):
+    backend = backend or Backend("c")
+    return {"post": backend, "judge": judge, "coverage": lambda r, c: 0.9}
+
+
+def test_parallel_run_matches_the_serial_run(cfg):
+    def scored(workers: int) -> RagResult:
+        backend = Backend("c", bad={"question q2": "cache_hit"})  # one bad first answer: asked once more
+        return run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg),
+                           asks=3, workers=workers, **parallel_kwargs(SlowJudge(), backend))
+
+    serial, parallel = scored(1), scored(4)
+    assert parallel.per_question == serial.per_question
+    assert parallel.per_ask == serial.per_ask  # each question's asks in ask order
+    assert list(parallel.per_question) == IDS  # valid_ids order
+    assert parallel.collection == serial.collection == "c"
+
+
+def test_asks_really_run_at_the_same_time(cfg):
+    judge = SlowJudge(sleep=0.05)
+    run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg), asks=3,
+                workers=4, **parallel_kwargs(judge))
+    assert judge.peak == 4
+
+
+def test_a_stop_starts_no_new_ask(cfg):
+    backend = Backend("c")
+    judge = SlowJudge(stop_after=3, sleep=0.05)
+    with pytest.raises(BudgetExceeded):
+        run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg), asks=3,
+                    workers=4, **parallel_kwargs(judge, backend))
+    assert len(backend.asked) <= 4  # only the asks already running when the judge tripped
+
+
+def test_a_budget_stop_records_only_what_was_charged_in_flight(cfg):
+    """Review P1: after a stop, no queued ask may start and charge the budget (it once recorded 88 of a 10 limit)."""
+    budget = Budget(dataclasses.replace(cfg, max_model_calls=10))
+    backend = Backend("c")
+
+    def slow_post(url, payload):  # a real backend takes seconds: the other workers are still waiting on it
+        time.sleep(0.05)
+        return backend(url, payload)
+
+    def judge(question, answer, reference, contexts):
+        budget.charge(model_calls=4)  # like the real judge: charged before each request
+        return {"faithfulness": 1.0, "completeness": 1.0}
+
+    with pytest.raises(BudgetExceeded):
+        run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=budget, asks=3,
+                    workers=4, post=slow_post, judge=judge, coverage=lambda r, c: 0.9)
+    assert len(backend.asked) <= 4
+    # at most the 4 asks in flight: an answer (2) and a judge charge (4) each
+    assert budget.spent()["model_calls"] <= 4 * (run_rag.ANSWER_CALLS + 4)
+
+
+def test_workers_must_be_at_least_one(cfg):
+    with pytest.raises(ValueError, match="workers"):
+        run_rag.run(golden(), valid_ids=IDS, base_url="http://x", judge_model="j", budget=Budget(cfg),
+                    workers=0, **rag_kwargs(None, []))
+
+
+def test_default_coverage_gives_each_thread_its_own_client(monkeypatch):
+    from evaluations.instruments import eval_common, semantic_metrics
+
+    made: list[object] = []  # every client stays alive here, so no two can share an id
+    seen: list[object] = []
+    monkeypatch.setattr(eval_common, "voyage_client", lambda: made.append(object()) or made[-1])
+    monkeypatch.setattr(semantic_metrics, "greedy_match_fraction",
+                        lambda client, sentences, contexts, threshold: (seen.append(client) or 1.0, []))
+    coverage = run_rag._default_coverage()
+    threads = [threading.Thread(target=coverage, args=("A sentence.", ["c"])) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    coverage("A sentence.", ["c"])
+    coverage("A sentence.", ["c"])
+    assert len({id(c) for c in seen[:3]}) == 3  # three threads, three clients
+    assert seen[3] is seen[4]  # one thread keeps its client
+
+
+def test_evaluate_passes_rag_workers(cfg):
+    world = World({"new": [(0.95, 0.95, 10)]})
+    manifest, _, _ = run(cfg, world, previous=None)
+    assert cfg.rag_workers == 4
+    assert world.workers == [4] and manifest.details["rag_workers"] == 4
 
 
 # --- a request error on /agent/stream (#114) ------------------------------------------------------------------------
