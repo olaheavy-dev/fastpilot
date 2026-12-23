@@ -12,6 +12,8 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Checked:** full suite; the backend image has no `orjson`; live Voyage embed, rerank and Haystack embedder from inside the image.
 - **Known gap:** `meteorjson` 3.13.0 has three medium advisories of its own with no fixed release; the backend does not load it when it starts ([[dependency-updates]]).
 - **Sandbox test repaired:** `test_testclient_import_warning_suppressed` stopped testing the warning filter once `httpx2` was installed; it now hides `httpx2`, like the runner image.
+- **Merged and deployed:** #132 (squash `176147e`, Codex clean), live as `sha-176147e` since about 22:38 UTC. Checks: site 200, WebSocket 101, `/health` healthy with `executor: runner`, 4,241 points, a live answer with 10 contexts, Playground runs and its 4th run in a minute is refused, memory within caps, no `orjson` in the container.
+- **Found while deploying:** the backend was killed at its 384 MB memory cap on 15 Dec and restarted by itself (#133).
 - **Still open:** alert #145 (`pillow` 13.0.0, `ImageMath`) has no fixed release; nothing in our code uses `ImageMath` or takes image uploads.
 - **Pages touched:** [[dependency-updates]] (alerts with no fixed release), [[component-architecture]] (`_network.py` removed), [[testing-strategy]] (new test file, test count).
 
