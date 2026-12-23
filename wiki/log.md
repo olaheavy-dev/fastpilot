@@ -5,6 +5,18 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-23 — `orjson` removed (alerts #142–#144); the `ssl` swap removed
+
+- **Security:** three `orjson` flaws (one critical) had no fixed release. `langsmith` 0.8.18 → 0.16.12 replaces it with `meteorjson` (founder: "Upgrade, approve all (Recommended)"). New indirect packages in the backend image: `meteorjson`, `httpx2`, `httpcore2`, `truststore`. Decision and trade-offs: `docs/production-decisions.md`.
+- **Found on the way:** `corpus/_network.py` and `scripts/_bootstrap.py` called `truststore.inject_into_ssl()` when the package was installed. It never was, until this upgrade; then boto3 clients failed with `RecursionError`. Both calls are removed, so HTTPS keeps using Python's default certificates, as in every run so far. `tests/test_ssl_unpatched.py` guards it.
+- **Checked:** full suite; the backend image has no `orjson`; live Voyage embed, rerank and Haystack embedder from inside the image.
+- **Known gap:** `meteorjson` 3.13.0 has three medium advisories of its own with no fixed release; the backend does not load it when it starts ([[dependency-updates]]).
+- **Sandbox test repaired:** `test_testclient_import_warning_suppressed` stopped testing the warning filter once `httpx2` was installed; it now hides `httpx2`, like the runner image.
+- **Still open:** alert #145 (`pillow` 13.0.0, `ImageMath`) has no fixed release; nothing in our code uses `ImageMath` or takes image uploads.
+- **Pages touched:** [[dependency-updates]] (alerts with no fixed release), [[component-architecture]] (`_network.py` removed), [[testing-strategy]] (new test file, test count).
+
+---
+
 ## 2026-12-09 — #118 decided: score several RAG asks at once; Part 3 timeout 240 minutes
 
 - **Decided** (founder, 9 Dec: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)"): `run_rag.run(workers=)` scores several asks at the same time; the refresh uses `RefreshConfig.rag_workers = 4`, `scripts/05_run_rag_eval.py --workers` defaults to 1. `corpus.budget.Budget` is locked for several threads; the default coverage keeps one Voyage client per thread; a stop starts no queued ask and raises the first error.

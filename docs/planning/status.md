@@ -2,15 +2,16 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 9 Dec 2026, end of session (#126 merged: RAG scoring 4 asks at once, 12.6 min instead of 50.3; #118 closed; Part 3 timeout 240 min. Next: plan Part 3)
+**Updated:** 23 Dec 2026 (`orjson` alerts #142 to #144 fixed by the `langsmith` upgrade, waiting for merge and a deploy. Then: plan Part 3)
 
 ## Start of the next session
 
+- **First: the `orjson` security fix (branch `fix/remove-orjson`).** Founder merge (four new indirect packages, approved 23 Dec: "Upgrade, approve all (Recommended)"). It clears alerts #142 (critical), #143 and #144. Production still has `orjson` until the next deploy, so **deploy after the merge**. Alert #145 (`pillow` 13.0.0, medium) stays open: no fixed release yet, and nothing in our code uses `ImageMath` or takes image uploads.
 0. **Next: plan Part 3 of the corpus refresh (the workflows):** Tasks 3.1 and 3.2 in `docs/superpowers/plans/2026-11-24-corpus-refresh.md`. Everything listed "before Part 3" is done. The Task 3.1 notes carry the #114 items (gRPC port 6334 for the backend under evaluation and the probes, a Qdrant container of the job's own with a per-job random API key, `--bootstrap-baseline` wiring), the 1,700-call limit and **`timeout-minutes: 240`**. Re-measure the call limits and the wall time on the first Part 3 run (worst case about 1,550 calls and 90 to 118 minutes).
    - **Done 9 Dec:** #118 decided, built and merged as #126 (squash `5d70816`; Codex clean on the last commit). Your choices: "(c) Parallel judge calls", because "Faster scoring generally"; then "B: several asks at once (Recommended)"; design approved; "Native" execution. `run_rag.run(workers=)` scores 4 asks at once in the refresh (`RefreshConfig.rag_workers`; 1 by hand, `scripts/05_run_rag_eval.py --workers`), the spend counter is locked, and a stop starts no queued ask. Measured (8 Dec images and snapshot, `fastpilot-refresh` key): RAG part **12.6 min** (50.3 one at a time), 216 calls, no 429 retries, faithfulness 0.893 and coverage 0.933 (0.883 and 0.934 before). Fresh review: 1 × P1 and 2 × P2 fixed. Noticed: #125 (retry messages from parallel asks can mix on screen), agent-workflows#95 (process).
    - **Gemini money for `fastpilot-refresh`:** two limits stop it. The prepaid credit ran out on 8 Dec (402; topped up), and the AI Studio **monthly spend cap** was hit on 9 Dec (429 "temporarily rate-limited to prevent exceeding its monthly spending cap"; you raised it). Before each Part 3 run, check both leave room for a worst-case refresh (about $3.90 of Gemini).
    - **Local measuring:** the local `.env` now sets `LLM_MODEL=gemini-3.8-flash` (it said `gemini-2.5-flash`, which gives 404 for new projects; changed 9 Dec at your request). A measuring script should still pass the code-default models, never read them from `.env`. Agent tasks cannot run locally under Rosetta (`mmap_anonymous_rw mmap failed`); build the images on the Mac (`deploy/docker-compose.local.yml`) for a local Agent check. The local stack needs Qdrant's gRPC port 6334 as well as 6333.
-   - **Production** runs `sha-ae644cc` since 8 Dec, about 10:12 UTC (Part 2; checks passed). The next deploy also carries #107, #117, #119, #123 and #126; none changes what visitors get, so no deploy is needed before Part 3.
+   - **Production** runs `sha-ae644cc` since 8 Dec, about 10:12 UTC (Part 2; checks passed). The next deploy also carries #107, #117, #119, #123 and #126; none changes what visitors get. The `orjson` fix (23 Dec) does need a deploy.
 1. **Website video, personal-website #161 stage 2:** your choice "Cut inline + demo link (Recommended)". First re-render the cut in personal-website on `main` (`pnpm --filter explainers prepare-footage ~/source/code/portfolio/fastpilot/tools/demo/out`, then `pnpm --filter explainers render:fastpilot-cut`): the rendered cut files were lost when the merge removed the worktree (agent-workflows#69). The demo itself is in `docs/assets/demo/`.
 2. **Closed 8 Dec:** the old-prompt answer cache window (after the 6 Dec deploy) ended about 01:10 UTC on 7 Dec. The 8 Dec deploy replaced the backend container, so its old log is gone; the site and a live answer were checked after the 8 Dec deploy instead.
 3. Infra 22e step 5 (App Registry and docs). The 22d record (infra#128) merged.
@@ -20,7 +21,8 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-None from agents.
+- #129 (Dependabot, `ruff` 0.17.6 to 0.17.7): checks green on 23 Dec; after the `orjson` fix merges, bring it up to date, then merge on green checks.
+- The `orjson` fix, from `fix/remove-orjson` (agent; founder merges).
 
 Merged on 9 Dec: #126 (#118: several RAG asks at once, Part 3 timeout 240 minutes; squash `5d70816`; Codex clean).
 - **New kind, from #77:** one grouped weekly PR moves the `python:3.12-slim` digest in the backend, frontend and runner Dockerfiles together. Merge on green checks. Check that the first one really is a single PR (Dependabot run logs).
@@ -76,6 +78,10 @@ flowchart LR
 
 ## Founder to-dos
 
+- [ ] Merge the `orjson` fix, then approve a deploy.
+- [ ] By 31 May 2027: check that `langsmith` no longer needs `meteorjson` (its maintenance ends then).
+- [ ] Agent: take the next `meteorjson` release once it is 7 days old (3.13.0 has three medium advisories, not loaded by the backend at start).
+- [ ] Decide whether to turn on GitHub secret scanning (off on 23 Dec 2026).
 - [x] The 48-hour check and decision (26 Nov: Agent and Playground stay on).
 - [ ] Read the Gemini usage page (against its $10 cap) and Voyage's (against the $7.50 alert): not read in the 48-hour check.
 - [x] Record a 20-second voice sample for the demo (28 Nov; kept on the Mac only, never committed; not used: the built-in voice replaced the clone).

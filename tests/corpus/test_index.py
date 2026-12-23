@@ -96,7 +96,6 @@ def offline(monkeypatch):
     FakeEmbedder.built, FakeStore.built, FakeWriter.received = [], [], []
     FakeClient.points_count, FakeClient.events, FakeClient.built = None, [], []
     monkeypatch.setattr(index, "get_settings", _settings)
-    monkeypatch.setattr(index, "configure_system_trust_store", lambda: None)
     monkeypatch.setattr(index, "VoyageDocumentEmbedder", FakeEmbedder)
     monkeypatch.setattr(index, "FastembedSparseDocumentEmbedder", FakeEmbedder)
     monkeypatch.setattr(index, "QdrantDocumentStore", FakeStore)
@@ -261,7 +260,6 @@ def in_memory_qdrant(monkeypatch):
     """One shared in-memory Qdrant for the module's client and the Haystack store's client."""
     shared = QdrantClient(":memory:")
     monkeypatch.setattr(index, "get_settings", _settings)
-    monkeypatch.setattr(index, "configure_system_trust_store", lambda: None)
     monkeypatch.setattr(index, "VoyageDocumentEmbedder", VectorEmbedder)
     monkeypatch.setattr(index, "FastembedSparseDocumentEmbedder", VectorEmbedder)
     monkeypatch.setattr(index, "QdrantClient", lambda **kwargs: shared)

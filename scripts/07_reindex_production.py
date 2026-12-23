@@ -35,7 +35,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-import _bootstrap  # noqa: F401  (repo root on sys.path, telemetry off, OS trust store)
+import _bootstrap  # noqa: F401  (repo root on sys.path, telemetry off)
 from haystack import Document
 
 from app.config import get_settings

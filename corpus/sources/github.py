@@ -21,7 +21,6 @@ from typing import Any
 import requests
 from dotenv import load_dotenv
 
-from corpus._network import configure_system_trust_store
 from corpus.selection import MAINTAINER_ASSOCIATIONS
 
 REPO_OWNER = "fastapi"
@@ -114,8 +113,7 @@ def load_github_token(env_file: Path = ENV_FILE) -> str:
 
 
 def make_session(token: str) -> requests.Session:
-    """An authenticated session; HTTPS uses the operating system's trust store when available."""
-    configure_system_trust_store()
+    """An authenticated session."""
     session = requests.Session()
     session.headers.update(
         {

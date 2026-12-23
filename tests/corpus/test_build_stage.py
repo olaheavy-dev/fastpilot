@@ -654,7 +654,6 @@ def test_a_voyage_failure_partway_is_charged_and_carried_to_the_retry(built, mon
         return pipeline, config
 
     monkeypatch.setattr(index_module, "FastembedSparseDocumentEmbedder", _NoSparse)
-    monkeypatch.setattr(index_module, "configure_system_trust_store", lambda: None)
     monkeypatch.setattr(index_module, "create_hybrid_pipeline", pipeline_with_fake_client)
     settings = get_settings()
     monkeypatch.setattr(settings, "voyage_api_key", "test-key")

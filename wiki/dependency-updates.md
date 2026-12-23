@@ -14,6 +14,14 @@ The first alert scan found 138 open alerts, all in **indirect** packages; PR #47
 
 **An alert that only an old Python version gets.** `uv.lock` can hold two versions of one package, each with an *environment marker* (a condition such as `python_full_version < '3.11.5'`) that says which Python gets which. If only the old version has the flaw, the alert stays open, but Dependabot's security job fails: it checks the newer version, finds it safe and gives up. Fix it by raising `requires-python` in `pyproject.toml` past the old range, then `uv lock` and the constraints step. This happened with `soupsieve` on 6 Dec 2026 (alerts #139–#141; the floor moved from 3.11 to 3.11.5).
 
+**An alert with no fixed release.** Dependabot cannot open a pull request, so look at the package that brings the flawed one in (`uv tree --frozen --invert --package <name>`): a newer version of it may have dropped the flawed package. This happened with `orjson` on 23 Dec 2026 (alerts #142–#144): `langsmith` 0.16.12 uses `meteorjson` instead. Two things to check after such an upgrade:
+
+- **New packages and their age.** `uv lock` takes the newest version of every package it adds, so the 7-day cooldown does not apply to them. Read the lock's diff and hold back a release that is too new, for example `uv lock --upgrade-package httpx2==2.18.1`.
+- **Code that wakes up.** A package that was missing before can switch on an optional import. `truststore` did this: see `tests/test_ssl_unpatched.py`. Starlette's `TestClient` also uses `httpx2` when it is installed, so tests now use it in development and CI, while the runner image still uses `httpx`.
+- **Advisories on the project's own GitHub page.** OSV and Dependabot can miss them: `gh api repos/<owner>/<repo>/security-advisories`.
+
+`meteorjson` is a temporary fork, maintained until 31 May 2027. Before then, check what `langsmith` uses. Its only release, 3.13.0, has three medium advisories with no fixed release (GHSA-qrww-563p-hxwh, GHSA-42ff-wvjr-wm4m and GHSA-qqhf-38q8-r27p). The backend does not load it when it starts. Take the next release once it is 7 days old.
+
 ## What the config does
 
 - **7-day cooldown:** a new release is proposed only 7 days after it comes out. This gives the maintainers time to withdraw a bad release.
