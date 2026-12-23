@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-23 — The health check reuses one Qdrant client (#133)
+
+- **Found:** the 15 Dec memory kill was slow growth (about 24 MB a day), not traffic. The container had answered one question; the next one answered none and grew about 2.6 MB a day. Evidence and its limits are on #133.
+- **Changed:** `app/services/corpus_health.py` built a new `httpx.Client` (with a new TLS context) on every `/health`, every 30 seconds, since #105. It now keeps one. Local runs: 0.1 to 1.6 KB kept per check, against 1.7 to 7.6 before.
+- **Not proven:** the local runs levelled off near 250 MB and never reached the 384 MB cap, so production is watched after the deploy (founder: "Fix, deploy, watch (Recommended)"). Opik's background work is the next suspect.
+
+---
+
 ## 2026-12-23 — `orjson` removed (alerts #142–#144); the `ssl` swap removed
 
 - **Security:** three `orjson` flaws (one critical) had no fixed release. `langsmith` 0.8.18 → 0.16.12 replaces it with `meteorjson` (founder: "Upgrade, approve all (Recommended)"). New indirect packages in the backend image: `meteorjson`, `httpx2`, `httpcore2`, `truststore`. Decision and trade-offs: `docs/production-decisions.md`.

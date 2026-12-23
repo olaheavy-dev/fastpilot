@@ -113,6 +113,26 @@ def test_no_qdrant_url_makes_no_request():
     assert corpus_health.qdrant_facts(settings) == ("unknown", 0)
 
 
+def test_health_checks_reuse_one_qdrant_client(monkeypatch):
+    """A client per check made the backend's memory grow until it was killed at its cap (#133)."""
+    made = []
+    real_client = httpx.Client
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = {"version": "1.18.3"} if request.url.path == "/" else {"result": {"points_count": 4241}}
+        return httpx.Response(200, json=body)
+
+    def counting_client(**kwargs):
+        made.append(kwargs["base_url"])
+        return real_client(**kwargs, transport=httpx.MockTransport(answer))
+
+    monkeypatch.setattr(corpus_health.httpx, "Client", counting_client)
+    settings = get_settings().model_copy(update={"qdrant_url": "http://qdrant-reuse-test:6333"})
+
+    assert [corpus_health.qdrant_facts(settings) for _ in range(3)] == [("1.18.3", 4241)] * 3
+    assert made == ["http://qdrant-reuse-test:6333"]
+
+
 def test_retriever_and_indexer_share_vector_names():
     from corpus import index
 

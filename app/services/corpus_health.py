@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -29,10 +30,20 @@ logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 2.0
 
 
+@lru_cache(maxsize=1)
+def _shared_client(url: str, api_key: str) -> httpx.Client:
+    """One client for the life of the process, safe to use from several threads.
+
+    ``/health`` runs every 30 seconds. A new client each time also builds a new TLS context, and the freed memory
+    was not all given back to the system: the likely cause of the 15 Dec 2026 out-of-memory kill (#133).
+    """
+    headers = {"api-key": api_key} if api_key else {}
+    return httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT_SECONDS)
+
+
 def _client(s: Settings) -> httpx.Client:
-    """A short-lived client for the configured Qdrant. Looked up at call time so tests can replace it."""
-    headers = {"api-key": s.qdrant_api_key} if s.qdrant_api_key else {}
-    return httpx.Client(base_url=s.qdrant_url.rstrip("/"), headers=headers, timeout=TIMEOUT_SECONDS)
+    """The client for the configured Qdrant. Looked up at call time so tests can replace it. Do not close it."""
+    return _shared_client(s.qdrant_url.rstrip("/"), s.qdrant_api_key)
 
 
 def qdrant_facts(s: Settings) -> tuple[str, int]:
@@ -41,17 +52,17 @@ def qdrant_facts(s: Settings) -> tuple[str, int]:
         return UNKNOWN, 0
     qdrant_version, points = UNKNOWN, 0
     try:
-        with _client(s) as client:
-            try:
-                qdrant_version = str(client.get("/").json().get("version") or UNKNOWN)
-            except (httpx.HTTPError, ValueError, AttributeError):
-                logger.warning("health: Qdrant version not readable")
-            try:
-                response = client.get(f"/collections/{s.qdrant_collection}")
-                if response.status_code == 200:
-                    points = int(response.json().get("result", {}).get("points_count") or 0)
-            except (httpx.HTTPError, ValueError, AttributeError, TypeError):
-                logger.warning("health: point count not readable")
+        client = _client(s)
+        try:
+            qdrant_version = str(client.get("/").json().get("version") or UNKNOWN)
+        except (httpx.HTTPError, ValueError, AttributeError):
+            logger.warning("health: Qdrant version not readable")
+        try:
+            response = client.get(f"/collections/{s.qdrant_collection}")
+            if response.status_code == 200:
+                points = int(response.json().get("result", {}).get("points_count") or 0)
+        except (httpx.HTTPError, ValueError, AttributeError, TypeError):
+            logger.warning("health: point count not readable")
     except Exception:  # noqa: BLE001 (a probe must never break /health, whatever the client raises)
         logger.warning("health: Qdrant not reachable")
     return qdrant_version, points
