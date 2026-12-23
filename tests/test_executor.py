@@ -40,9 +40,18 @@ def test_happy_path_testclient():
     assert result.exit_code == 0
 
 
-def test_testclient_import_warning_suppressed():
-    """Starlette's httpx-deprecation warning must not pollute learner-facing stderr."""
+def test_testclient_import_warning_suppressed(monkeypatch):
+    """Starlette's httpx-deprecation warning must not pollute learner-facing stderr.
+
+    Starlette warns only when ``httpx2`` is missing. The runner image does not have it, but the development
+    environment does (through ``langsmith``, since 23 Dec 2026), so the trusted prelude hides it to match the runner.
+    """
+    import app.augmentations.code_executor as ce
+
+    hide = 'import sys\nsys.modules["httpx2"] = None\n'
+    monkeypatch.setattr(ce, "_NET_PRELUDE", hide + ce._NET_PRELUDE)
     result = EXEC.run(HAPPY)
+    assert result.ok, result.stderr
     assert "StarletteDeprecationWarning" not in result.stderr
     assert result.stderr.strip() == ""
 

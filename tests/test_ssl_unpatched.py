@@ -2,7 +2,8 @@
 
 ``truststore`` is in the lock because ``langsmith`` needs it. Its ``inject_into_ssl()`` replaces the class for the
 whole process; a client library loaded before the swap keeps the old class, and creating a boto3 client then fails
-with ``RecursionError`` (23 Dec 2026). The cases run in a fresh Python process, because the swap is global.
+with ``RecursionError`` (23 Dec 2026). Making the swap earlier only hides this, because it then depends on import
+order. The cases run in a fresh Python process, because the swap is global.
 """
 
 import subprocess

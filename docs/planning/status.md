@@ -21,7 +21,7 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-- #129 (Dependabot, `ruff` 0.17.6 to 0.17.7): checks green on 23 Dec; merge on green checks after the `orjson` fix, then bring it up to date first.
+- #129 (Dependabot, `ruff` 0.17.6 to 0.17.7): checks green on 23 Dec; after the `orjson` fix merges, bring it up to date, then merge on green checks.
 - The `orjson` fix, from `fix/remove-orjson` (agent; founder merges).
 
 Merged on 9 Dec: #126 (#118: several RAG asks at once, Part 3 timeout 240 minutes; squash `5d70816`; Codex clean).
@@ -80,6 +80,7 @@ flowchart LR
 
 - [ ] Merge the `orjson` fix, then approve a deploy.
 - [ ] By 31 May 2027: check that `langsmith` no longer needs `meteorjson` (its maintenance ends then).
+- [ ] Agent: take the next `meteorjson` release once it is 7 days old (3.13.0 has three medium advisories, not loaded by the backend at start).
 - [ ] Decide whether to turn on GitHub secret scanning (off on 23 Dec 2026).
 - [x] The 48-hour check and decision (26 Nov: Agent and Playground stay on).
 - [ ] Read the Gemini usage page (against its $10 cap) and Voyage's (against the $7.50 alert): not read in the 48-hour check.
