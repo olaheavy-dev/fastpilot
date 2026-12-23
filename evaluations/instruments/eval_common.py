@@ -14,15 +14,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from corpus._network import configure_system_trust_store
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EVAL_RESULTS_DIR = REPO_ROOT / "evaluations" / "eval_results"
 
 
 def load_environment(*, require: list[str] | None = None) -> None:
-    """Configure the OS trust store, load ``.env``, and check the required keys are set."""
-    configure_system_trust_store()
+    """Load ``.env`` and check the required keys are set."""
     try:
         from dotenv import load_dotenv
 

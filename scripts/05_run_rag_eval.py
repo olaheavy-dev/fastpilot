@@ -18,7 +18,7 @@ import json
 import os
 from pathlib import Path
 
-import _bootstrap  # noqa: F401  (repo on path + trust store)
+import _bootstrap  # noqa: F401  (repo on path, telemetry off)
 
 from app.config import get_settings  # noqa: E402
 from evaluations import golden as golden_set  # noqa: E402

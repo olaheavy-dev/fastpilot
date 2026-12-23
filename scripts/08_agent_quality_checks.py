@@ -27,7 +27,7 @@ import re
 import sys
 from pathlib import Path
 
-import _bootstrap  # noqa: F401  (sys.path + trust store)
+import _bootstrap  # noqa: F401  (sys.path, telemetry off)
 
 from app.augmentations.agent_orchestrator import AgentOrchestrator, extract_code
 from app.augmentations.code_executor import get_executor

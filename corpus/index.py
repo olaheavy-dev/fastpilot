@@ -38,7 +38,6 @@ from qdrant_client import QdrantClient, models
 
 from app.components.vector_names import DENSE, SPARSE
 from app.config import get_settings
-from corpus._network import configure_system_trust_store
 from corpus.chunkers import ASTCodeChunkerComponent
 
 logger = logging.getLogger(__name__)
@@ -178,7 +177,6 @@ def create_hybrid_pipeline(
     """
     settings = get_settings()
     voyage_key = _voyage_key(settings)
-    configure_system_trust_store()
 
     dimension = int(settings.voyage_dimension)
     store = QdrantDocumentStore(

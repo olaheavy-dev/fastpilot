@@ -21,7 +21,7 @@ import asyncio
 import json
 from pathlib import Path
 
-import _bootstrap  # noqa: F401  (sys.path + trust store)
+import _bootstrap  # noqa: F401  (sys.path, telemetry off)
 
 _SUB = Path(__file__).resolve().parent.parent
 OUT = _SUB / "evaluations" / "eval_results" / "concurrent_soak.json"

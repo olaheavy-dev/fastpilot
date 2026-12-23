@@ -21,7 +21,7 @@ import json
 import sys
 from pathlib import Path
 
-import _bootstrap  # noqa: F401  (sys.path + trust store)
+import _bootstrap  # noqa: F401  (sys.path, telemetry off)
 
 from app.augmentations.code_executor import get_executor
 

@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-import _bootstrap  # noqa: F401  (sys.path + trust store)
+import _bootstrap  # noqa: F401  (sys.path, telemetry off)
 
 from app.config import get_settings
 
