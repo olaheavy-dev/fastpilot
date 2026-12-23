@@ -9,6 +9,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 - **Found:** the 15 Dec memory kill was slow growth (about 24 MB a day), not traffic. The container had answered one question; the next one answered none and grew about 2.6 MB a day. Evidence and its limits are on #133.
 - **Changed:** `app/services/corpus_health.py` built a new `httpx.Client` (with a new TLS context) on every `/health`, every 30 seconds, since #105. It now keeps one, and opens a fresh connection for each request (`Connection: close`), so a stale connection cannot make a check report 0 points. Local runs with extra worker threads, as a question starts: 0.6 to 1.0 KB kept per check, against 1.7 to 7.6 before. Without the extra threads the old code kept only -0.4 to 0.7.
+- **Merged and deployed:** #135 (squash `6581f81`, Codex clean), live since about 23:23 UTC. Checks: site 200, WebSocket 101, `/health` healthy with 4,241 points, a live answer with 10 contexts, Playground and its rate limit, no errors in the log. Start of the watch: 220 MB of program memory at 23:23 UTC.
 - **Not proven:** the local runs levelled off near 250 MB and never reached the 384 MB cap, so production is watched after the deploy (founder: "Fix, deploy, watch (Recommended)"). Opik's background work is the next suspect.
 
 ---
