@@ -113,12 +113,21 @@ def test_no_qdrant_url_makes_no_request():
     assert corpus_health.qdrant_facts(settings) == ("unknown", 0)
 
 
-def test_health_checks_reuse_one_qdrant_client(monkeypatch):
-    """A client per check made the backend's memory grow until it was killed at its cap (#133)."""
+@pytest.fixture
+def fresh_shared_client():
+    corpus_health._shared_client.cache_clear()
+    yield
+    corpus_health._shared_client.cache_clear()
+
+
+def test_health_checks_reuse_one_qdrant_client(monkeypatch, fresh_shared_client):
+    """A client per check is a likely contributor, not proven, to the backend's memory growth (#133)."""
     made = []
+    connection_headers = []
     real_client = httpx.Client
 
     def answer(request: httpx.Request) -> httpx.Response:
+        connection_headers.append(request.headers["connection"])
         body = {"version": "1.18.3"} if request.url.path == "/" else {"result": {"points_count": 4241}}
         return httpx.Response(200, json=body)
 
@@ -131,6 +140,7 @@ def test_health_checks_reuse_one_qdrant_client(monkeypatch):
 
     assert [corpus_health.qdrant_facts(settings) for _ in range(3)] == [("1.18.3", 4241)] * 3
     assert made == ["http://qdrant-reuse-test:6333"]
+    assert set(connection_headers) == {"close"}  # one client, but never a stale connection
 
 
 def test_retriever_and_indexer_share_vector_names():

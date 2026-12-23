@@ -35,9 +35,13 @@ def _shared_client(url: str, api_key: str) -> httpx.Client:
     """One client for the life of the process, safe to use from several threads.
 
     ``/health`` runs every 30 seconds. A new client each time also builds a new TLS context, and the freed memory
-    was not all given back to the system: the likely cause of the 15 Dec 2026 out-of-memory kill (#133).
+    was not all given back to the system: a likely contributor, not proven, to the 15 Dec 2026 out-of-memory kill
+    (#133). ``Connection: close`` shares the client but not its connections: Qdrant closing an idle connection just
+    as a check reuses it would make that check report ``0`` points.
     """
-    headers = {"api-key": api_key} if api_key else {}
+    headers = {"Connection": "close"}
+    if api_key:
+        headers["api-key"] = api_key
     return httpx.Client(base_url=url, headers=headers, timeout=TIMEOUT_SECONDS)
 
 
