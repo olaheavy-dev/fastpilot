@@ -425,3 +425,13 @@ def test_call_gemini_json_turns_sdk_retries_off(monkeypatch: pytest.MonkeyPatch)
     made = _install_fake_generator(monkeypatch, ['{"ok": 1}'])
     ec.call_gemini_json("p", "m")
     assert made[0]["extra"] == {"max_retries": 1}
+
+
+def test_judge_retry_prints_the_type_only(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
+    """The refresh runs in a public log: a provider's message may quote what was sent to it."""
+    monkeypatch.setattr(ec.time, "sleep", lambda seconds: None)
+    _install_fake_generator(monkeypatch, [ConnectionError("MARKER-LEAK text"), '{"ok": 1}'])
+    assert ec.call_gemini_json("p", "m") == {"ok": 1}
+    out = capsys.readouterr()
+    assert "error (ConnectionError), retry 1/4" in out.out
+    assert "MARKER-LEAK" not in out.out + out.err

@@ -649,6 +649,56 @@ def test_failure_report_shows_decide_reason_codes(cfg):
     assert "floor-faithfulness" in body and "x y z" not in body
 
 
+def _all_ok_until_publish(cfg: RefreshConfig) -> None:
+    for stage in manifests.STAGES[:-1]:
+        manifests.write(Manifest(stage, cfg.run_id, "ok"), cfg.work_dir)
+
+
+@pytest.mark.parametrize("reason", [None, "store-error", "error"])
+def test_unfinished_publish_does_not_claim_nothing_was_published(cfg, reason):
+    session = FakeSession()
+    _all_ok_until_publish(cfg)
+    if reason:  # a lost response can hide an index write that worked
+        manifests.write(Manifest("publish", cfg.run_id, "failed", {}, {"reason": reason}), cfg.work_dir)
+    publish.report_failure(cfg, store=FakeStore(), gh=github(session))
+    body = kinds(session, "failure")[0]["body"]
+    assert "Nothing was published" not in body
+    assert (
+        "Publish did not finish, so the version may already be listed. "
+        "Check `corpus/index.json` before you run it again."
+    ) in body
+
+
+@pytest.mark.parametrize("stage, reason", [("fetch", "error"), ("publish", "index-conflict")])
+def test_a_failure_before_the_index_write_says_nothing_was_published(cfg, stage, reason):
+    session = FakeSession()
+    _all_ok_until_publish(cfg)
+    manifests.write(Manifest(stage, cfg.run_id, "failed", {}, {"reason": reason}), cfg.work_dir)
+    publish.report_failure(cfg, store=FakeStore(), gh=github(session))
+    body = kinds(session, "failure")[0]["body"]
+    assert "Nothing was published." in body
+    assert "closed by the next published refresh" in body  # a no-change month does not close it
+
+
+@pytest.mark.parametrize(
+    "variable, outcome, code",
+    [
+        ("PREPARE_OUTCOME", "failure", "prepare-failed"),
+        ("GOLDEN_OUTCOME", "failure", "golden-file-failed"),
+        ("PREPARE_OUTCOME", "cancelled", "not-finished"),
+    ],
+)
+def test_failure_before_the_first_stage_names_the_step(cfg, monkeypatch, variable, outcome, code):
+    monkeypatch.setenv("PREPARE_OUTCOME", "success")
+    monkeypatch.setenv("GOLDEN_OUTCOME", "success")
+    monkeypatch.setenv(variable, outcome)
+    session = FakeSession()
+    publish.report_failure(cfg, store=FakeStore(), gh=github(session))
+    body = kinds(session, "failure")[0]["body"]
+    assert "stopped before the first stage" in body and f"- {code}" in body
+    assert "check-changes" not in body
+
+
 # --- GitHubIssues ------------------------------------------------------------------------------------------------
 
 

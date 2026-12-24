@@ -8,7 +8,7 @@ import pytest
 
 from corpus import refresh
 from corpus.config import RefreshConfig
-from corpus.manifest import STAGES, Manifest, read
+from corpus.manifest import STAGES, Manifest, read, write
 
 LIMIT = RefreshConfig(work_dir=Path("."), run_id="").max_model_calls  # the default call limit
 
@@ -317,3 +317,56 @@ def test_bootstrap_baseline_is_refused_with_publish(monkeypatch: pytest.MonkeyPa
     with pytest.raises(SystemExit) as raised:
         refresh.parse_args(["--bootstrap-baseline", "--publish"])
     assert raised.value.code == 2
+
+
+# --- the decision for the workflow (``$GITHUB_OUTPUT``) ---------------------------------------------------------
+
+
+@pytest.fixture
+def output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "github-output"
+    path.write_text("earlier=1\n", encoding="utf-8")  # the workflow's file is appended to, never replaced
+    monkeypatch.setenv("GITHUB_OUTPUT", str(path))
+    return path
+
+
+def test_no_change_writes_decision(tmp_path: Path, output: Path):
+    _register_all([], {"check-changes": "no-change"})
+    assert refresh.main(_argv(tmp_path, "--until", "decide")) == 0
+    assert output.read_text(encoding="utf-8") == "earlier=1\ndecision=no-change\n"
+
+
+def test_passed_decide_writes_publish(tmp_path: Path, output: Path):
+    _register_all([])
+    assert refresh.main(_argv(tmp_path, "--until", "decide")) == 0
+    assert output.read_text(encoding="utf-8") == "earlier=1\ndecision=publish\n"
+
+
+def test_failed_stage_writes_fail(tmp_path: Path, output: Path):
+    _register_all([], {"index": "failed"})
+    assert refresh.main(_argv(tmp_path, "--until", "decide")) == 1
+    assert output.read_text(encoding="utf-8") == "earlier=1\ndecision=fail\n"
+
+
+@pytest.mark.parametrize("stage, status", [("decide", "ok"), ("check-changes", "no-change")])
+def test_stale_manifest_is_not_a_decision(tmp_path: Path, output: Path, stage: str, status: str):
+    write(Manifest(stage, "another-run", status), tmp_path)
+    refresh.write_decision(RefreshConfig(work_dir=tmp_path, run_id="run-1"), 0)
+    assert output.read_text(encoding="utf-8") == "earlier=1\ndecision=fail\n"
+
+
+def test_no_output_file_outside_actions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    _register_all([])
+    assert refresh.main(_argv(tmp_path, "--until", "decide")) == 0
+
+
+def test_mode_error_prints_the_type_only(tmp_path: Path, capsys: pytest.CaptureFixture):
+    def broken(ctx, args):
+        raise ConnectionError("MARKER-LEAK host name")
+
+    refresh.register_mode("rollback", broken)
+    assert refresh.main(_argv(tmp_path, "--rollback", "corpus-2026-12-02")) == 1
+    out = capsys.readouterr()
+    assert "mode=rollback failed: ConnectionError" in out.err
+    assert "MARKER-LEAK" not in out.out + out.err

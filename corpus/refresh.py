@@ -12,7 +12,9 @@ tasks that build them. ``--bootstrap-baseline`` is a flag on a stage run (local 
 in ``StageContext``.
 
 Nothing printed here contains corpus text: stdout gets ``stage=<name> status=<status>`` lines, and a stage
-error is reported by its exception type only (the private manifest keeps the type too, never the message).
+error is reported by its exception type only (the private manifest keeps the type too, never the message). An
+error in a special mode prints its type only too. In the workflow, a stage run also writes its decision to
+``$GITHUB_OUTPUT`` (``write_decision``).
 """
 
 from __future__ import annotations
@@ -233,7 +235,11 @@ def main(argv: list[str] | None = None) -> int:
         if handler is None:
             print(f"--{mode} is not built yet", file=sys.stderr)
             return EXIT_USAGE
-        return handler(ctx, args)
+        try:
+            return handler(ctx, args)
+        except Exception as error:  # noqa: BLE001 (only the type: the text may name a host, a page or a thread)
+            print(f"mode={mode} failed: {type(error).__name__}", file=sys.stderr)
+            return EXIT_FAILED
 
     stages = _selected(args)
     missing = [stage for stage in stages if stage not in _STAGE_FUNCS]
@@ -242,9 +248,34 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     _carry_spend_forward(stages[0], ctx)
     try:
-        return _run_stages(stages, ctx)
+        exit_code = _run_stages(stages, ctx)
     finally:
         _summarise(cfg)
+    write_decision(cfg, exit_code)
+    return exit_code
+
+
+def write_decision(cfg: RefreshConfig, exit_code: int) -> None:
+    """Append ``decision=no-change|publish|fail`` to ``$GITHUB_OUTPUT``; the workflow publishes only on ``publish``.
+
+    Only manifests of this run count, and anything unclear is ``fail``. Outside GitHub Actions nothing is written.
+    """
+    target = os.environ.get("GITHUB_OUTPUT")
+    if not target:
+        return
+
+    def ended(stage: str, status: str) -> bool:
+        found = read(stage, cfg.work_dir)
+        return found is not None and found.run_id == cfg.run_id and found.status == status
+
+    decision = "fail"
+    if exit_code == EXIT_OK:
+        if ended("check-changes", "no-change"):
+            decision = "no-change"
+        elif ended("decide", "ok"):
+            decision = "publish"
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write(f"decision={decision}\n")
 
 
 def _run_stages(stages: tuple[str, ...], ctx: StageContext) -> int:
