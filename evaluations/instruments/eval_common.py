@@ -182,7 +182,7 @@ def call_gemini_json(
                 print(f"    [gemini] rate limited, waiting {wait:.0f}s")
                 time.sleep(wait)
             elif attempt < max_retries - 1:
-                print(f"    [gemini] error ({msg[:80]}), retry {attempt + 1}/{max_retries}")
+                print(f"    [gemini] error ({type(exc).__name__}), retry {attempt + 1}/{max_retries}")
                 time.sleep(5)
             else:
                 raise

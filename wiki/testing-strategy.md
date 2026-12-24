@@ -7,11 +7,11 @@
 - **pytest** (+ `pytest-asyncio` in `auto` mode, `pytest-cov`).
 - Config in `pyproject.toml`: `testpaths = ["tests"]`, `pythonpath = [".", "frontend"]`
   (so `import app` and `import api_client` both resolve).
-- **1,282 tests** pass in the default run (23 Dec 2026) across `tests/`: `test_api`, `test_pipeline`, `test_services`,
+- **1,324 tests** pass in the default run (24 Dec 2026) across `tests/`: `test_api`, `test_pipeline`, `test_services`,
   `test_agent`, `test_agent_endpoints`, `test_executor`, `test_security`, `test_components`,
   `test_observability`, `test_registry`, `test_prompts`, `test_sse_parser`, `test_frontend`, `test_units`,
   `test_golden` and `test_instruments` (for `evaluations/`), `tests/corpus/` (for `corpus/`, on synthetic fixtures),
-  `test_integration`, `test_visual`, `test_smoke`, `test_ssl_unpatched`, plus `test_runner`, `test_runner_client` and
+  `test_integration`, `test_visual`, `test_smoke`, `test_ssl_unpatched`, `test_workflows` (the corpus workflows' shape, and which step holds which secret), plus `test_runner`, `test_runner_client` and
   `test_runner_integration` for the runner sidecar.
 
 ## Test tiers (markers)

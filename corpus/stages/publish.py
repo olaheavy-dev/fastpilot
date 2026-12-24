@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import tarfile
 from collections import defaultdict
@@ -91,8 +92,6 @@ def publish_dir(cfg: RefreshConfig) -> Path:
 
 def open_write_store() -> CorpusStore:
     """The bucket with the read-and-write keys; only publish, rollback and the failure step use them."""
-    import os
-
     names = ("R2_ENDPOINT", "R2_WRITE_ACCESS_KEY_ID", "R2_WRITE_SECRET_ACCESS_KEY")
     missing = [name for name in names if not os.environ.get(name)]
     if missing:
@@ -468,8 +467,20 @@ def rollback(tag: str, *, store: Store, gh: GitHubIssues, run_id: str = "rollbac
 # --- the failure report ---------------------------------------------------------------------------------------
 
 
-def _failure_facts(cfg: RefreshConfig) -> tuple[str, list[Any], str | None]:
-    """``(stage, reason codes, error type)`` of the first stage that failed, or did not finish."""
+# The outcome of each workflow step that runs before the first stage, and the reason code when it failed.
+STEPS_BEFORE = (("PREPARE_OUTCOME", "prepare-failed"), ("GOLDEN_OUTCOME", "golden-file-failed"))
+# Publish failures that can come after the index write (a lost response hides a write that worked).
+UNFINISHED_REASONS = frozenset({"not-finished", "store-error", "error"})
+
+
+def _failure_facts(cfg: RefreshConfig) -> tuple[str | None, list[Any], str | None] | None:
+    """``(stage, reason codes, error type)`` of the first stage that failed, or did not finish; the stage is
+    ``None`` when a workflow step before the first stage stopped the run. ``None`` alone: nothing failed (a
+    run cancelled in the seconds after it had published, or had ended ``no-change``)."""
+    for variable, code in STEPS_BEFORE:
+        outcome = os.environ.get(variable) or "success"
+        if outcome != "success":
+            return None, [code if outcome == "failure" else "not-finished"], None
     for stage in STAGES:
         try:
             found = manifests.read(stage, cfg.work_dir)
@@ -482,14 +493,18 @@ def _failure_facts(cfg: RefreshConfig) -> tuple[str, list[Any], str | None]:
             return stage, reasons, found.details.get("error_type")
         if found.status == "no-change":
             break
-    return "unknown", ["unknown"], None
+    return None
 
 
 def report_failure(cfg: RefreshConfig, *, store: Store | None, gh: GitHubIssues) -> Manifest:
     """Open or update the failure issue, and copy the manifests to the private bucket. Each is tried on its own."""
-    stage, reasons, error_type = _failure_facts(cfg)
+    facts = _failure_facts(cfg)
+    if facts is None:
+        return Manifest(stage="report-failure", run_id=cfg.run_id, status="ok", details={"nothing_failed": True})
+    stage, reasons, error_type = facts
     body = failure_body(
-        stage=stage, reasons=reasons, error_type=error_type, run_id=cfg.run_id, repo=gh.repo, stages=STAGES
+        stage=stage, reasons=reasons, error_type=error_type, run_id=cfg.run_id, repo=gh.repo, stages=STAGES,
+        publish_unfinished=stage == STAGE and any(r in UNFINISHED_REASONS for r in reasons if isinstance(r, str)),
     )
     warnings: list[str] = []
     opened = True

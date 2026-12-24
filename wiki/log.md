@@ -5,6 +5,16 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-24 — Corpus refresh Part 3: the refresh and rollback workflows
+
+- **Added:** `corpus-refresh.yml` and `corpus-rollback.yml` (started by hand, not scheduled), `corpus/golden_file.py`, `tests/test_workflows.py`. The refresh writes `decision` (`no-change`, `publish`, `fail`) for the workflow; publish runs only on `publish`.
+- **Fixed on the way:** a failed rollback printed a full traceback with the bucket's host name, and the evaluation judge printed 80 characters of a provider's error; both now print the error type only, because these logs are public (so do the code chunker's warnings, and an interrupt prints no traceback). The failure issue no longer says "Nothing was published" when publish may have written the index, and it names a step that failed before the first stage. A run cancelled just after it published opens no failure issue.
+- **Changed from the design:** the job's Qdrant is started by a step with 1 GB, not a 256 MB service container; `corpus-status.yml` moves after Part 5 as Task 5.2 (founder, 24 Dec 2026). Recorded in the design's change note and `docs/production-decisions.md`.
+- **Proven on a GitHub machine** (throwaway branch, no repository secrets, deleted afterwards): the prepare script, HTTP and gRPC from a container, the masked key, the workflow token on `fastapi/fastapi`, a later step after a step timeout.
+- **Pages:** [[corpus-refresh]] (new "The workflows" section, checklist), [[testing-strategy]], [[component-architecture]].
+
+---
+
 ## 2026-12-23 — The health check reuses one Qdrant client (#133)
 
 - **Found:** the 15 Dec memory kill was slow growth (about 24 MB a day), not traffic. The container had answered one question; the next one answered none and grew about 2.6 MB a day. Evidence and its limits are on #133.

@@ -44,6 +44,7 @@ KNOWN_REASONS = frozenset(
         "version exists", "upload-mismatch", "index-conflict", "snapshot-changed", "store-error", "missing-input",
         "bad-tag", "unknown-tag", "not-published", "only-published-version", "baseline-gone", "baseline-moved",
         "already-published", "qdrant-key-missing", "docs-unavailable", "bootstrap-decision",
+        "prepare-failed", "golden-file-failed",
     }
 )  # fmt: skip
 STALE_REASONS = frozenset(
@@ -202,11 +203,27 @@ def failure_title() -> str:
 
 
 def failure_body(
-    *, stage: str, reasons: Iterable[Any], error_type: str | None, run_id: str, repo: str, stages: Iterable[str]
+    *,
+    stage: str | None,
+    reasons: Iterable[Any],
+    error_type: str | None,
+    run_id: str,
+    repo: str,
+    stages: Iterable[str],
+    publish_unfinished: bool = False,
 ) -> str:
+    """``stage=None`` means a workflow step before the first stage failed. ``publish_unfinished``: ``index.json``
+    may have been written, so the text must not say that nothing was published."""
     shown_stage = stage if stage in set(stages) else "unknown"
+    where = "before the first stage" if stage is None else f"at the `{shown_stage}` stage"
+    outcome = (
+        "Publish did not finish, so the version may already be listed. "
+        "Check `corpus/index.json` before you run it again."
+        if publish_unfinished
+        else "Nothing was published."
+    )
     codes = list(dict.fromkeys(_reason(r) for r in reasons)) or ["unknown"]
-    lines = [f"The monthly corpus refresh stopped at the `{shown_stage}` stage.", "", "Reason codes:"]
+    lines = [f"The monthly corpus refresh stopped {where}.", "", "Reason codes:"]
     lines += [f"- {code}" for code in codes]
     if isinstance(error_type, str) and _NAME_RE.match(error_type):
         lines += ["", f"Error type: `{error_type}`"]
@@ -215,8 +232,8 @@ def failure_body(
         lines += ["", f"Run: {link}"]
     lines += [
         "",
-        "Nothing was published. The stage manifests are in the private bucket under `runs/<run id>/`.",
-        "This issue is closed by the next successful refresh.",
+        f"{outcome} The stage manifests are in the private bucket under `runs/<run id>/`.",
+        "This issue is closed by the next published refresh.",
     ]
     return "\n".join(lines)
 
