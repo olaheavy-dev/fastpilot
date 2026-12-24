@@ -20,7 +20,7 @@
 
 ``rollback`` marks one version ``rolled-back`` (a conditional index write) and touches no file. ``report_failure``
 opens or updates one issue from fixed templates (stage name and reason codes only) and copies the manifests to
-``runs/<run_id>/``.
+``runs/<run_id>/``. ``bootstrap`` publishes May's corpus as the first version (Task 4.1).
 
 Before anything is written, publish refuses (and changes nothing) when the newest ``index.json`` entry already
 has this run's snapshot hash (``already-published``: a rerun after the index write) or when the newest published
@@ -36,19 +36,25 @@ Manifests hold ids, counts and codes only; never corpus text.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
 import tarfile
-from collections import defaultdict
+import tempfile
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from app.components.vector_names import index_settings, query_compat
+from app.config import get_settings
 from corpus import manifest as manifests
 from corpus import previous as previous_module
+from corpus.build import SUBFOLDERS, load_documents
+from corpus.categorise import THREAD_SOURCES, categorise
 from corpus.config import RefreshConfig
 from corpus.issues import (
     GitHubIssues,
@@ -64,7 +70,21 @@ from corpus.issues import (
 from corpus.manifest import STAGES, Manifest
 from corpus.previous import PreviousCorpus
 from corpus.refresh import StageContext, register_mode, register_stage
-from corpus.schema import TAG_RE, Index, Version, latest_published, next_seq, next_tag
+from corpus.schema import (
+    INDEX_SETTINGS_FIELDS,
+    SCHEMA_VERSION,
+    TAG_RE,
+    Index,
+    MissingScore,
+    Scores,
+    Version,
+    latest_published,
+    next_seq,
+    next_tag,
+    parse_index,
+)
+from corpus.stages import decide
+from corpus.stages.index import snapshot_name
 from corpus.store import (
     CLAIM_NAME,
     CORPUS_PREFIX,
@@ -76,6 +96,8 @@ from corpus.store import (
     VersionExists,
     file_digest,
 )
+from evaluations import golden as golden_module
+from evaluations.golden import Golden, sources_by_question
 
 STAGE = "publish"
 FAILURE_KEY = "monthly"
@@ -91,7 +113,7 @@ def publish_dir(cfg: RefreshConfig) -> Path:
 
 
 def open_write_store() -> CorpusStore:
-    """The bucket with the read-and-write keys; only publish, rollback and the failure step use them."""
+    """The bucket with the read-and-write keys; only publish, bootstrap, rollback and the failure step use them."""
     names = ("R2_ENDPOINT", "R2_WRITE_ACCESS_KEY_ID", "R2_WRITE_SECRET_ACCESS_KEY")
     missing = [name for name in names if not os.environ.get(name)]
     if missing:
@@ -464,6 +486,201 @@ def rollback(tag: str, *, store: Store, gh: GitHubIssues, run_id: str = "rollbac
     return Manifest(stage="rollback", run_id=run_id, status="ok", details={"tag": tag, "warnings": warnings})
 
 
+# --- the bootstrap ---------------------------------------------------------------------------------------------
+
+
+BOOTSTRAP = "bootstrap"
+UNCATEGORISED = "uncategorised"
+
+
+def _bootstrap_facts(path: Path) -> dict[str, Any] | None:
+    """The ``--scores`` file (``evaluations/bootstrap_scores.json``), or ``None`` when a field is missing or odd."""
+    try:
+        facts = json.loads(path.read_text(encoding="utf-8"))
+        Scores.from_dict(facts["scores"])
+        whole = all(type(facts[name]) is int and facts[name] > 0 for name in ("chunks", "documents"))
+        return facts if whole and isinstance(facts["snapshot_sha256"], str) else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def _settings_match(settings: Any) -> bool:
+    """True when ``settings`` is a whole fingerprint that today's backend can query (provenance may differ)."""
+    if not isinstance(settings, dict) or set(settings) != set(INDEX_SETTINGS_FIELDS):
+        return False
+    if any(type(settings[name]) is not kind for name, kind in INDEX_SETTINGS_FIELDS.items()):
+        return False
+    return query_compat(settings) == query_compat(index_settings(get_settings(), settings["qdrant_version"]))
+
+
+def _same_documents(docs: list[Any], recorded: Path) -> bool:
+    """True when ``docs`` are exactly the recorded documents, each text under its own source and id.
+
+    May's ``documents.jsonl`` (``id``, ``content``, ``meta``) has no ``file_path``; the source and the source id,
+    which ``file_path`` is built from, identify a document there.
+    """
+
+    def key(meta: dict[str, Any], digest: str) -> tuple[str, str, str]:
+        return str(meta["source"]), str(meta["source_id"]).replace("\\", "/"), digest
+
+    lines = [json.loads(x) for x in recorded.read_text(encoding="utf-8").splitlines() if x.strip()]
+    expected = Counter(key(x["meta"], hashlib.sha256(x["content"].encode("utf-8")).hexdigest()) for x in lines)
+    return expected == Counter(key(d.meta, d.meta["content_sha256"]) for d in docs)
+
+
+def _tar_sources(sources_dir: Path, target: Path) -> Path:
+    """The three processed source folders. Links are followed: May's ``fastapi-docs`` is a symbolic link, and an
+    archive that held only the link would have no pages in it."""
+    with tarfile.open(target, "w:gz", dereference=True) as archive:
+        for name in SUBFOLDERS:
+            archive.add(sources_dir / name, arcname=f"sources/{name}")
+    return target
+
+
+def _restores(archive_path: Path, docs: list[Any], scratch_root: Path) -> bool:
+    """True when the archive, extracted safely, gives back exactly ``docs`` (paths and texts)."""
+
+    def hashes(found: list[Any]) -> dict[str, str]:
+        return {d.meta["file_path"]: d.meta["content_sha256"] for d in found}
+
+    with tempfile.TemporaryDirectory(prefix="restore-", dir=scratch_root) as scratch:
+        try:
+            with tarfile.open(archive_path) as archive:
+                archive.extractall(scratch, filter="data")
+            restored = load_documents(Path(scratch) / "sources", require_all_sources=True)
+        except (tarfile.TarError, FileNotFoundError, ValueError):
+            return False
+        return hashes(restored) == hashes(docs)
+
+
+def bootstrap(
+    cfg: RefreshConfig,
+    *,
+    snapshot: Path,
+    documents: Path,
+    sources_dir: Path,
+    scores: Path,
+    store: Store | None,
+    golden: Golden,
+    clean_partial: bool = False,
+) -> Manifest:
+    """Publish the corpus production already runs as the first version, ``cfg.bootstrap_tag`` (Task 4.1).
+
+    Every input is checked and every file built before the bucket is touched; ``store=None`` stops there (a dry
+    run). The sources archive is extracted and compared too, because the version is locked for good. ``scores`` is
+    the facts file: the recorded scores, the snapshot's hash, the counts and the index settings. The scores are a
+    record, not a yardstick: the chunker changed since May, so the first refresh rescores this snapshot itself.
+
+    A category is written only where a rule places the page; the first refresh re-baselines the shares. Every
+    thread counts as a recent one, so that refresh lists as new only threads May's corpus did not hold.
+    """
+
+    def failed(reason: str) -> Manifest:
+        return _failed(BOOTSTRAP, cfg.run_id, reason, tag=cfg.bootstrap_tag)
+
+    facts = _bootstrap_facts(scores)
+    if facts is None:
+        return failed("scores-incomplete")
+    size, digest = file_digest(snapshot)
+    if digest != facts["snapshot_sha256"]:
+        return failed("snapshot-changed")
+    if not _settings_match(facts["index_settings"]):
+        return failed("settings-mismatch")
+    recorded = Scores.from_dict(facts["scores"])
+    cited = sources_by_question(golden)
+    if recorded.golden_sha256 != golden.sha256:
+        return failed("golden-mismatch")
+    try:
+        means = decide.figures(recorded, list(cited), decide.agent_ids(recorded))
+    except (MissingScore, KeyError):
+        return failed("scores-incomplete")
+    docs = load_documents(sources_dir, require_all_sources=True)
+    if len(docs) != facts["documents"] or not _same_documents(docs, documents):
+        return failed("documents-mismatch")
+    paths = {d.meta["file_path"] for d in docs}
+    if len(paths) != len(docs):
+        return failed("documents-mismatch")
+    if any(p not in paths for sources in cited.values() for p in sources):
+        return failed("golden-mismatch")
+
+    # the files, under the names a refresh uses (evaluate downloads ``<collection>.snapshot``)
+    out = cfg.work_dir / BOOTSTRAP
+    out.mkdir(parents=True, exist_ok=True)
+    name = snapshot_name(facts["index_settings"]["collection"])
+    sha_file = out / f"{name}.sha256"
+    sha_file.write_text(f"{digest}  {name}\n", encoding="utf-8")
+    categories = [categorise(d.meta) for d in docs]
+    documents_file = out / "documents.jsonl"
+    with documents_file.open("w", encoding="utf-8") as handle:
+        for doc, category in zip(docs, categories, strict=True):
+            record = {k: doc.meta[k] for k in ("file_path", "source", "content_sha256", "title")}
+            record["source_id"] = str(doc.meta["source_id"])
+            handle.write(json.dumps(record | ({"category": category} if category else {})) + "\n")
+    day = cfg.bootstrap_tag.removeprefix("corpus-")
+    report = {
+        "tag": cfg.bootstrap_tag,
+        "date": day,
+        "run_id": cfg.run_id,
+        "chunks": facts["chunks"],
+        "documents": len(docs),
+        "counts": dict(sorted(Counter(str(d.meta["source"]) for d in docs).items())),
+        "category_counts": dict(sorted(Counter(c or UNCATEGORISED for c in categories).items())),
+        "template_ref": next(str(d.meta["repo_commit"]) for d in docs if d.meta["source"] == "template_repo"),
+        "recent_ids": sorted((str(d.meta["source_id"]) for d in docs if d.meta["source"] in THREAD_SOURCES), key=int),
+        "golden_sha256": golden.sha256,
+        "stale": [],
+        "index_settings": facts["index_settings"],
+        "scores": recorded.to_dict(),
+        "backend_image": recorded.backend_image,
+        "means": means,
+        "baseline_means": None,
+        "probes": {**_NO_PROBES, "skipped": "no-changed-pages"},
+        "spent": {},
+        "health_queries": [{"question": q.question, "file_path": q.file_path} for q in cfg.health_queries],
+        "bootstrap": True,
+    }
+    report_path = out / REPORT_NAME
+    report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    counts = {"chunks": facts["chunks"], "documents": len(docs)}
+    details = {"tag": cfg.bootstrap_tag, "seq": 1, "dry_run": store is None}
+    files = {
+        name: snapshot,
+        sha_file.name: sha_file,
+        documents_file.name: documents_file,
+        SOURCES_NAME: _tar_sources(sources_dir, out / SOURCES_NAME),
+        MANIFESTS_NAME: _tar(scores, out / MANIFESTS_NAME, "manifests/bootstrap-scores.json"),
+        REPORT_NAME: report_path,
+    }
+    entry = Version(
+        seq=1, tag=cfg.bootstrap_tag, date=day, status="published", chunks=facts["chunks"], snapshot_sha256=digest,
+        snapshot_bytes=size, index_settings=facts["index_settings"],
+        qdrant_version=facts["index_settings"]["qdrant_version"], backend_image=recorded.backend_image, bootstrap=True,
+    )  # fmt: skip
+    idx = Index(SCHEMA_VERSION, [entry])
+    parse_index(idx.to_json())  # raises on an entry the readers would refuse
+    if not _restores(files[SOURCES_NAME], docs, out):
+        return failed("archive-incomplete")
+    if store is None:
+        return Manifest(stage=BOOTSTRAP, run_id=cfg.run_id, status="ok", counts=counts, details=details)
+    try:
+        listed, etag = store.read_index()
+        if listed.versions:  # the bootstrap is the first version or nothing
+            return failed("already-published")
+        if clean_partial:
+            etag = store.clean_partial_bootstrap()
+        store.upload(cfg.bootstrap_tag, files, run_id=cfg.run_id)
+        store.write_index(idx, if_match=etag)  # a conflict when another run cleaned the folder meanwhile
+    except VersionExists:
+        return failed("version exists")
+    except UploadMismatch:
+        return failed("upload-mismatch")
+    except IndexConflict:
+        return failed("index-conflict")
+    except StoreError:
+        return failed("store-error")
+    return Manifest(stage=BOOTSTRAP, run_id=cfg.run_id, status="ok", counts=counts, details=details)
+
+
 # --- the failure report ---------------------------------------------------------------------------------------
 
 
@@ -549,6 +766,22 @@ def rollback_mode(ctx: StageContext, args: argparse.Namespace) -> int:
     return 0
 
 
+def bootstrap_mode(ctx: StageContext, args: argparse.Namespace) -> int:
+    """``--bootstrap``: a dry run (no keys, nothing uploaded) unless ``--publish`` is given too."""
+    result = bootstrap(
+        ctx.cfg, snapshot=args.snapshot, documents=args.documents, sources_dir=args.sources, scores=args.scores,
+        store=open_write_store() if ctx.publish else None, golden=golden_module.load_with_env_full(),
+        clean_partial=args.clean_partial,
+    )  # fmt: skip
+    print(f"stage={BOOTSTRAP} status={result.status}")
+    if result.status != "ok":
+        print(f"bootstrap refused: {result.details['reason']}", file=sys.stderr)
+        return 1
+    if result.details["dry_run"]:
+        print("dry run: every check passed, nothing was uploaded (add --publish)")
+    return 0
+
+
 def report_failure_mode(ctx: StageContext, args: argparse.Namespace) -> int:
     try:
         store: CorpusStore | None = open_write_store()
@@ -561,4 +794,5 @@ def report_failure_mode(ctx: StageContext, args: argparse.Namespace) -> int:
 
 register_stage(STAGE, stage)
 register_mode("rollback", rollback_mode)
+register_mode(BOOTSTRAP, bootstrap_mode)
 register_mode("report-failure", report_failure_mode)

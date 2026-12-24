@@ -106,6 +106,8 @@ uv run --frozen python -m corpus.refresh [flags]
 | `--publish` | Really publish. Without it, publish only writes `<work-dir>/publish/report.json`. |
 | `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. The command line refuses it with `--publish`, when `GITHUB_ACTIONS=true`, and as an abbreviation (`--bootstrap-b`). Publish also refuses a run made with it (`bootstrap-decision`), so a later `--stage publish --publish` on the same run cannot publish it. |
 | `--rollback <tag>` | Mark one version `rolled-back` in `index.json` (needs the write token). Touches no file. Refuses an unknown tag or the only `published` version. |
+| `--bootstrap` | Publish May's corpus as the first version (see "The first version" below). A dry run unless `--publish` is given. Needs `--snapshot`, `--documents`, `--sources` and `--scores`. |
+| `--clean-partial` | With `--bootstrap` only: first delete a half-uploaded `corpus/corpus-2026-05-14/`. Refused once `index.json` lists a version. It first writes an empty `index.json`, so an upload still under way can no longer finish. |
 | `--report-failure` | Open or update the one failure issue and copy the manifests to `runs/<run-id>/`. |
 | `--work-dir <path>` | Where manifests and build output go (default `.corpus-work`). |
 | `--run-id <id>` | Default `$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`, else `local-<UTC timestamp>`. |
@@ -113,6 +115,31 @@ uv run --frozen python -m corpus.refresh [flags]
 Exit codes: 0 when every stage is `ok` or the run ends `no-change`; 1 when a stage fails;
 2 for a usage error or a stage that is not built; 130 when interrupted. A stage failure prints only the stage name
 and an error type or reason code to the console.
+
+### The first version (`--bootstrap`, once)
+
+`--bootstrap` publishes the corpus production already runs as `corpus-2026-05-14`, `seq` 1. Later refreshes compare
+against it. It checks every input and builds every file before it touches the bucket (so a dry run does too), and refuses with one reason code:
+
+| Reason | Meaning |
+|---|---|
+| `snapshot-changed` | The snapshot's SHA-256 is not the recorded one (`762a6402…`). |
+| `documents-mismatch` | The processed folders do not hold exactly the documents of May's `documents.jsonl`, each text under its own page. |
+| `golden-mismatch` | The golden file is not the one the scores used (set `FASTPILOT_GOLDEN_FULL`), or cites a page May lacks. |
+| `scores-incomplete`, `settings-mismatch` | The `--scores` file lacks a score or count, or today's backend could not query the index. |
+| `already-published` | `index.json` lists a version already: the bootstrap is the first version or nothing. |
+| `archive-incomplete` | The sources archive, extracted again, does not give back all of May's documents. |
+| `version exists` | A crashed upload left the folder. Run again with `--clean-partial` (before the bucket lock of Task 4.2 only, and only when no other bootstrap is running). |
+| `upload-mismatch` | A file read back from the bucket differs from the local one. Run again with `--clean-partial`. |
+| `index-conflict` | Another run wrote `index.json` or used `--clean-partial` meanwhile. This run listed nothing. Read `index.json` before doing anything else. |
+| `store-error` | A bucket call failed. The version may be published all the same (a lost reply): read `corpus/index.json` first, and use `--clean-partial` only if the tag is not listed. |
+
+The `--scores` file is `evaluations/bootstrap_scores.json`: the 5 Dec 2026 scores (faithfulness 0.900, coverage
+0.935, Agent 9 of 10; one ask per question), the snapshot's hash, the counts and the index settings. They are a
+record only. The chunker changed from version 1 to 2, so the first refresh scores May's snapshot again itself.
+Two values were never recorded and say so: `backend_image` is `unrecorded` and `qdrant_version` is `unknown`.
+Only pages that a rule places get a category; the others count as `uncategorised`, and the first refresh
+re-baselines the shares.
 
 ### Environment (names only; never paste values into issues, logs or chat)
 
@@ -122,7 +149,7 @@ and an error type or reason code to the console.
 | `VOYAGE_API_KEY` | Embedding, reranking and the freshness probes. |
 | `GITHUB_TOKEN` | fetch (reading `fastapi/fastapi`), and the issues the refresh opens. |
 | `R2_ENDPOINT`, `R2_READ_ACCESS_KEY_ID`, `R2_READ_SECRET_ACCESS_KEY` | Reading `index.json` and snapshots. |
-| `R2_WRITE_ACCESS_KEY_ID`, `R2_WRITE_SECRET_ACCESS_KEY` | **Publish, rollback and failure report only.** Leave unset for every other run. |
+| `R2_WRITE_ACCESS_KEY_ID`, `R2_WRITE_SECRET_ACCESS_KEY` | **Publish (`--bootstrap --publish` too), rollback and failure report only.** Leave unset for every other run. |
 | `FASTPILOT_GOLDEN_FULL` | Path to the private golden file with the reference answers. |
 | `CORPUS_QDRANT_URL`, `CORPUS_QDRANT_API_KEY`, `CORPUS_ALLOW_REMOTE_QDRANT` | The scratch Qdrant the index stage rebuilds (see the target guard below). |
 | `CORPUS_BACKEND_IMAGE`, `CORPUS_RUNNER_IMAGE` | The published images to score. Default `sha-<first 7 of $GITHUB_SHA>`. For a local run, build both from the branch commit and tag them `sha-<7>`. |
@@ -142,7 +169,7 @@ and an error type or reason code to the console.
   - `evaluation contaminated`: an answer or Agent task hit a rate limit, used the fallback model, had no contexts, came from the wrong collection, or its request failed (a 5xx or a dropped connection; the Agent from 8 Dec 2026, #114), and a second ask did the same.
 - **Create-only version files, conditional index writes.** publish claims `corpus/<tag>/`, writes each file create-only, and reads each back to compare its SHA-256. A file that exists fails the run and nothing is deleted. `index.json` is written last, conditional on the ETag read before (`If-Match`); a conflict fails the run and nothing is retried. After the index write nothing can fail the run: errors become warning codes.
 - **No corpus text in public places.** Issues, the console and the run summary get ids, counts and reason codes from fixed templates. An exception shows only its type. A test runs every stage on fixtures carrying a marker string and checks it never appears.
-- **Secrets by allowlist.** The backend containers get an explicit list of variables (Gemini, Voyage, Qdrant, fixed evaluation switches), never a copy of this process. The code runner container has no network and no secret. R2 write keys are read only by publish, rollback and failure report.
+- **Secrets by allowlist.** The backend containers get an explicit list of variables (Gemini, Voyage, Qdrant, fixed evaluation switches), never a copy of this process. The code runner container has no network and no secret. R2 write keys are read only by publish (`--bootstrap --publish` too), rollback and failure report.
 - **Qdrant target guard.** The index stage drops and rebuilds its target collection, so it accepts only `localhost`, `127.0.0.1`, `::1` or a plain Docker service name. Any other host needs `CORPUS_ALLOW_REMOTE_QDRANT=1`. Never point it at production.
 
 ## The settings fingerprint split
@@ -183,7 +210,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 **Open gaps (not solved by the code today).**
 - There is no supported command for step 5. `--bootstrap-baseline` does not help: it applies only when no version is published, and a published baseline is never waived. A founder decision and a small change (Part 4 or 5) are needed before the first query-compatibility change.
 - `backend_image` is recorded but a change of it alone does not trigger a rescore.
-- Part 4 is the intended route for a first version (`--bootstrap-baseline` with `--publish` is now refused in code).
+- A first version is published with `--bootstrap` (Part 4), never with `--bootstrap-baseline` (refused with `--publish`).
 
 ## Monthly checklist (founder)
 

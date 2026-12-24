@@ -37,7 +37,7 @@ from corpus.schema import SCHEMA_VERSION, TAG_RE, Index, parse_index
 INDEX_KEY = "corpus/index.json"
 CORPUS_PREFIX = "corpus/"
 CLAIM_NAME = ".claim"
-BOOTSTRAP_PREFIX = f"{CORPUS_PREFIX}{BOOTSTRAP_TAG}/"  # never deleted (Global Constraints, retention)
+BOOTSTRAP_PREFIX = f"{CORPUS_PREFIX}{BOOTSTRAP_TAG}/"  # deleted only by clean_partial_bootstrap, before it is listed
 DEFAULT_BUCKET = BUCKET
 DEFAULT_PART_SIZE = 64 * 1024 * 1024  # R2 needs equal parts of at least 5 MiB (except the last)
 _READ_CHUNK = 1024 * 1024
@@ -220,6 +220,35 @@ class _Store:
             self._delete_keys(rest)
         if claims:
             self._delete_keys(claims)
+
+    def clean_partial_bootstrap(self) -> str:
+        """Delete a half-uploaded bootstrap folder: the one exception to "never the bootstrap version" (#34).
+
+        Its tag is fixed, so a retry cannot move to ``.2``. Refuses as soon as ``index.json`` lists a version. After
+        Task 4.2's bucket lock R2 itself refuses the delete.
+
+        ``index.json`` is the lock between two runs. Before deleting, this writes an empty index, on the condition
+        that nobody changed it since it was read; an upload under way then fails its own index write and can never
+        list a folder whose files are gone. Each clean adds a newline, so its ETag is always a new one. Returns that
+        ETag, for this run's index write. A ``412`` is always a conflict here: another clean's bytes may be the same.
+        """
+        idx, etag = self.read_index()
+        if idx.versions:
+            raise ValueError("refusing to delete the bootstrap version: index.json lists a version")
+        body = idx.to_json() if etag is None else self._get_bytes(INDEX_KEY)[0] + b"\n"
+        try:
+            self._put_bytes(INDEX_KEY, body, if_match=etag, content_type="application/json")
+        except _PreconditionFailed:
+            raise IndexConflict("index.json changed since it was read; nothing was deleted") from None
+        written, mine = self._get_bytes(INDEX_KEY)
+        if written != body:
+            raise IndexConflict("another run took over; nothing was deleted")
+        keys = self._list_keys(BOOTSTRAP_PREFIX)
+        claim = BOOTSTRAP_PREFIX + CLAIM_NAME
+        for group in ([k for k in keys if k != claim], [k for k in keys if k == claim]):  # ``.claim`` last
+            if group:
+                self._delete_keys(group)
+        return mine
 
     # A conditional write whose response was lost is retried by the SDK (``max_attempts``); the retry then
     # meets its own object and gets a 412. Before reporting a conflict, read the key: if it holds exactly what
