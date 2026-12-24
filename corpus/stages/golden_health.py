@@ -33,7 +33,7 @@ from typing import Any
 
 from corpus import manifest as manifests
 from corpus.budget import Budget
-from corpus.categorise import QUOTED_MATERIAL_LINE, neutralise
+from corpus.categorise import QUOTED_MATERIAL_LINE, neutralise, with_retries
 from corpus.config import RefreshConfig
 from corpus.manifest import Manifest
 from corpus.previous import PreviousCorpus
@@ -180,15 +180,19 @@ def make_judge(
     questions = golden_module.by_id(golden)
     cited = golden_module.sources_by_question(golden)
 
+    def charged(prompt: str) -> str:
+        budget.charge(model_calls=1)  # before the call: one that then fails may still have been billed
+        return model(prompt)
+
+    ask = with_retries(charged)
+
     def still_true(question_id: str, changed: list[str]) -> bool:
         answer = golden_module.reference_answers(golden)[question_id]  # fails clearly without the full file
         texts = {p: t for p in cited[question_id] if (t := text_of(p)) is not None}
         if not texts:
             return False
         prompt = judge_prompt(questions[question_id]["question"], answer, texts)
-        budget.charge(model_calls=1)  # before the call: one that then fails may still have been billed
-        reply = model(prompt)
-        return reply.strip().upper().startswith("YES")
+        return ask(prompt).strip().upper().startswith("YES")
 
     return still_true
 

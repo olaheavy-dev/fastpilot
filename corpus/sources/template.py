@@ -15,11 +15,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from importlib import import_module
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -239,28 +238,37 @@ def clone_at_pinned_sha(clone_dir: Path, *, force: bool = False) -> None:
     print(f"Clone ready at {clone_dir} @ {PINNED_SHA[:12]}")
 
 
-def _load_ingest() -> Callable[..., tuple[str, str, str]]:
-    """Gitingest's ``ingest`` function, imported on first use so importing this module stays light."""
-    try:
-        return import_module("gitingest").ingest
-    except ModuleNotFoundError as error:
-        raise RuntimeError("The gitingest package is missing from this environment.") from error
+GITINGEST_RUNNER = Path(__file__).with_name("gitingest_run.py")
+GITINGEST_TIMEOUT = 300  # seconds; the template takes a few
+# All that Gitingest's process gets from ours. No token and no key: a local folder needs none, and Gitingest 0.3.1
+# refuses GitHub's newer tokens when it finds one in GITHUB_TOKEN (the first refresh failed on that, #142).
+GITINGEST_ENV = (
+    "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "SSL_CERT_FILE", "TIKTOKEN_CACHE_DIR",
+    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+)  # fmt: skip
 
 
-@contextmanager
-def _without_github_token() -> Iterator[None]:
-    """Hide ``GITHUB_TOKEN`` for a moment, then put it back.
+def _gitingest_env() -> dict[str, str]:
+    return {name: os.environ[name] for name in GITINGEST_ENV if name in os.environ}
 
-    Gitingest 0.3.1 checks the variable even for a local folder, and accepts only the old 40-character
-    tokens. GitHub's newer ones (GitHub Actions gives those) make it raise ``InvalidGitHubTokenError``.
-    A local folder needs no token, so Gitingest does not get one.
-    """
-    token = os.environ.pop("GITHUB_TOKEN", None)
-    try:
-        yield
-    finally:
-        if token is not None:
-            os.environ["GITHUB_TOKEN"] = token
+
+def _run_gitingest(request: dict[str, Any]) -> list[str]:
+    """Gitingest's summary, tree and contents, from a process of its own (see ``gitingest_run``). Its output is
+    dropped, and a failure names the error's type only."""
+    with tempfile.TemporaryDirectory() as folder:
+        answer = Path(folder) / "answer.json"
+        subprocess.run(
+            [sys.executable, "-I", str(GITINGEST_RUNNER), str(answer)],  # -I: only installed packages are imported
+            input=json.dumps(request).encode(),
+            env=_gitingest_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=GITINGEST_TIMEOUT,
+        )
+        found = json.loads(answer.read_text(encoding="utf-8")) if answer.exists() else {"error": "no answer"}
+    if "error" in found:
+        raise RuntimeError(f"Gitingest failed: {found['error']}")
+    return found["result"]
 
 
 def write_overview(clone_dir: Path, overview_path: Path, *, ref: str | None = None) -> None:
@@ -272,15 +280,15 @@ def write_overview(clone_dir: Path, overview_path: Path, *, ref: str | None = No
     Gitingest is used ONLY for this one overview. The retrieval corpus for code is the raw
     repository files (see ``preprocess``).
     """
-    ingest = _load_ingest()
     print("Running Gitingest for the repo overview ...")
-    with _without_github_token():
-        summary, tree, content = ingest(
-            str(clone_dir),
-            max_file_size=GITINGEST_MAX_FILE_SIZE,
-            include_patterns=GITINGEST_INCLUDE,
-            exclude_patterns=GITINGEST_EXCLUDE,
-        )
+    summary, tree, content = _run_gitingest(
+        {
+            "source": str(clone_dir),
+            "max_file_size": GITINGEST_MAX_FILE_SIZE,
+            "include_patterns": sorted(GITINGEST_INCLUDE),
+            "exclude_patterns": sorted(GITINGEST_EXCLUDE),
+        }
+    )
 
     overview_path.parent.mkdir(parents=True, exist_ok=True)
     source_line = f"> Release: `{ref}`\n" if ref else f"> Pinned commit: `{PINNED_SHA}`\n"

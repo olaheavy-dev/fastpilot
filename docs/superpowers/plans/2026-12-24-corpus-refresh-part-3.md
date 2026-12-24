@@ -182,5 +182,5 @@ One job: checkout, setup-python, install as in Task 3, then `uv run --frozen pyt
 Part 4 publishes May's corpus as the first version and then makes the first real dispatch. On that run, record the wall time, model calls, Gemini cost and free disk space (87 GB were free after `prepare` on 24 Dec), and compare them with the limits. Before it:
 
 1. **Nothing left to prove about the token or the network** (done 24 Dec 2026 on a GitHub runner, from a throwaway branch with no repository secrets): the workflow's own token read `fastapi/fastapi` issues and discussions; its limit showed as 5,000 requests an hour, and a run uses about 640 to 690. The `prepare` script started Qdrant, a container reached it over HTTP and gRPC, the key was masked in the log, and a later step ran after a step timeout.
-2. **Create the `corpus-refresh` label** (it does not exist, checked 24 Dec 2026). Issues are found by that label, so without it a repeated failure could open a new issue each time.
+2. **Create the `corpus-refresh` label** (done 24 Dec 2026, before the first run). Issues are found by that label, so without it a repeated failure could open a new issue each time.
 3. Check that about $3.90 is free in the `fastpilot-refresh` credit and monthly cap.

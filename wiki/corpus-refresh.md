@@ -52,7 +52,8 @@ flowchart TD
 
 Every model request is charged to the budget before it is sent, retries included, so a request that fails is
 counted too and a limit stops the run before the request that would pass it. The categoriser and the
-golden-health judge send one request per call (SDK retries off); the evaluation judge charges each attempt of
+golden-health judge send one request per call (SDK retries off; after a 408, 429, 5xx or a dropped connection
+`with_retries` asks again after 5, 20 and 60 seconds, each ask charged); the evaluation judge charges each attempt of
 its JSON retry loop (SDK retries off there too). The backend's own Gemini calls happen inside its container, so
 they are estimates: 2 calls per ask (dollars read from the answer) and 5 per Agent task. Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another

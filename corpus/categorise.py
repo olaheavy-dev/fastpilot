@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 
@@ -274,6 +275,7 @@ def categorise_documents(
         result.calls += 1
         return call(prompt)
 
+    patient = with_retries(counted)
     for doc in docs:
         _require(doc, "source", "content_sha256", "title")
         key = doc["content_sha256"]
@@ -292,7 +294,7 @@ def categorise_documents(
                     doc["title"],
                     doc["body"] if is_thread else doc["content"],
                     doc.get("labels", []),
-                    call=counted,
+                    call=patient,
                 )
             except (CategoriseError, BudgetExceeded) as error:
                 error.calls = result.calls
@@ -303,6 +305,37 @@ def categorise_documents(
                 on_answer(key, cache[key])
         result.categories[key] = cache[key]
     return result
+
+
+RETRY_WAITS = (5.0, 20.0, 60.0)  # seconds before each new ask; 85 in all, so a per-minute limit can pass
+# The codes Google's own SDK asks again after (python-genai, ``_RETRY_HTTP_STATUS_CODES``).
+RETRY_CODES = frozenset({408, 429, 500, 502, 503, 504, 529})
+
+
+def _is_short_lived(error: Exception) -> bool:
+    import httpx
+    from google.genai import errors
+
+    if isinstance(error, errors.APIError):
+        return error.code in RETRY_CODES
+    return isinstance(error, httpx.TransportError)
+
+
+def with_retries(call: Callable[[str], str]) -> Callable[[str], str]:
+    """``call``, asked again after a short-lived provider error. Wrap the call that counts or charges, so every
+    request is counted. Without this one 503 would end a refresh, and a GitHub machine keeps none of its answers."""
+
+    def patient(prompt: str) -> str:
+        for wait in RETRY_WAITS:
+            try:
+                return call(prompt)
+            except Exception as error:  # noqa: BLE001 (raised again unless it is short-lived)
+                if not _is_short_lived(error):
+                    raise
+            time.sleep(wait)
+        return call(prompt)
+
+    return patient
 
 
 def gemini_call(model: str, api_key: str | None = None) -> Callable[[str], str]:

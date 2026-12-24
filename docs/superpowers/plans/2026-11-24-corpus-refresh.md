@@ -349,6 +349,8 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 - [ ] **Step 6: First live refresh:** first do the checks under "After this part" in the Part 3 plan (label, Gemini credit); then dispatch `corpus-refresh.yml` on `main` with `force: false`; it ends `no-change` or reaches `decide` and publishes only if every gate passes.
 - [ ] **Step 7: Commit** and open PR 4 (`docs/planning/status.md`).
 
+**First live run (24 Dec 2026):** failed in `build` on GitHub's newer token format, before any model call (#142; see `wiki/log.md`). Step 6 stays open until a run ends well.
+
 **As built (24 Dec 2026):** `--bootstrap` is a dry run unless `--publish` is given, so Step 5's command ends with `--publish`; `--scores` is `evaluations/bootstrap_scores.json` (the 5 Dec 2026 scores: no new scoring, because the chunker change makes the first refresh rescore May's snapshot); the snapshot is stored as `rag_accelerator_capstone_final.snapshot`, the name `evaluate` downloads; `FASTPILOT_GOLDEN_FULL` must point at the full golden file, which is already in the bucket (8 Dec). `bootstrap` also takes `golden` and `clean_partial`. Tests are in `tests/corpus/test_bootstrap.py`.
 
 ### Task 4.2 (infra PR, founder merge): lock the bootstrap

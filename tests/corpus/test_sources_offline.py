@@ -7,7 +7,6 @@ fixtures under ``fixtures/may/``. Nothing here touches the network (``tests/conf
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -312,87 +311,83 @@ def test_current_sha_is_none_without_a_clone_or_when_git_fails(tmp_path, monkeyp
 def test_write_overview_writes_header_summary_tree_and_contents(tmp_path, monkeypatch):
     seen = {}
 
-    def fake_ingest(path, **kw):
-        seen.update(kw, path=path)
-        return "SUMMARY", "TREE", "CONTENT"
+    def fake_run(request):
+        seen.update(request)
+        return ["SUMMARY", "TREE", "CONTENT"]
 
-    monkeypatch.setattr(template, "_load_ingest", lambda: fake_ingest)
+    monkeypatch.setattr(template, "_run_gitingest", fake_run)
     target = tmp_path / "out" / "_repo_overview.md"
     template.write_overview(tmp_path / "clone", target)
     text = target.read_text()
     assert text.startswith("# Full Stack FastAPI Template — Repository Overview")
     assert template.PINNED_SHA in text and "## Summary\n\nSUMMARY" in text
     assert "```\nTREE\n```" in text and "CONTENT" in text
-    assert seen["max_file_size"] == 100 * 1024
+    assert seen["source"] == str(tmp_path / "clone") and seen["max_file_size"] == 100 * 1024
     assert "frontend/" in seen["exclude_patterns"] and "*.py" in seen["include_patterns"]
 
 
-def test_write_overview_says_when_gitingest_is_missing(tmp_path, monkeypatch):
-    def missing(name):
-        raise ModuleNotFoundError(name)
-
-    monkeypatch.setattr(template, "import_module", missing)
-    with pytest.raises(RuntimeError, match="gitingest"):
-        template.write_overview(tmp_path, tmp_path / "o.md")
-
-
-# gitingest 0.3.1 still uses pathspec's deprecated "gitwildmatch" patterns (one warning per pattern).
-@pytest.mark.filterwarnings("ignore:GitWildMatchPattern:DeprecationWarning")
-@pytest.mark.parametrize("token", [None, "ghs_" + "a.b-c_" * 60])
-def test_write_overview_runs_the_real_gitingest_on_a_local_folder_offline(tmp_path, monkeypatch, token):
-    """Gitingest itself, on a tiny folder, with the network blocked.
-
-    With a token too: Gitingest checks ``GITHUB_TOKEN`` against the old 40-character format even for a
-    local folder, and GitHub Actions' token no longer fits it (the first refresh failed on this, #142).
-
-    Gitingest estimates tokens with tiktoken, which downloads its encoding file on first use; the
-    encoding is replaced by a fake here so the test never downloads anything.
-    """
-    import socket
-
-    import gitingest.output_formatter as formatter
-
-    def no_network(*args, **kwargs):
-        raise AssertionError("the overview test tried to use the network")
-
-    fake_encoding = SimpleNamespace(encode=lambda text, **kwargs: text.split())
-    monkeypatch.setattr(socket.socket, "connect", no_network)
-    monkeypatch.setattr(formatter.tiktoken, "get_encoding", lambda name: fake_encoding)
-    if token is None:
-        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    else:
-        monkeypatch.setenv("GITHUB_TOKEN", token)
+@pytest.fixture
+def small_clone(tmp_path, monkeypatch):
+    """A tiny clone, and no network for the Gitingest process: its only request (tiktoken's encoding file, for a
+    token estimate it can do without) goes to a closed local port."""
+    for name in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path / "tiktoken"))
     clone = tmp_path / "clone"
     (clone / "backend" / "app").mkdir(parents=True)
     (clone / "backend" / "app" / "main.py").write_text("app = 'kept'\n")
     (clone / "frontend").mkdir()
     (clone / "frontend" / "index.ts").write_text("export const left = 'out';\n")
+    return clone
+
+
+@pytest.mark.parametrize("token", [None, "ghs_" + "a.b-c_" * 60], ids=["no-token", "new-format-token"])
+def test_write_overview_runs_the_real_gitingest_on_a_local_folder_offline(tmp_path, small_clone, monkeypatch, token):
+    """The real Gitingest on a tiny folder. With a token too: Gitingest checks ``GITHUB_TOKEN`` even for a local
+    folder and refuses GitHub's newer format, which GitHub Actions gives (the first refresh failed on this, #142)."""
+    if token is None:
+        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_TOKEN", token)
     target = tmp_path / "_repo_overview.md"
-    template.write_overview(clone, target)
+    template.write_overview(small_clone, target)
     text = target.read_text()
     assert "## File Tree" in text and "main.py" in text and "app = 'kept'" in text
     assert "frontend" not in text.split("## File Tree", 1)[1]  # excluded by GITINGEST_EXCLUDE
-    assert os.environ.get("GITHUB_TOKEN") == token  # put back for the later stages
 
 
-def test_write_overview_puts_the_token_back_when_gitingest_fails(tmp_path, monkeypatch):
-    seen = []
+def test_gitingest_does_not_touch_this_process_or_print(tmp_path, small_clone, capfd):
+    """Importing Gitingest sends every library's log to stderr, with local values: these logs are public (#142)."""
+    import logging
+    import sys
 
-    def failing_ingest(path, **kw):
-        seen.append(os.environ.get("GITHUB_TOKEN"))
-        raise OSError("disk full")
+    before = list(logging.root.handlers), logging.root.level, "gitingest" in sys.modules
+    capfd.readouterr()
+    template.write_overview(small_clone, tmp_path / "o.md")
+    assert (list(logging.root.handlers), logging.root.level, "gitingest" in sys.modules) == before
+    out = capfd.readouterr()
+    assert out.err == "" and "Starting ingestion" not in out.out and "main.py" not in out.out
 
-    monkeypatch.setenv("GITHUB_TOKEN", "a-token")
-    monkeypatch.setattr(template, "_load_ingest", lambda: failing_ingest)
-    with pytest.raises(OSError, match="disk full"):
+
+def test_gitingest_gets_no_secret(monkeypatch):
+    for name in ("GITHUB_TOKEN", "GOOGLE_API_KEY", "VOYAGE_API_KEY", "R2_READ_SECRET_ACCESS_KEY", "ANYTHING_ELSE"):
+        monkeypatch.setenv(name, "MARKER-SECRET")
+    monkeypatch.setenv("PATH", "/bin")
+    env = template._gitingest_env()
+    assert env["PATH"] == "/bin" and "MARKER-SECRET" not in env.values()
+
+
+def test_a_gitingest_failure_names_the_error_type_only(tmp_path, capfd):
+    with pytest.raises(RuntimeError) as caught:
+        template.write_overview(tmp_path / "MARKER-MISSING", tmp_path / "o.md")
+    assert re.fullmatch(r"Gitingest failed: \w+", str(caught.value)) and not (tmp_path / "o.md").exists()
+    assert "MARKER-MISSING" not in capfd.readouterr().err
+
+
+def test_a_gitingest_that_dies_without_an_answer_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(template, "GITINGEST_RUNNER", tmp_path / "not-there.py")
+    with pytest.raises(RuntimeError, match="Gitingest failed: no answer"):
         template.write_overview(tmp_path, tmp_path / "o.md")
-    assert seen == [None] and os.environ["GITHUB_TOKEN"] == "a-token"
-
-
-def test_load_ingest_returns_the_gitingest_function(monkeypatch):
-    sentinel = object()
-    monkeypatch.setattr(template, "import_module", lambda name: SimpleNamespace(ingest=sentinel))
-    assert template._load_ingest() is sentinel
 
 
 # =================================================================================================

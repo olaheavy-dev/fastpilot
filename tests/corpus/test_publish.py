@@ -840,7 +840,9 @@ def test_report_failure_mode_survives_a_broken_bucket(cfg, monkeypatch, capsys):
     ctx = StageContext(cfg=cfg, budget=None)  # type: ignore[arg-type]
     assert publish.report_failure_mode(ctx, argparse.Namespace()) == 0
     assert len(kinds(session, "failure")) == 1  # the issue still opens
-    assert "MARKER-LEAK" not in capsys.readouterr().err
+    out = capsys.readouterr()
+    assert "MARKER-LEAK" not in out.out + out.err
+    assert "warning=manifests-not-uploaded" in out.out  # the only sign that the write keys do not work
 
 
 # --- the run summary -------------------------------------------------------------------------------------------

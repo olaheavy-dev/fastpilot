@@ -424,3 +424,75 @@ def test_the_gemini_call_sends_one_request_per_call(monkeypatch):
     assert call("prompt") == "routing"
     options = made[0]["http_options"]
     assert isinstance(options, types.HttpOptions) and options.retry_options.attempts == 1
+
+
+# --- a short provider error is asked again ------------------------------------------------------------
+
+
+def api_error(code: int) -> Exception:
+    from google.genai import errors
+
+    return errors.APIError(code, {"error": {"message": "MARKER", "status": "X"}})
+
+
+class FlakyModel:
+    """Raises each given error once, in order, then answers ``routing``."""
+
+    def __init__(self, *errors: Exception):
+        self.errors, self.asked = list(errors), 0
+
+    def __call__(self, prompt: str) -> str:
+        self.asked += 1
+        if self.errors:
+            raise self.errors.pop(0)
+        return "routing"
+
+
+@pytest.fixture
+def waits(monkeypatch):
+    from corpus import categorise
+
+    slept: list[float] = []
+    monkeypatch.setattr(categorise.time, "sleep", slept.append)
+    return slept
+
+
+@pytest.mark.parametrize("code", [408, 429, 500, 502, 503, 504, 529])
+def test_a_short_provider_error_is_asked_again_and_counted(waits, code):
+    model = FlakyModel(api_error(code))
+    result = categorise_documents([thread("a")], call=model, cache={})
+    assert result.categories == {sha("a"): "routing"}
+    assert result.calls == model.asked == 2 and len(waits) == 1
+
+
+def test_a_dropped_connection_is_asked_again(waits):
+    import httpx
+
+    model = FlakyModel(httpx.RemoteProtocolError("gone"), httpx.ReadTimeout("slow"))
+    assert categorise_documents([thread("a")], call=model, cache={}).calls == 3
+
+
+def test_a_lasting_provider_error_fails_after_the_last_wait(waits):
+    from google.genai import errors
+
+    from corpus import categorise
+
+    model = FlakyModel(*[api_error(503) for _ in range(20)])
+    with pytest.raises(errors.APIError):
+        categorise_documents([thread("a")], call=model, cache={})
+    assert waits == list(categorise.RETRY_WAITS) and model.asked == len(waits) + 1
+
+
+@pytest.mark.parametrize("error", [api_error(400), api_error(403), ValueError("a bug")])
+def test_any_other_error_fails_at_once(waits, error):
+    model = FlakyModel(error)
+    with pytest.raises(type(error)):
+        categorise_documents([thread("a")], call=model, cache={})
+    assert model.asked == 1 and waits == []
+
+
+def test_a_retry_cannot_pass_the_call_limit(waits):
+    model = FlakyModel(*[api_error(503) for _ in range(5)])
+    with pytest.raises(BudgetExceeded) as caught:
+        categorise_documents([thread("a")], call=model, cache={}, max_calls=2)
+    assert model.asked == 2 and caught.value.calls == 2

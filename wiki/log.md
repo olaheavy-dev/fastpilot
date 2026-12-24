@@ -8,8 +8,9 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 ## 2026-12-24 — First refresh failed on GitHub's new token format; version 1 is published
 
 - **Published:** May's corpus is version 1 (`corpus-2026-05-14`, 4,241 chunks) in the private bucket; the founder ran it.
-- **Failed:** the first refresh stopped in `build` after 8 minutes, before any model call (#142). `gitingest` 0.3.1 reads `GITHUB_TOKEN` even for a local folder and accepts only 40-character tokens; GitHub's [newer installation tokens](https://github.blog/changelog/2026-10-02-stateless-github-app-installation-tokens-rolled-out/) are about 520.
-- **Fixed:** `write_overview` hides the variable while `gitingest` runs, then puts it back (`corpus/sources/template.py`). The offline test ran the real package but set no token, so it could not see this; it now runs with and without one.
+- **Failed:** the first refresh stopped in `build` after 8 minutes, before any model call (#142). `gitingest` 0.3.1 reads `GITHUB_TOKEN` even for a local folder and accepts only GitHub's older token formats; GitHub's [newer installation tokens](https://github.blog/changelog/2026-10-02-stateless-github-app-installation-tokens-rolled-out/) are about 520.
+- **Fixed:** `gitingest` runs in a process of its own (`corpus/sources/gitingest_run.py`) with no token or key. The offline test ran the real package but set no token, so it could not see this; it now runs with and without one.
+- **Found in review of the fix, on the path the failed run never reached:** (1) one 503, 429 or dropped connection from Gemini would have ended the categoriser or the golden judge, and a GitHub machine keeps none of the answers already paid for: `with_retries` now asks again after 5, 20 and 60 seconds, and every request is counted and charged. (2) Importing `gitingest` replaces the process's logging with one that prints every library's messages to the public log; the separate process stops that. (3) The failure report now prints `warning=manifests-not-uploaded`, the only early sign that the bucket's write keys do not work.
 - **Pages:** [[corpus-refresh]], [[component-architecture]], [[testing-strategy]].
 
 ---
