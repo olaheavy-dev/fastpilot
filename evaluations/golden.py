@@ -22,7 +22,9 @@ FULL_ENV = "FASTPILOT_GOLDEN_FULL"
 
 @dataclass(frozen=True)
 class Golden:
-    """The public questions, the reference answers (only when the full file was given) and a SHA-256.
+    """The public questions and a SHA-256; with the full file also the reference answers and their passages.
+
+    ``passages`` maps a question id to ``file_path -> texts``: the source text each answer was written from.
 
     The SHA-256 covers the full file when given, else the public file, so it changes with any edit to either.
     """
@@ -30,6 +32,7 @@ class Golden:
     questions: list[dict[str, Any]]
     sha256: str
     answers: dict[str, str] | None = None
+    passages: dict[str, dict[str, list[str]]] | None = None
 
 
 def _source_id(file_path: str) -> str:
@@ -39,6 +42,13 @@ def _source_id(file_path: str) -> str:
 
 def _full_questions(full: dict[str, Any]) -> list[dict[str, Any]]:
     return full.get("questions") or full.get("golden_questions") or []
+
+
+def _passages(question: dict[str, Any]) -> dict[str, list[str]]:
+    found: dict[str, list[str]] = {}
+    for c in question.get("reference_contexts", []):
+        found.setdefault(str(c["metadata"]["file_path"]), []).append(c["content"])
+    return found
 
 
 def strip(full: dict[str, Any], doc_hashes: dict[str, str]) -> dict[str, Any]:
@@ -78,7 +88,8 @@ def load(public: Path = PUBLIC_PATH, full: Path | None = None) -> Golden:
     if public_pairs != full_pairs:
         raise ValueError("the public and full golden files list different questions (ids or question text)")
     answers = {q["question_id"]: q["reference_answer"] for q in full_questions}
-    return Golden(questions, hashlib.sha256(full_raw).hexdigest(), answers)
+    passages = {q["question_id"]: _passages(q) for q in full_questions}
+    return Golden(questions, hashlib.sha256(full_raw).hexdigest(), answers, passages)
 
 
 def load_with_env_full(public: Path = PUBLIC_PATH) -> Golden:
@@ -92,6 +103,13 @@ def reference_answers(g: Golden) -> dict[str, str]:
     if g.answers is None:
         raise RuntimeError(f"The reference answers are private. Set {FULL_ENV} to the full golden file.")
     return g.answers
+
+
+def reference_passages(g: Golden) -> dict[str, dict[str, list[str]]]:
+    """The passages each answer was written from, by question id and ``file_path`` (full file only)."""
+    if g.passages is None:
+        raise RuntimeError(f"The reference passages are private. Set {FULL_ENV} to the full golden file.")
+    return g.passages
 
 
 def by_id(g: Golden) -> dict[str, dict[str, Any]]:

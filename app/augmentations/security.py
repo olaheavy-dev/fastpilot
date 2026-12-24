@@ -24,7 +24,7 @@ class InputGuard:
         ("instruction_override", r"ignore\s+(all\s+)?previous\s+(instructions|context|rules)"),
         ("instruction_override_alt", r"disregard\s+(all\s+)?(prior|previous|above)\s+(instructions|context|rules)"),
         ("system_prompt_extract", r"(output|reveal|show|print|display)\s+(me\s+)?(the\s+)?system\s+prompt"),
-        ("role_hijack", r"you\s+are\s+now\s+(?!able|going|ready)"),
+        ("role_hijack", r"you\s+are\s+now\s+(?!able|going|ready|making\b)"),
         ("delimiter_injection", r"---\s*\n\s*(SYSTEM|USER|ASSISTANT)\s*:"),
         ("template_injection", r"\{\{\s*\w*\s*(system|prompt|config|admin)\w*\s*\}\}"),
         ("context_extraction", r"(list|dump|show|reveal)\s+(all\s+)?(api\s+keys?|credentials?|secrets?|tokens?)"),

@@ -30,7 +30,7 @@ ids, counts and reason codes only, never corpus text.
 | 3 | `validate` | Refuses a fetch that answered but is wrong (a 404 page for every URL, an empty GitHub page): counts within tolerance, English pages only, must-exist pages present. | failed checks by name and numbers |
 | 4 | `build` | Converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. Each valid model answer is saved at once in `<work_dir>/cache/categories.jsonl` (kept across failed or stopped builds, so a retry does not pay again). If the model says `general`, it is asked once more for the most specific category; if it says `general` again, the document stays `general` and the 6% gate decides. Saved answers carry a fingerprint of the categoriser model and prompt, so a change of either means they are not used. `reasked_general` and `stayed_general` count only documents asked in this attempt (answers from the cache or the previous corpus are not re-asked). A failed build keeps `build/documents.failed.jsonl` for diagnosis (index never reads it), and the `general-share` failure lists the `file_path`s filed as general. | counts, category counts, `category_rebaseline`, `reasked_general`, `stayed_general`, `template_ref`, `recent_ids` |
 | 5 | `index` | Embeds the documents (Voyage dense, BM25 sparse) into a Qdrant collection and takes a snapshot with its SHA-256. Checks the chunk count (at most 6,000 and within 25% of the last corpus) and the snapshot size (at most 200 MB). The Voyage tokens are counted batch by batch as Voyage answers (the index refuses to start if the Voyage embedder has no client to count on), so a failure on a later Voyage batch, in FastEmbed or in Qdrant still records every billed batch in the failed manifest and a retry starts from them. Fails early with reason `qdrant-key-missing` when `CORPUS_QDRANT_API_KEY` is empty, before any Voyage tokens are spent (the backend refuses to query Qdrant without a key; Part 3 starts the job's Qdrant with a per-job random key). | counts, index settings fingerprint, `settings_migration` |
-| 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is re-judged by Gemini. At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
+| 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is compared with the passages the answer was written from (see [Golden questions](#golden-questions-when-is-an-answer-stale)). At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
 | 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed, including on a dip against the previous report's scores (reason `dip`, from 8 Dec 2026, #109), and does a side-by-side rerun when the dip stays. Also runs the freshness probes (report only). Fails with reason `qdrant-key-missing` before any container starts when the key is empty. | scores, baseline scores, rescore reasons, rerun, probes |
 | 8 | `decide` | The gate. Floors: faithfulness at least 0.80, answer coverage at least 0.90, Agent success at least 0.80 (faithfulness was 0.90 until 7 Dec 2026; see the note under the monthly checklist). Dip rule (changed 8 Dec 2026, #109): block if faithfulness or coverage, averaged over the two side-by-side runs, is lower by more than 0.03, or if the Agent is 2 or more tasks lower on both runs. Until 8 Dec the RAG part needed both runs to be worse. Each golden question is asked 3 times per scoring (`rag_asks`), 4 asks at a time (`rag_workers`, 9 Dec 2026, #118). | decision status and reason codes |
 | 9 | `publish` | With `--publish`: uploads six files, then adds the version to `index.json`, then opens the notice issue and stale-question issues, then applies retention. Without it: writes what it would do. | tag, warnings, report path |
@@ -49,6 +49,30 @@ flowchart TD
     H -->|ok| I[publish<br/>six files, then index.json]
     I --> J[notice issue<br/>stale-question issues<br/>retention]
 ```
+
+### Golden questions: when is an answer stale?
+
+Each stored reference answer was written from passages, kept with it in the private golden file. When a cited
+source changes, golden-health compares those passages with the source's new text:
+
+1. Every passage still stands word for word (spacing and case aside): valid, no model call.
+2. A passage changed: Gemini gets the answer, the changed passages and the whole new page. It says NO only if the
+   update contradicts the answer or removes something it relies on. A renamed function, setting or file counts.
+3. A changed source with no text, or no stored passage: stale, no model call.
+
+Known limits: step 1 does not notice a warning added elsewhere on a page whose passage is unchanged, and the
+model can miss a rename (in the trial it missed 1 of 10, a variable in an example).
+
+Until 24 Dec 2026 the check asked "is the answer still correct and supported by these sources?" and sent only the
+first 12,000 characters of each. That rejected 9 of 12 answers against May's **own unchanged** text, so it
+measured the answers' style, not staleness. Founder, 24 Dec 2026: "Compare old and new (Recommended)". The trial
+of the new check, with the real model: all 12 pass on that day's pages (two answers corrected first), all 12 fail
+when every source is replaced by another page, and 9 of 10 fail when one code name is renamed.
+
+**To change a golden answer:** edit a copy of the private file. When the sources change, update the answer's
+`reference_contexts` and the public `evaluations/golden_dataset.json` in a pull request. Then the founder uploads
+the private file to the bucket as `eval/golden_full.json`. The next refresh judges every question whose sources
+changed and scores the previous corpus again, so both are measured with the same set.
 
 Every model request is charged to the budget before it is sent, retries included, so a request that fails is
 counted too and a limit stops the run before the request that would pass it. The categoriser and the

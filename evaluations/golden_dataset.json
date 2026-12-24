@@ -78,19 +78,19 @@
       "question": "How does the Full Stack FastAPI Template implement password hashing and JWT token creation?",
       "sources": [
         {
-          "file_path": "README.md",
-          "source_id": "README.md",
-          "content_sha256": "d2001fb70aa2ea26dabbd92d5493734430ff029a4822bda371b2ff62adea2b70"
+          "file_path": "backend/app/core/security.py",
+          "source_id": "backend/app/core/security.py",
+          "content_sha256": "30a54197e4d12f9cbbbef81b2f525a7057a2eb2bbcd7a50e3939a9b47e97c596"
         },
         {
-          "file_path": "official_docs::project-generation/index.md",
-          "source_id": "project-generation/index.md",
-          "content_sha256": "55565f94b74bce5b68a4a9dc2b138e02feb79fe061059ae773ed6363fadc7203"
+          "file_path": "backend/app/crud.py",
+          "source_id": "backend/app/crud.py",
+          "content_sha256": "696bba75951498ded1085d3b9188970dee7d1821703d995a9a93f570c19af91b"
         },
         {
-          "file_path": "official_docs::tutorial/security/oauth2-jwt/index.md",
-          "source_id": "tutorial/security/oauth2-jwt/index.md",
-          "content_sha256": "061a0b7fb817fae2816446ac7ab1d8f6266c1b924b7ec1742c16e133f56ee3bc"
+          "file_path": "backend/app/api/routes/login.py",
+          "source_id": "backend/app/api/routes/login.py",
+          "content_sha256": "4d520b616a4ae521cedac47e2635fdda7a3da5e4a991d195157d322033936d15"
         }
       ]
     },

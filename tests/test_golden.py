@@ -123,6 +123,20 @@ def test_reference_answers_need_the_full_file(golden_public: Path) -> None:
         golden.reference_answers(golden.load(golden_public))
 
 
+def test_the_full_file_gives_each_sources_passages_in_order(golden_full: Path, golden_public: Path) -> None:
+    passages = golden.reference_passages(golden.load(golden_public, golden_full))
+    assert passages["Q1"] == {
+        "github_issue::101": ["synthetic thread body one", "synthetic thread body two"],
+        "official_docs::tutorial/widgets/index.md": ["synthetic doc body"],
+    }
+    assert passages["Q2"] == {"compose.yml": ["services: {}"]}
+
+
+def test_reference_passages_need_the_full_file(golden_public: Path) -> None:
+    with pytest.raises(RuntimeError, match="FASTPILOT_GOLDEN_FULL"):
+        golden.reference_passages(golden.load(golden_public))
+
+
 def test_public_and_full_with_different_questions_are_refused(tmp_path: Path, golden_full: Path, golden_public: Path):
     doc = _full_doc()
     doc["questions"].pop()
