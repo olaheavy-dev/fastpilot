@@ -5,6 +5,16 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-24 — First refresh published; version 1 locked
+
+- **Published:** the third refresh ([run](https://github.com/olaheavy-dev/fastpilot/actions/runs/51657876899), 47 minutes) passed every gate and published `corpus-2026-12-24` (524 documents, 3,121 chunks; 1,027 model calls, $2.05). Scores are no worse than May's. #142 closed; notice #146.
+- **Before it:** the founder read and approved the corrected Q4 and Q5; the corrected private golden file replaced the old one in the bucket.
+- **Locked:** infra#223 merged at the founder's request and applied: version 1's folder can no longer be deleted or overwritten.
+- **Not live yet:** the site keeps May's corpus until the server updater (Part 5) exists, although the notice issue says the server installs a version within a day.
+- **Pages:** [[corpus-refresh]] (new "First published refresh" section).
+
+---
+
 ## 2026-12-24 — The golden-question check measured the wrong thing
 
 - **Second refresh** (24 Dec, 14m35s): every stage up to `index` passed for the first time (524 documents, 3,114 chunks, 480 categoriser calls, 1.91M Voyage tokens); `golden-health` then stopped it with 2 of 12 valid. Nothing was published.
