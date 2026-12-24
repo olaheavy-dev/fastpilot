@@ -789,6 +789,8 @@ def report_failure_mode(ctx: StageContext, args: argparse.Namespace) -> int:
         store = None
     result = report_failure(ctx.cfg, store=store, gh=GitHubIssues.from_env())
     print(f"stage=report-failure status={result.status}")
+    for warning in result.details.get("warnings", []):  # fixed codes, never an error's text
+        print(f"warning={warning}")
     return 0 if result.status == "ok" else 1
 
 

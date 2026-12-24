@@ -15,10 +15,10 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 from collections.abc import Callable
-from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -238,12 +238,37 @@ def clone_at_pinned_sha(clone_dir: Path, *, force: bool = False) -> None:
     print(f"Clone ready at {clone_dir} @ {PINNED_SHA[:12]}")
 
 
-def _load_ingest() -> Callable[..., tuple[str, str, str]]:
-    """Gitingest's ``ingest`` function, imported on first use so importing this module stays light."""
-    try:
-        return import_module("gitingest").ingest
-    except ModuleNotFoundError as error:
-        raise RuntimeError("The gitingest package is missing from this environment.") from error
+GITINGEST_RUNNER = Path(__file__).with_name("gitingest_run.py")
+GITINGEST_TIMEOUT = 300  # seconds; the template takes a few
+# All that Gitingest's process gets from ours. No token and no key: a local folder needs none, and Gitingest 0.3.1
+# refuses GitHub's newer tokens when it finds one in GITHUB_TOKEN (the first refresh failed on that, #142).
+GITINGEST_ENV = (
+    "PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "SSL_CERT_FILE", "TIKTOKEN_CACHE_DIR",
+    "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy",
+)  # fmt: skip
+
+
+def _gitingest_env() -> dict[str, str]:
+    return {name: os.environ[name] for name in GITINGEST_ENV if name in os.environ}
+
+
+def _run_gitingest(request: dict[str, Any]) -> list[str]:
+    """Gitingest's summary, tree and contents, from a process of its own (see ``gitingest_run``). Its output is
+    dropped, and a failure is a ``RuntimeError`` named after the error's type."""
+    with tempfile.TemporaryDirectory() as folder:
+        answer = Path(folder) / "answer.json"
+        subprocess.run(
+            [sys.executable, "-I", str(GITINGEST_RUNNER), str(answer)],  # -I: only installed packages are imported
+            input=json.dumps(request).encode(),
+            env=_gitingest_env(),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=GITINGEST_TIMEOUT,
+        )
+        found = json.loads(answer.read_text(encoding="utf-8")) if answer.exists() else {"error": "NoAnswer"}
+    if "error" in found:  # the refresh records an exception's type only, so the type carries the child's error
+        raise type(f"Gitingest{found['error']}", (RuntimeError,), {})("Gitingest failed")
+    return found["result"]
 
 
 def write_overview(clone_dir: Path, overview_path: Path, *, ref: str | None = None) -> None:
@@ -255,13 +280,14 @@ def write_overview(clone_dir: Path, overview_path: Path, *, ref: str | None = No
     Gitingest is used ONLY for this one overview. The retrieval corpus for code is the raw
     repository files (see ``preprocess``).
     """
-    ingest = _load_ingest()
     print("Running Gitingest for the repo overview ...")
-    summary, tree, content = ingest(
-        str(clone_dir),
-        max_file_size=GITINGEST_MAX_FILE_SIZE,
-        include_patterns=GITINGEST_INCLUDE,
-        exclude_patterns=GITINGEST_EXCLUDE,
+    summary, tree, content = _run_gitingest(
+        {
+            "source": str(clone_dir),
+            "max_file_size": GITINGEST_MAX_FILE_SIZE,
+            "include_patterns": sorted(GITINGEST_INCLUDE),
+            "exclude_patterns": sorted(GITINGEST_EXCLUDE),
+        }
     )
 
     overview_path.parent.mkdir(parents=True, exist_ok=True)

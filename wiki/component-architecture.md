@@ -87,7 +87,7 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 | Module | Role |
 |---|---|
 | `sources/docs_html.py` | Converts the mirrored FastAPI docs HTML to Markdown, one file per page. |
-| `sources/template.py` | Picks the kept files of the full-stack template and writes the one repository overview (`gitingest`). |
+| `sources/template.py` | Picks the kept files of the full-stack template and writes the one repository overview (`gitingest`, run by `sources/gitingest_run.py` in a process of its own, with no token or key and its output dropped). |
 | `sources/github.py` | Fetches the GitHub issues and discussions as one Markdown file per thread. |
 | `build.py` | `load_documents`: the three processed folders become Haystack documents with harmonised metadata (`file_path`, `content_sha256`, ...). |
 | `chunkers/ast_code_chunker.py` | The code-aware chunker: code split along its syntax tree (tree-sitter), Markdown at headings. This is chunker version 2 (a plan value; the `CHUNKER_VERSION` constant arrives in Part 2, in `app/components/vector_names.py`). |

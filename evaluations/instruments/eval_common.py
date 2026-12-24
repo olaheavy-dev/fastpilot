@@ -140,6 +140,9 @@ def _parse_json(text: str) -> dict[str, Any]:
 
 
 # -- Gemini judge (Haystack GoogleGenAIChatGenerator) ------------------------
+JUDGE_TIMEOUT_SECONDS = 180.0  # without it a stalled request would wait for ever and never be asked again
+
+
 def call_gemini_json(
     prompt: str,
     model: str,
@@ -161,7 +164,9 @@ def call_gemini_json(
         generation_kwargs["thinking_config"] = {"thinking_budget": 10000}
 
     # max_retries=1: one attempt is one request (no SDK retry), so a per-attempt budget charge counts every request
-    generator = GoogleGenAIChatGenerator(model=model, generation_kwargs=generation_kwargs, max_retries=1)
+    generator = GoogleGenAIChatGenerator(
+        model=model, generation_kwargs=generation_kwargs, max_retries=1, timeout=JUDGE_TIMEOUT_SECONDS
+    )
 
     for attempt in range(max_retries):
         if on_attempt is not None:

@@ -52,7 +52,9 @@ flowchart TD
 
 Every model request is charged to the budget before it is sent, retries included, so a request that fails is
 counted too and a limit stops the run before the request that would pass it. The categoriser and the
-golden-health judge send one request per call (SDK retries off); the evaluation judge charges each attempt of
+golden-health judge send one request per call (SDK retries off; after a 408, 429, 5xx or a dropped connection
+`with_retries` asks again after 5, 20 and 60 seconds, each ask charged; a request
+may take 60 seconds, 180 for the evaluation judge); the evaluation judge charges each attempt of
 its JSON retry loop (SDK retries off there too). The backend's own Gemini calls happen inside its container, so
 they are estimates: 2 calls per ask (dollars read from the answer) and 5 per Agent task. Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
@@ -69,7 +71,7 @@ Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing
 
 Two files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**). Neither
 is scheduled: the founder adds the monthly `cron` line after the server updater (Part 5) and the daily status check.
-**Do not start the refresh before Part 4** has published May's corpus: it needs a version to compare with.
+The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026.
 
 **Corpus refresh** (`corpus-refresh.yml`; the `force` box is `--force`):
 

@@ -386,3 +386,24 @@ def test_a_judge_call_that_raises_is_still_charged(cfg):
     with pytest.raises(RuntimeError, match="gemini down"):
         judge("Q1", ["github_issue::1"])
     assert budget.spent()["model_calls"] == 1
+
+
+def test_the_judge_asks_again_after_a_short_provider_error_and_charges_both(cfg, monkeypatch):
+    from google.genai import errors
+
+    from corpus import categorise
+
+    monkeypatch.setattr(categorise.time, "sleep", lambda seconds: None)
+    replies: list = [errors.APIError(503, {"error": {}}), "YES"]
+
+    def model(prompt):
+        reply = replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    budget = Budget(cfg)
+    golden = Golden(make_golden(1).questions, "g" * 64, {"Q1": "answer"})
+    judge = golden_health.make_judge(golden, lambda p: "text", model, budget)
+    assert judge("Q1", ["github_issue::1"]) is True
+    assert budget.spent()["model_calls"] == 2
