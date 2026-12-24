@@ -10,7 +10,11 @@ import re
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
+
+from corpus.issues import ROLLBACK_WORKFLOW
+from corpus.refresh import parse_args
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -199,3 +203,30 @@ def test_images_pulled_before_any_paid_step():
 def test_bootstrap_flags_never_in_workflows():
     for path in [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]:
         assert "--bootstrap" not in path.read_text(encoding="utf-8"), path.name
+
+
+# --- corpus-rollback.yml ---------------------------------------------------------------------------------------
+
+
+def test_rollback_workflow_shape():
+    check_common(ROLLBACK_WORKFLOW)  # the name every notice tells the founder to run
+    workflow = load(ROLLBACK_WORKFLOW)
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    ((name, tag),) = workflow["on"]["workflow_dispatch"]["inputs"].items()
+    assert (name, tag["type"], tag["required"]) == ("tag", "string", True)
+    assert job(workflow)["timeout-minutes"] == 10
+    assert [s.get("id") for s in steps(workflow)] == [None, None, "install", "rollback"]
+    check_secrets(ROLLBACK_WORKFLOW, {"rollback": WRITE_KEYS | {"GITHUB_TOKEN"}})
+
+
+def test_rollback_tag_is_data():
+    rollback = step(load(ROLLBACK_WORKFLOW), "rollback")
+    assert rollback["env"]["ROLLBACK_TAG"] == "${{ inputs.tag }}"
+    assert commands(rollback)[1:] == ['uv run --frozen python -m corpus.refresh --rollback="$ROLLBACK_TAG"']
+
+
+@pytest.mark.parametrize("bad", ["$(id)", "--publish", "corpus-2026-12-02;x", "corpus-2026-12-02\n", ""])
+def test_a_bad_rollback_tag_is_refused(bad: str):
+    with pytest.raises(SystemExit) as stopped:
+        parse_args([f"--rollback={bad}"])
+    assert stopped.value.code == 2

@@ -1,0 +1,59 @@
+# Marks one published corpus version `rolled-back` in the private bucket's index.json. It deletes nothing.
+# The server installs the newest version that is still published on its next daily check (the updater comes
+# with Part 5 of the corpus refresh). Runbook: wiki/corpus-refresh.md. Pinned by tests/test_workflows.py.
+# The file name is printed in every refresh notice (corpus/issues.py, ROLLBACK_WORKFLOW).
+name: Corpus rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The bad version's tag, for example corpus-2026-12-02.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+
+# Its own group, so a rollback never waits for a refresh. Both write index.json only if it is unchanged since
+# they read it, so neither can overwrite the other.
+concurrency:
+  group: corpus-rollback
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Mark the version rolled back
+    runs-on: ubuntu-latest
+    environment: corpus-refresh  # its secrets are released to main only
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv and the locked dependencies
+        id: install
+        run: |
+          set -euo pipefail
+          pip install uv==0.13.7
+          uv sync --locked --all-extras --python 3.12
+
+      # The tag is data: it arrives through env, and the command refuses anything that is not a corpus tag.
+      # The `=` form stops a value that starts with `--` being read as another flag.
+      - name: Mark the version rolled back
+        id: rollback
+        env:
+          ROLLBACK_TAG: ${{ inputs.tag }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_WRITE_ACCESS_KEY_ID: ${{ secrets.R2_WRITE_ACCESS_KEY_ID }}
+          R2_WRITE_SECRET_ACCESS_KEY: ${{ secrets.R2_WRITE_SECRET_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m corpus.refresh --rollback="$ROLLBACK_TAG"
