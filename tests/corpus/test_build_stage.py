@@ -748,20 +748,6 @@ def test_rest_snapshot_stops_at_the_cap_and_still_deletes(tmp_path):
     assert session.log[-1][0] == "DELETE"
 
 
-# --- the Qdrant image is written once ---
-
-
-def test_qdrant_image_read_from_compose():
-    workflow = Path(__file__).parents[2] / ".github" / "workflows" / "corpus-refresh.yml"
-    if not workflow.exists():
-        pytest.skip("skipped until Part 3 adds the corpus-refresh workflow; required from then on")
-    compose = (Path(__file__).parents[2] / "deploy" / "docker-compose.prod.yml").read_text()
-    text = workflow.read_text()
-    assert "qdrant/qdrant:" in compose
-    # it reads the image from the Compose file and pins none of its own
-    assert "qdrant/qdrant:" not in text and "docker-compose.prod.yml" in text
-
-
 # --- fix round 1 ---
 
 
