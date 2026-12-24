@@ -53,9 +53,9 @@ snapshot (4,241 points, built with the old chunker, SHA-256 `762a6402…`), kept
 snapshot is restored from inside: copy it into `/qdrant/snapshots/<collection>/` and call
 `PUT /collections/<collection>/snapshots/recover` with `file://` and the checksum, from the backend container.
 
-**Do not rebuild production with `scripts/07_reindex_production.py` before Part 4 of the corpus refresh.** A
-rebuild uses chunker version 2 and gives about 3,296 points on May's data, not 4,241, and Part 4's bootstrap
-treats the production collection as version 1. A rebuild is for test collections, on the Mac, into a local
+**Do not rebuild production with `scripts/07_reindex_production.py`: restore the snapshot.** A rebuild uses
+chunker version 2 and gives about 3,296 points on May's data, not 4,241. New versions reach production through
+the server updater (Part 5 of the corpus refresh, not built yet). A rebuild is for test collections, on the Mac, into a local
 Qdrant. The code is in `corpus/`; `--processed-dir` is May's processed folder (it holds `fastapi-docs/`,
 `fastapi-template/` and `github/`; the script refuses a folder without them). Categories are set only with
 `--category-map <path to category_map.json>`, a local data file (May's, in the capstone repository, never

@@ -102,7 +102,8 @@ Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing
 
 Two files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**). Neither
 is scheduled: the founder adds the monthly `cron` line after the server updater (Part 5) and the daily status check.
-The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026.
+The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026,
+and its folder has a permanent lock in R2 (nothing in it can be deleted or overwritten; infra's Terraform).
 
 **Corpus refresh** (`corpus-refresh.yml`; the `force` box is `--force`):
 
@@ -162,7 +163,7 @@ against it. It checks every input and builds every file before it touches the bu
 | `scores-incomplete`, `settings-mismatch` | The `--scores` file lacks a score or count, or today's backend could not query the index. |
 | `already-published` | `index.json` lists a version already: the bootstrap is the first version or nothing. |
 | `archive-incomplete` | The sources archive, extracted again, does not give back all of May's documents. |
-| `version exists` | A crashed upload left the folder. Run again with `--clean-partial` (before the bucket lock of Task 4.2 only, and only when no other bootstrap is running). |
+| `version exists` | A crashed upload left the folder. Run again with `--clean-partial` (only when no other bootstrap is running; no longer possible for version 1, locked since 24 Dec 2026). |
 | `upload-mismatch` | A file read back from the bucket differs from the local one. Run again with `--clean-partial`. |
 | `index-conflict` | Another run wrote `index.json` or used `--clean-partial` meanwhile. This run listed nothing. Read `index.json` before doing anything else. |
 | `store-error` | A bucket call failed. The version may be published all the same (a lost reply): read `corpus/index.json` first, and use `--clean-partial` only if the tag is not listed. |
@@ -196,7 +197,7 @@ re-baselines the shares.
   - `baseline-moved`: publish found a newer `published` version than the pinned one.
   - `already-published`: the newest entry already has this run's snapshot hash (a rerun after the index write).
   - `settings-migration`: a query-compatibility field differs from the baseline (see below).
-  - `budget`: a spend limit was crossed (Gemini calls, Gemini dollars or Voyage tokens; the defaults in `corpus/config.py` are placeholders until the measured run).
+  - `budget`: a spend limit was crossed (Gemini calls, Gemini dollars or Voyage tokens; the limits are in `corpus/config.py`).
   - `bootstrap-decision`: publish found a golden-health or decide manifest made with `--bootstrap-baseline` (local only, never published).
   - `docs-unavailable`: fetch could not load some docs pages: an answer other than 200, 404 or 410 (server errors, rate limits and network errors after three tries). The manifest counts them in `docs_pages_unavailable`. Run again later.
   - `evaluation contaminated`: an answer or Agent task hit a rate limit, used the fallback model, had no contexts, came from the wrong collection, or its request failed (a 5xx or a dropped connection; the Agent from 8 Dec 2026, #114), and a second ask did the same.
@@ -288,13 +289,31 @@ workflow timeout 120 minutes for Part 3 (240 since 9 Dec 2026, #118: see "Scorin
 **Changed 8 Dec 2026 (#109):** with 3 asks per question a scoring is about 3 × 72 RAG calls + 50 Agent calls = 266,
 so the worst case is 483 + 4 × 266 = 1,547 and `max_model_calls` is now **1,700** (about 150 calls for judge retries
 and golden-health's judge). `max_spend_usd` stays 5.00 (worst case about $3.50, about $3.90 with retries, at the charged estimates). Per-ask scores stay in memory (`RagResult.per_ask`); the report records each question's mean only. The
-8 Dec "headroom note" (about 29 calls) no longer applies. Re-measure on the first Part 3 run.
+8 Dec "headroom note" (about 29 calls) no longer applies. Re-measured on 24 Dec 2026: see "First published refresh" below.
 
 **Scores.** New corpus: faithfulness 0.869, coverage 0.942, Agent 9 of 10 (`form_data` failed, as on 5 Dec). May's
 corpus scored the same night with the same backend image and judge (`gemini-3.8-flash`): faithfulness 0.853, coverage
 0.932. So the new corpus is not worse. May under the same judge has scored 0.906 (24 Nov), 0.900 (5 Dec) and 0.853
 (7 Dec): the judge varies by about 0.05 between runs, and one question by up to 0.22. The founder lowered the
 faithfulness floor to 0.80 and opened #109 to make the scores steadier before Part 3.
+
+### First published refresh (24 Dec 2026, on GitHub)
+
+[Run 51657876899](https://github.com/olaheavy-dev/fastpilot/actions/runs/51657876899) published `corpus-2026-12-24`
+(notice #146). It was the third try: the first two stopped before publishing (#142).
+
+| What | Figure | Limit |
+|---|---|---|
+| Wall time | 47 min for the whole job; "Build and evaluate" 46 min | 240 min |
+| Gemini | 1,027 calls, $2.05 (the job's own estimate) | 1,700 calls, $5.00 |
+| Voyage | 1,915,251 tokens | 4,500,000 |
+| Corpus | 524 documents (154 docs pages, 70 template files, 200 issues, 100 discussions), 3,121 chunks | |
+| Scores, new / May | faithfulness 0.904 / 0.881, coverage 0.944 / 0.935, Agent 0.900 / 0.900 | floors 0.80, 0.90, 0.80 |
+
+It scored both corpora, because the chunker and the golden set had changed since version 1. The faithfulness
+difference is within the measured noise; coverage rose by 0.009, a little more than the 0.003 range of 8 Dec. This is
+one run, so read it as "no worse", not "better". The Gemini figure uses December's price, which doubles on 1 Jan 2027.
+Free disk space was not recorded.
 
 ### Score noise measured (8 Dec 2026, #109)
 
