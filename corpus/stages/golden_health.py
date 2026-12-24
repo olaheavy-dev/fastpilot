@@ -6,13 +6,16 @@ A golden question cites sources (``file_path``). For each question:
   the question stale. The reason says why: ``source removed``, ``source dropped by input guard`` or
   ``source missing required fields``, so the founder can tell a real removal from a false positive of the guard.
 * A source whose ``content_sha256`` differs between the previous and the new corpus is *changed*. The judge model
-  (``still_true``) decides whether the reference answer is still supported; if not, the question is stale.
+  (``still_true``) compares the passages the answer was written from (in the private golden file) with the
+  source's new text: only a change that makes the answer wrong, or removes something it relies on, makes the
+  question stale. Passages that still stand word for word need no model call.
   Hashes that change only because build-time redaction rewrote a thread count as changed too (ruling R3), so
   the first run makes a few extra judge calls.
 * A source absent from the previous corpus fails the run (the golden set was written against another corpus),
   unless the golden set itself changed: then it is a newly cited source, judged like a changed one.
 * A question the previous version marked stale stays excluded while its sources and the golden set are
-  unchanged, and is judged again only when one of them changes.
+  unchanged. When one of them changes it is judged again, on all its sources: the one that made it stale may
+  not have changed since.
 
 Source ids are compared as strings on both sides (ruling R4: the golden file holds ``"791"``, the loaded GitHub
 document has the integer 791). At least ``cfg.golden_valid_min`` questions must stay valid, else the stage fails.
@@ -27,6 +30,7 @@ published and the local ``--bootstrap-baseline`` flag, every question is valid w
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -53,7 +57,10 @@ _PINNED_REASONS = {
     "dropped by input guard": "source dropped by input guard",
     "missing required fields": "source missing required fields",
 }
-MAX_TEXT = 12_000  # characters of one source's text sent to the judge
+
+
+JUDGE_TIMEOUT_MS = 180_000  # the prompt holds whole pages: about 200,000 characters for the longest
+USD_PER_CHAR = 5e-7  # an estimate: $1.50 per million input tokens (the price from 1 Jan 2027), 3 characters each
 
 
 def _problems(pinned: Iterable[dict[str, Any]]) -> dict[str, str]:
@@ -82,8 +89,8 @@ def run(
 ) -> Manifest:
     """Sort the golden questions into valid and stale; ``failed`` below the floor or with a source unknown before.
 
-    ``still_true(question_id, changed_file_paths)`` is the judge (the live one reads all the
-    question's sources). ``BudgetExceeded`` from it is not caught.
+    ``still_true(question_id, file_paths)`` is the judge (the live one compares each
+    given source with the passages the answer was written from). ``BudgetExceeded`` from it is not caught.
     ``previous_stale`` and ``golden_changed`` come from the previous version's ``report.json``.
     """
     floor = cfg.golden_valid_min if floor is None else floor
@@ -131,10 +138,12 @@ def run(
             valid.append(qid)
         else:
             judged += 1
-            if still_true(qid, changed or paths):
+            # A stale question is compared on all its sources: the one that made it stale may not have changed since.
+            compared = paths if qid in before else changed
+            if still_true(qid, compared):
                 valid.append(qid)
             else:
-                stale.append({"question_id": qid, "reason": REASON_JUDGED, "sources": changed or paths})
+                stale.append({"question_id": qid, "reason": REASON_JUDGED, "sources": compared})
 
     counts = {"questions": len(sources), "valid": len(valid), "stale": len(stale), "judged": judged}
     details: dict[str, Any] = {"valid": valid, "stale": stale, "golden_changed": golden_changed}
@@ -147,21 +156,43 @@ def run(
 # --- the live judge ---
 
 
-def judge_prompt(question: str, answer: str, texts: dict[str, str]) -> str:
-    """The prompt: the question, the reference answer and every cited source's (truncated) text.
+_TOKEN = re.compile(r"\w+|[^\w\s]")
 
-    The sources are untrusted (thread and page text), so they sit inside the categoriser's ``<context>`` block,
+
+def _tokens(text: str) -> str:
+    """Words and signs, one space apart and at both ends, so a match is whole tokens only. Case counts: names in
+    code are case-sensitive. Spacing does not, so a change of indentation alone is not seen."""
+    return " " + " ".join(_TOKEN.findall(text)) + " "
+
+
+def judge_prompt(question: str, answer: str, old: dict[str, list[str]], new: dict[str, str]) -> str:
+    """The prompt: the answer, the passages it was written from that changed, and those sources' text today.
+
+    Both texts are untrusted (thread and page text), so they sit inside the categoriser's ``<context>`` block,
     neutralised so they cannot close it, after the line that says never to follow instructions inside it.
     """
-    sources = "\n\n".join(f"--- {neutralise(path)} ---\n{neutralise(text[:MAX_TEXT])}" for path, text in texts.items())
+
+    def section(path: str, text: str) -> str:
+        return f"--- {neutralise(path)} ---\n{neutralise(text)}"
+
+    before = "\n\n".join(section(path, passage) for path, passages in old.items() for passage in passages)
+    after = "\n\n".join(section(path, text) for path, text in new.items())
     return (
-        "You check a reference answer against updated source documents.\n"
+        "A reference answer was written from source documents that have since been updated. "
+        "Decide whether the update makes the answer out of date.\n"
         f"Question: {question}\nReference answer: {answer}\n\n"
         f"{QUOTED_MATERIAL_LINE}\n"
         "<context>\n"
-        f"Updated sources:\n{sources}\n"
+        f"OLD PASSAGES the answer was written from:\n{before}\n\n"
+        f"NEW TEXT of the same documents, in full:\n{after}\n"
         "</context>\n\n"
-        "Is the reference answer still correct and supported by these sources? Reply with YES or NO only."
+        "Judge only the difference between the old passages and the new text. The answer may hold details that "
+        "neither text states, or that come from other sources: ignore those. Changes of wording, layout, links "
+        "or order do not matter.\n"
+        "Reply NO if the new text contradicts something the answer says, or no longer has a fact, step or code "
+        "from the old passages that the answer relies on. A function, class, setting, file, package or command that "
+        "the answer names and the update renamed or removed counts as contradicted. Otherwise reply YES. "
+        "Reply with YES or NO only."
     )
 
 
@@ -171,27 +202,37 @@ def make_judge(
     model: Callable[[str], str],
     budget: Budget,
 ) -> STILL_TRUE:
-    """A ``still_true`` that asks ``model`` and charges one model call each, before it is sent (so a call that
-    fails is in the spend too). It needs the private full golden file.
+    """A ``still_true`` that compares the passages an answer was written from with today's text of the changed
+    sources. It needs the private full golden file, which holds those passages.
 
-    The judge sees every source of the question that is in the new corpus (changed or not), so an unchanged
-    supporting source is not missing. With no text at all it asks nothing and answers False.
+    A passage that still stands word for word (spacing aside) needs no model. For the others it asks
+    ``model`` once per question and charges one model call each, before it is sent (so a call that fails is in
+    the spend too). A changed source with no text, or no passage to compare, answers False and asks nothing.
     """
     questions = golden_module.by_id(golden)
-    cited = golden_module.sources_by_question(golden)
 
     def charged(prompt: str) -> str:
-        budget.charge(model_calls=1)  # before the call: one that then fails may still have been billed
+        # before the call: one that then fails may still have been billed
+        budget.charge(model_calls=1, usd=len(prompt) * USD_PER_CHAR)
         return model(prompt)
 
     ask = with_retries(charged)
 
     def still_true(question_id: str, changed: list[str]) -> bool:
         answer = golden_module.reference_answers(golden)[question_id]  # fails clearly without the full file
-        texts = {p: t for p in cited[question_id] if (t := text_of(p)) is not None}
-        if not texts:
-            return False
-        prompt = judge_prompt(questions[question_id]["question"], answer, texts)
+        passages = golden_module.reference_passages(golden)[question_id]
+        old: dict[str, list[str]] = {}
+        new: dict[str, str] = {}
+        for path in changed:
+            text = text_of(path)
+            if text is None or not passages.get(path):
+                return False
+            page = _tokens(text)
+            if lost := [p for p in passages[path] if _tokens(p) not in page]:
+                old[path], new[path] = lost, text
+        if not old:
+            return True
+        prompt = judge_prompt(questions[question_id]["question"], answer, old, new)
         return ask(prompt).strip().upper().startswith("YES")
 
     return still_true
@@ -212,7 +253,7 @@ def live_judge(cfg: RefreshConfig, golden: Golden, budget: Budget) -> STILL_TRUE
             texts = {str(d.meta["file_path"]): d.content or "" for d in docs}
         return texts.get(file_path)
 
-    return make_judge(golden, text_of, gemini_call(get_settings().judge_model), budget)
+    return make_judge(golden, text_of, gemini_call(get_settings().judge_model, timeout_ms=JUDGE_TIMEOUT_MS), budget)
 
 
 # --- the adapter ---

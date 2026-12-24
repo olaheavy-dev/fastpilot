@@ -5,6 +5,18 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-24 — The golden-question check measured the wrong thing
+
+- **Second refresh** (24 Dec, 14m35s): every stage up to `index` passed for the first time (524 documents, 3,114 chunks, 480 categoriser calls, 1.91M Voyage tokens); `golden-health` then stopped it with 2 of 12 valid. Nothing was published.
+- **Cause:** the check, not the corpus. Asked about May's own unchanged text, it rejected 9 of 12. It had never made a real decision: the 7 Dec run used `--bootstrap-baseline`, which skips it.
+- **Changed:** the check now compares the passages each answer was written from with the new page (founder: "Compare old and new (Recommended)"). Two paid trials (about $0.91): all 12 pass on that day's pages, 12 of 12 replaced pages and 9 of 10 renamed code names are rejected. The first trial also showed that the instruction "names do not matter" hid renames; corrected.
+- **The new check found real errors:** Q5 quoted a setting the template has renamed, and Q4 described the docs' tutorial instead of the template since it was written. Both corrected (founder: "Correct both answers (Recommended)"); Q4 now cites the template's own three files.
+- **Safety filter:** "you are now making it clear…" in a maintainer's comment looked like an attack and dropped a cited thread. That one word is now allowed (founder's choice); it also applies to questions on the live site after the next deploy.
+- **Found in review:** a stale question could come back when only its other source changed (now compared on all its sources); a public and a private golden file citing different sources were accepted (now refused before any paid call); the word match ignored case. The judge also gets 180 seconds and charges an estimate in dollars.
+- **Pages:** [[corpus-refresh]] (new "Golden questions" section), [[component-architecture]], [[testing-strategy]].
+
+---
+
 ## 2026-12-24 — First refresh failed on GitHub's new token format; version 1 is published
 
 - **Published:** May's corpus is version 1 (`corpus-2026-05-14`, 4,241 chunks) in the private bucket; the founder ran it.

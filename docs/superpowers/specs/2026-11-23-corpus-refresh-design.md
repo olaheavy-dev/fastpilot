@@ -131,7 +131,7 @@ The 12 golden questions have reference answers written against May's corpus; the
 
 On every run, for each golden question:
 1. Did the documents its reference answer relied on (matched by `file_path`, compared by content hash) change between the two corpora? A cited document missing from the previous corpus fails the run. If not, it stays in the gate.
-2. If they did, the judge checks whether the reference answer is still true according to the new documents. Still true: it stays in the gate. Not true: it is marked **stale**, left out of this run's gate, listed in the notice, and an issue is opened ("Golden Q4 needs updating: …"), one per stale question, updated rather than duplicated on later runs.
+2. If they did, the judge compares the passages the answer was written from with the new documents, and checks whether the update makes the answer wrong or removes something it relies on (changed 24 Dec 2026, founder: "Compare old and new (Recommended)"; the first version asked whether the new documents support the whole answer, and rejected 9 of 12 against May's unchanged text). Still true: it stays in the gate. Not true: it is marked **stale**, left out of this run's gate, listed in the notice, and an issue is opened ("Golden Q4 needs updating: …"), one per stale question, updated rather than duplicated on later runs.
 3. **Floor:** at least **10 of 12** must be valid; below that the run does not publish and waits for a person to update the set.
 
 The Agent tasks need no such check: each writes and runs code, so a FastAPI change that breaks one is a real failure.

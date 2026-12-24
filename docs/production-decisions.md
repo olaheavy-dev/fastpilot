@@ -47,9 +47,12 @@ runtime-demote tests in `tests/test_services.py`.
 
 ### Security guards — **added**
 **Why:** a public RAG endpoint invites prompt injection. **How:** the `InputGuard` (prompt-injection
-regex, tightened to avoid false refusals on real FastAPI questions like "I always forget…") on both
+regex, tightened to avoid false refusals on real FastAPI questions like "I always forget…"; since 24 Dec 2026
+"you are now making…" is allowed, because it dropped a maintainer's comment from the corpus; any text with those words now passes this pattern,
+in live questions too, founder: "Allow 'you
+are now making' (Recommended)") on both
 `/query` and `/query/stream`, polite structured refusals (200, not 500); `OutputValidator` PII pass on
-agent output. **Evidence:** 10-injection / 5-benign suite; a soak injection refused as `200 + refused`,
+agent output. **Evidence:** 12-injection / 11-benign suite; a soak injection refused as `200 + refused`,
 never a 5xx.
 
 ### Sandboxed code executor (D6) — **added** (the augmentation)
