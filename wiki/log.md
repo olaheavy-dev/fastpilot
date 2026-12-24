@@ -11,6 +11,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Fixed on the way:** a failed rollback printed a full traceback with the bucket's host name, and the evaluation judge printed 80 characters of a provider's error; both now print the error type only, because these logs are public (so do the code chunker's warnings, and an interrupt prints no traceback). The failure issue no longer says "Nothing was published" when publish may have written the index, and it names a step that failed before the first stage. A run cancelled just after it published opens no failure issue.
 - **Changed from the design:** the job's Qdrant is started by a step with 1 GB, not a 256 MB service container; `corpus-status.yml` moves after Part 5 as Task 5.2 (founder, 24 Dec 2026). Recorded in the design's change note and `docs/production-decisions.md`.
 - **Proven on a GitHub machine** (throwaway branch, no repository secrets, deleted afterwards): the prepare script, HTTP and gRPC from a container, the masked key, the workflow token on `fastapi/fastapi`, a later step after a step timeout.
+- **Merged:** #137 (squash `be2d487`, Codex clean). No deploy: production still runs `sha-6581f81`. First memory reading for #133: 222 MB against 220 MB at the start.
 - **Pages:** [[corpus-refresh]] (new "The workflows" section, checklist), [[testing-strategy]], [[component-architecture]].
 
 ---
