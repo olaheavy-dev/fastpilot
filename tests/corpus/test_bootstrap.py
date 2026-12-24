@@ -256,6 +256,16 @@ def test_sources_that_differ_from_the_recorded_documents_are_refused(cfg, inputs
     assert result.details["reason"] == "documents-mismatch" and store.objects == {}
 
 
+def test_two_pages_with_swapped_contents_are_refused(cfg, inputs):
+    """The texts are all there, but under the wrong pages: the next refresh would compare against a wrong map."""
+    docs = inputs["sources_dir"] / "fastapi-docs"
+    one, two = docs / "about" / "index.md", docs / "resources" / "index.md"
+    first, second = one.read_text(), two.read_text()
+    one.write_text(second)
+    two.write_text(first)
+    assert bootstrap(cfg, inputs, FakeStore()).details["reason"] == "documents-mismatch"
+
+
 def test_bootstrap_refuses_when_an_index_exists(cfg, inputs, bootstrap_version):
     store = FakeStore()
     assert bootstrap(cfg, inputs, store).status == "ok"

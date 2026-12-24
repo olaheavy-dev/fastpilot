@@ -124,7 +124,7 @@ against it. It checks every input and builds every file before it touches the bu
 | Reason | Meaning |
 |---|---|
 | `snapshot-changed` | The snapshot's SHA-256 is not the recorded one (`762a6402…`). |
-| `documents-mismatch` | The processed folders do not hold exactly the texts of May's `documents.jsonl`. |
+| `documents-mismatch` | The processed folders do not hold exactly the documents of May's `documents.jsonl`, each text under its own page. |
 | `golden-mismatch` | The golden file is not the one the scores used (set `FASTPILOT_GOLDEN_FULL`), or cites a page May lacks. |
 | `scores-incomplete`, `settings-mismatch` | The `--scores` file lacks a score or count, or today's backend could not query the index. |
 | `already-published` | `index.json` exists already: the bootstrap is the first version or nothing. |

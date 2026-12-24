@@ -514,10 +514,18 @@ def _settings_match(settings: Any) -> bool:
 
 
 def _same_documents(docs: list[Any], recorded: Path) -> bool:
-    """True when ``docs`` hold exactly the texts of the recorded ``documents.jsonl`` (``id``, ``content``, ``meta``)."""
+    """True when ``docs`` are exactly the recorded documents, each text under its own source and id.
+
+    May's ``documents.jsonl`` (``id``, ``content``, ``meta``) has no ``file_path``; the source and the source id,
+    which ``file_path`` is built from, identify a document there.
+    """
+
+    def key(meta: dict[str, Any], digest: str) -> tuple[str, str, str]:
+        return str(meta["source"]), str(meta["source_id"]).replace("\\", "/"), digest
+
     lines = [json.loads(x) for x in recorded.read_text(encoding="utf-8").splitlines() if x.strip()]
-    texts = Counter(hashlib.sha256(x["content"].encode("utf-8")).hexdigest() for x in lines)
-    return texts == Counter(d.meta["content_sha256"] for d in docs)
+    expected = Counter(key(x["meta"], hashlib.sha256(x["content"].encode("utf-8")).hexdigest()) for x in lines)
+    return expected == Counter(key(d.meta, d.meta["content_sha256"]) for d in docs)
 
 
 def _tar_sources(sources_dir: Path, target: Path) -> Path:
