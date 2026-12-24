@@ -65,6 +65,33 @@ to 6 attempts on a 429, a 502/503/504 or a timeout (not a 500 or a connection er
 in all between attempts, with a 30-second limit per request (about 3.5 minutes at worst per call). So a brief
 Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing runs for #118 stopped on one).
 
+## The workflows (Part 3, 24 Dec 2026)
+
+Two files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**). Neither
+is scheduled: the founder adds the monthly `cron` line after the server updater (Part 5) and the daily status check.
+**Do not start the refresh before Part 4** has published May's corpus: it needs a version to compare with.
+
+**Corpus refresh** (`corpus-refresh.yml`; the `force` box is `--force`):
+
+| Step | What it does | Secrets it holds |
+|---|---|---|
+| Prepare | Pulls this commit's backend and runner images, starts a throwaway Qdrant (1 GB, random key) | none |
+| Golden file | `python -m corpus.golden_file`: downloads the private golden file and checks it against the public one | R2 read keys |
+| Build and evaluate | `--until decide`, then writes `decision` | R2 read keys, Gemini, Voyage, workflow token |
+| Publish | Only when `decision` is `publish`: `--stage publish --publish` | R2 write keys, workflow token |
+| Report a failure | Only after a failure or a cancel: `--report-failure` | R2 write keys, workflow token |
+
+`decision` is `no-change` (ends green, nothing else runs), `publish` or `fail`. Reason codes for a run that stopped
+before the first stage: `prepare-failed` (often this commit's images are not built yet: wait for "Publish GHCR images",
+then run again) and `golden-file-failed`. If the install step fails, no issue opens; GitHub's email is the only notice.
+If publish is cut off, or fails with `store-error` or `error`, the issue says the version **may already be listed**: check
+`corpus/index.json` before another run.
+
+**Corpus rollback** (`corpus-rollback.yml`): enter the bad version's tag. It marks the version `rolled-back` and deletes
+nothing. Until Part 5, no server reads that list, so a rollback does not change production yet.
+
+The logs are public. Errors print only their type; both files' shape and secrets are pinned by `tests/test_workflows.py`.
+
 ## Running it locally
 
 ```
@@ -84,7 +111,7 @@ uv run --frozen python -m corpus.refresh [flags]
 | `--run-id <id>` | Default `$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`, else `local-<UTC timestamp>`. |
 
 Exit codes: 0 when every stage is `ok` or the run ends `no-change`; 1 when a stage fails;
-2 for a usage error or a stage that is not built. A stage failure prints only the stage name
+2 for a usage error or a stage that is not built; 130 when interrupted. A stage failure prints only the stage name
 and an error type or reason code to the console.
 
 ### Environment (names only; never paste values into issues, logs or chat)
@@ -164,8 +191,9 @@ and the live backend could not query the new one. Steps that follow from the cod
 2. **Check scores against the gate.** Faithfulness at least 0.80, answer coverage at least 0.90, Agent success at least 0.80. A score close to a floor is a warning even when it passed. The faithfulness floor was lowered from 0.90 on 7 Dec 2026 (founder: "Floor 0.80, issue for noise (Recommended)"): May's corpus under the same judge scored 0.906, 0.900 and 0.853, so 0.90 sat inside the judge's noise (issue #109). A drop of up to 0.10 now passes the floor, so the side-by-side dip check carries that. The manual evaluation scripts (05 and 06) keep their own 0.90 gate.
 3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
 4. **Check the server picked it up.** `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The server installs a published version within a day.
-5. **Rollback if something looks wrong.** A bad published version: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set (the "Corpus rollback" workflow comes with Part 3). It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
+5. **Rollback if something looks wrong.** A bad published version: run the "Corpus rollback" workflow with its tag (Actions page). By hand: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set. It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
 6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 5.00 USD of Gemini (founder, 7 Dec 2026: "Worst case + one retry"). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills.
+7. **Check that the schedules are still on.** GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity.
 
 ## Measured run (Task 2.6 Step 5)
 

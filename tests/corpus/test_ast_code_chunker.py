@@ -365,7 +365,7 @@ def test_size_counts_non_whitespace_and_the_limit_is_inclusive():
 
 class _RaisingParser:
     def parse(self, data: bytes):
-        raise RuntimeError("boom")
+        raise RuntimeError("MARKER-LEAK")
 
 
 def test_a_parser_that_raises_falls_back_to_lines(caplog):
@@ -379,6 +379,7 @@ def test_a_parser_that_raises_falls_back_to_lines(caplog):
         got = chunker.chunk_document(Document(content=source, meta={"language": "python"}))
     assert texts(got) == expected
     assert "AST parsing failed" in caplog.text
+    assert "MARKER-LEAK" not in caplog.text  # the type only: the refresh logs in public
 
 
 def test_a_missing_grammar_switches_off_only_that_language_and_is_logged_once(monkeypatch, caplog):
@@ -386,7 +387,7 @@ def test_a_missing_grammar_switches_off_only_that_language_and_is_logged_once(mo
 
     def fake_import(name: str):
         if name == "tree_sitter_python":
-            raise ImportError("no module named tree_sitter_python")
+            raise ImportError("MARKER-LEAK")
         return real_import(name)
 
     monkeypatch.setattr(mod, "_import_module", fake_import)
@@ -398,7 +399,7 @@ def test_a_missing_grammar_switches_off_only_that_language_and_is_logged_once(mo
         assert "python" not in first._parsers
         assert {"javascript", "typescript", "tsx"} <= set(first._parsers)
         warnings = [r.getMessage() for r in caplog.records if "tree_sitter_python" in r.getMessage()]
-        assert len(warnings) == 1
+        assert len(warnings) == 1 and "MARKER-LEAK" not in warnings[0]
         # JavaScript is still split by the syntax tree; Python falls back to the line splitter.
         js = first.chunk_document(Document(content=JS, meta={"language": "javascript"}))
         assert "const v0 = 0;" in next(c.content for c in js if "function gamma()" in c.content)
@@ -432,7 +433,7 @@ def test_a_grammar_that_fails_to_build_is_logged_and_skipped(monkeypatch, caplog
         with caplog.at_level(logging.WARNING, logger=mod.__name__):
             chunker = ASTCodeChunker()
         assert chunker._parsers == {}
-        assert "incompatible language version" in caplog.text
+        assert "ValueError" in caplog.text and "incompatible language version" not in caplog.text  # the type only
     finally:
         mod._load_language.cache_clear()
 

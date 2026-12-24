@@ -1,0 +1,137 @@
+# The corpus refresh: rebuilds FastPilot's knowledge base, scores it, and publishes it to the private
+# R2 bucket only if every gate passes. Runbook: wiki/corpus-refresh.md. Shape and secrets are pinned by
+# tests/test_workflows.py.
+#
+# Not scheduled yet: the founder adds `schedule` with cron "0 4 2 * *" from their own account, after the
+# server updater and the daily status check exist (GitHub mails failures to whoever last changed the cron).
+# This log is public: nothing here may print corpus text, a key or raw error text.
+name: Corpus refresh
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Refresh even when nothing meaningful changed.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: corpus-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Build, score and publish
+    runs-on: ubuntu-latest
+    environment: corpus-refresh  # its secrets are released to main only
+    timeout-minutes: 240  # the step limits below add up to 235, so the failure report always has its time
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv and the locked dependencies
+        id: install
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          pip install uv==0.13.7
+          uv sync --locked --all-extras --python 3.12
+
+      # Before any paid step: this commit's images must exist, and Qdrant must answer. No repository secret here.
+      - name: Prepare the images and a throwaway Qdrant
+        id: prepare
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          tag="sha-${GITHUB_SHA::7}"
+          docker pull --quiet "ghcr.io/olaheavy-dev/fastpilot-backend:$tag"
+          docker pull --quiet "ghcr.io/olaheavy-dev/fastpilot-runner:$tag"
+          # One source for the Qdrant version: production's Compose file.
+          QDRANT_IMAGE="$(awk '$1 == "image:" && $2 ~ /^qdrant\/qdrant:/ {print $2}' deploy/docker-compose.prod.yml)"
+          if [ -z "$QDRANT_IMAGE" ]; then echo "No Qdrant image in the Compose file." >&2; exit 1; fi
+          key="$(openssl rand -hex 32)"
+          echo "::add-mask::$key"
+          echo "CORPUS_QDRANT_API_KEY=$key" >> "$GITHUB_ENV"
+          echo "CORPUS_QDRANT_URL=http://localhost:6333" >> "$GITHUB_ENV"
+          # Published on every interface on purpose: the backend containers reach Qdrant through the Docker
+          # bridge, not through 127.0.0.1. The machine is private and deleted after the run; the key is needed.
+          export QDRANT__SERVICE__API_KEY="$key"
+          docker run -d --name corpus-qdrant --memory 1g -p 6333:6333 -p 6334:6334 \
+            -e QDRANT__SERVICE__API_KEY -e QDRANT__TELEMETRY_DISABLED=true "$QDRANT_IMAGE"
+          for _ in $(seq 60); do
+            if curl -sf -o /dev/null http://localhost:6333/readyz; then echo "Qdrant is ready."; exit 0; fi
+            sleep 1
+          done
+          echo "Qdrant did not become ready in 60 seconds." >&2
+          exit 1
+
+      - name: Fetch the private golden file
+        id: golden
+        timeout-minutes: 5
+        env:
+          FASTPILOT_GOLDEN_FULL: ${{ runner.temp }}/golden_full.json
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m corpus.golden_file --out "$FASTPILOT_GOLDEN_FULL"
+
+      # Writes the output `decision`: no-change, publish or fail (corpus.refresh.write_decision).
+      - name: Build and evaluate
+        id: evaluate
+        timeout-minutes: 190
+        env:
+          FORCE: ${{ inputs.force }}
+          FASTPILOT_GOLDEN_FULL: ${{ runner.temp }}/golden_full.json
+          OPIK_API_KEY: ""
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=(--until decide)
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          uv run --frozen python -m corpus.refresh "${args[@]}"
+
+      # The only step that can publish. It holds no model key.
+      - name: Publish
+        id: publish
+        if: steps.evaluate.outputs.decision == 'publish'
+        timeout-minutes: 15
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_WRITE_ACCESS_KEY_ID: ${{ secrets.R2_WRITE_ACCESS_KEY_ID }}
+          R2_WRITE_SECRET_ACCESS_KEY: ${{ secrets.R2_WRITE_SECRET_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m corpus.refresh --stage publish --publish
+
+      # If the install step itself failed, this fails too, and GitHub's own email is the only notice.
+      - name: Report a failure
+        id: report
+        if: failure() || cancelled()
+        timeout-minutes: 5
+        env:
+          PREPARE_OUTCOME: ${{ steps.prepare.outcome }}
+          GOLDEN_OUTCOME: ${{ steps.golden.outcome }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_WRITE_ACCESS_KEY_ID: ${{ secrets.R2_WRITE_ACCESS_KEY_ID }}
+          R2_WRITE_SECRET_ACCESS_KEY: ${{ secrets.R2_WRITE_SECRET_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m corpus.refresh --report-failure

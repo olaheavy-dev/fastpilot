@@ -3,7 +3,8 @@
 Runs the nine ``STAGES`` in order. Before each stage, ``require_ok`` checks that every earlier stage has an
 ``ok`` manifest from this run; the stage then returns its own ``Manifest``, which the runner stamps with the
 timings and writes. Exit codes: 0 when every stage ran ``ok`` or one ended ``no-change`` (a quiet month ends
-green and runs nothing after it), 1 when a stage failed, 2 for a usage error or a stage that is not built.
+green and runs nothing after it), 1 when a stage failed, 2 for a usage error or a stage that is not built,
+130 when interrupted.
 
 Stage functions are registered by name (``register_stage``), so each later task adds its own; until then a
 run that needs an unregistered stage fails clearly before running anything. The special modes
@@ -12,7 +13,9 @@ tasks that build them. ``--bootstrap-baseline`` is a flag on a stage run (local 
 in ``StageContext``.
 
 Nothing printed here contains corpus text: stdout gets ``stage=<name> status=<status>`` lines, and a stage
-error is reported by its exception type only (the private manifest keeps the type too, never the message).
+error is reported by its exception type only (the private manifest keeps the type too, never the message). An
+error in a special mode prints its type only too. In the workflow, a stage run also writes its decision to
+``$GITHUB_OUTPUT`` (``write_decision``).
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ __all__ = ["STAGES", "StageContext", "main", "parse_args", "register_mode", "reg
 
 DEFAULT_WORK_DIR = Path(".corpus-work")
 MODES = ("rollback", "report-failure", "bootstrap")
-EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 130
 
 
 @dataclass(frozen=True)
@@ -221,6 +224,14 @@ def _carry_spend_forward(first: str, ctx: StageContext) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:  # no traceback: it would also print the error that was being handled
+        print("interrupted", file=sys.stderr)
+        return EXIT_INTERRUPTED
+
+
+def _main(argv: list[str] | None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     cfg = RefreshConfig(work_dir=args.work_dir, run_id=args.run_id)
     ctx = StageContext(
@@ -233,7 +244,11 @@ def main(argv: list[str] | None = None) -> int:
         if handler is None:
             print(f"--{mode} is not built yet", file=sys.stderr)
             return EXIT_USAGE
-        return handler(ctx, args)
+        try:
+            return handler(ctx, args)
+        except Exception as error:  # noqa: BLE001 (only the type: the text may name a host, a page or a thread)
+            print(f"mode={mode} failed: {type(error).__name__}", file=sys.stderr)
+            return EXIT_FAILED
 
     stages = _selected(args)
     missing = [stage for stage in stages if stage not in _STAGE_FUNCS]
@@ -242,9 +257,34 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE
     _carry_spend_forward(stages[0], ctx)
     try:
-        return _run_stages(stages, ctx)
+        exit_code = _run_stages(stages, ctx)
     finally:
         _summarise(cfg)
+    write_decision(cfg, exit_code)
+    return exit_code
+
+
+def write_decision(cfg: RefreshConfig, exit_code: int) -> None:
+    """Append ``decision=no-change|publish|fail`` to ``$GITHUB_OUTPUT``; the workflow publishes only on ``publish``.
+
+    Only manifests of this run count, and anything unclear is ``fail``. Outside GitHub Actions nothing is written.
+    """
+    target = os.environ.get("GITHUB_OUTPUT")
+    if not target:
+        return
+
+    def ended(stage: str, status: str) -> bool:
+        found = read(stage, cfg.work_dir)
+        return found is not None and found.run_id == cfg.run_id and found.status == status
+
+    decision = "fail"
+    if exit_code == EXIT_OK:
+        if ended("check-changes", "no-change"):
+            decision = "no-change"
+        elif ended("decide", "ok"):
+            decision = "publish"
+    with open(target, "a", encoding="utf-8") as handle:
+        handle.write(f"decision={decision}\n")
 
 
 def _run_stages(stages: tuple[str, ...], ctx: StageContext) -> int:
@@ -279,6 +319,6 @@ import corpus.stages  # noqa: E402,F401  (registers every built stage; last, as 
 
 if __name__ == "__main__":  # pragma: no cover
     # Run the importable module, not this ``__main__`` copy: the stages register into ``corpus.refresh``.
-    from corpus.refresh import main as _main
+    from corpus.refresh import main as run
 
-    sys.exit(_main())
+    sys.exit(run())

@@ -17,11 +17,11 @@
 | 1 | Part 0: the bucket and three tokens | infra | founder (infrastructure, running cost) |
 | 2 | Part 1: move the code and instruments; context-is-data prompt line | FastPilot | founder (new packages) |
 | 3 | Part 2: the stages, the local command, `/health` additions | FastPilot | founder (new packages) |
-| 4 | Part 3: the three workflows (not dispatched yet) | FastPilot | founder (CI permissions, secrets) |
+| 4 | Part 3: the refresh and rollback workflows (not dispatched yet) | FastPilot | founder (CI permissions, secrets) |
 | 5 | Part 4: the bootstrap version, then the bootstrap lock (Task 4.2, infra) | FastPilot + infra | agent (4.1), founder (4.2) |
-| 6 | Part 5: the server updater | infra | founder (infrastructure, software on the server) |
+| 6 | Part 5: the server updater, then the daily status check (Task 5.2) | infra + FastPilot | founder (infrastructure, software on the server, CI permissions) |
 
-The first live refresh run is dispatched only after Part 4 (it needs a baseline). Part 5 needs a deployed backend image that contains Part 2's `/health` additions. The founder adds the `cron` lines last, after Part 5's first run.
+The first live refresh run is dispatched only after Part 4 (it needs a baseline). Part 5 needs a deployed backend image that contains Part 2's `/health` additions. The founder adds the `cron` lines last, after Task 5.2.
 
 ## Global Constraints
 
@@ -63,7 +63,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 2. **Two writers at once** (a refresh publishing while a rollback or a local run writes `index.json`; a rerun after a half-finished run): no lost update, no mixed manifests. → Task 2.1 `test_require_ok_rejects_manifest_from_another_run`, Task 2.6 `test_index_write_conflict_fails_without_writing`, `test_two_publishers_interleaving_uploads_never_overwrite`, Task 3.1 (separate concurrency groups).
 3. **The previous corpus is incomplete or different** (the first refresh after the bootstrap, a golden-set change, a settings change, a rolled-back version): never compare with nothing, with a different question set or with different settings and pass. → Task 2.2 `test_every_stage_accepts_bootstrap_previous`, Task 2.6 `test_decide_without_previous_scores_fails_closed`, `test_baseline_mean_uses_same_valid_ids`, `test_returning_question_without_baseline_rescores_previous_first`, `test_settings_migration_fails_closed`.
 4. **Quietly bad scores** (answers that hit a limit or used the fallback model; both collections scored by one cached pipeline): must fail or be re-asked, never scored. → Task 2.6 `test_contaminated_answers_never_scored`, `test_each_collection_scored_by_its_own_backend`.
-5. **The live index goes wrong with nothing changing in the bucket** (Qdrant volume lost, a hand restore, a half-failed first install): the server notices and repairs it, and the founder hears. → Task 5.1 `same_tag_but_wrong_points_reinstalls`, `first_install_failure_restores_live_copy`, `missing_live_collection_installs_without_live_snapshot`, Task 3.3 `test_status_check_opens_issue_after_two_days`.
+5. **The live index goes wrong with nothing changing in the bucket** (Qdrant volume lost, a hand restore, a half-failed first install): the server notices and repairs it, and the founder hears. → Task 5.1 `same_tag_but_wrong_points_reinstalls`, `first_install_failure_restores_live_copy`, `missing_live_collection_installs_without_live_snapshot`, Task 5.2 `test_status_check_opens_issue_after_two_days`.
 
 ---
 
@@ -333,42 +333,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 
 ## Part 3 (PR 3, founder merge: CI permissions and secrets): the workflows
 
-### Task 3.1: `corpus-refresh.yml` and `corpus-rollback.yml`
-
-**Notes from the measured run (7 Dec 2026):**
-- `timeout-minutes: 120` for the refresh job (measured cold run about 32 minutes; twice that is under the 120-minute minimum). No workflow file exists in Part 2. *(Changed 9 Dec 2026, #118: **`timeout-minutes: 240`**.)* With 3 asks per question (#109) one scoring took 57 to 64 minutes one ask at a time (measured 8 Dec), so the worst case (4 scorings) was about 245 to 275 minutes against GitHub's 360-minute job limit. Since 9 Dec the RAG part scores 4 asks at once (`RefreshConfig.rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)"): measured 12.6 minutes for the RAG part (50.3 before), so the worst case is about 11 + 4 × (12.6 + 7 to 14 for the Agent) = 90 to 118 minutes, and 2× that is 240. Design: `docs/superpowers/specs/2026-12-09-parallel-rag-scoring-design.md`.
-- The job's own Qdrant service must be started with a per-job random API key (for example generated in a step, masked, and passed to both the service and `CORPUS_QDRANT_API_KEY`). The backend refuses to build its RAG pipeline without a key, so `index` and `evaluate` now fail early with reason `qdrant-key-missing` when it is empty.
-- Spend limits are now `max_model_calls` 1000 and `max_embed_tokens` 4,500,000 (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"); see `corpus/config.py` for the basis. *(Changed 8 Dec 2026, #109: `max_model_calls` is 1,700.)*
-
-**From #114 (deferred Part 2 review findings, 8 Dec 2026):**
-- Open the CI Qdrant service's **gRPC port 6334** as well as 6333: the backend under evaluation and the freshness probes both connect over gRPC (`prefer_grpc=True` in `app/components/qdrant_hybrid_retriever.py`). Without it every RAG answer fails and the run is marked contaminated, not only the probes.
-- The job's Qdrant must be **its own container**, never production's `qdrant`: the Qdrant target guard cannot tell the two apart on one server (this applies to Part 5 too).
-- Wire `--bootstrap-baseline` to `allow_no_baseline` where the workflow needs it, and keep it out of every scheduled run (see `test_bootstrap_baseline_never_in_workflows`).
-
-**Files:** Create `.github/workflows/corpus-refresh.yml`, `.github/workflows/corpus-rollback.yml`. No change to `.github/dependabot.yml` is needed: its `github-actions` entry (added 25 Nov 2026) covers every workflow under `.github/workflows/`, including SHA-pinned actions. Test: `tests/test_workflows.py`.
-
-- [ ] **Step 1: Write the failing tests:**
-  - `test_corpus_refresh_workflow_shape`: triggers `workflow_dispatch` with a boolean `force`, and optionally a `schedule` whose only entry is exactly `cron: "0 4 2 * *"`; `permissions` exactly `contents: read`, `issues: write`; `environment: corpus-refresh`; `concurrency.group == "corpus-refresh"`, `cancel-in-progress: false`; `timeout-minutes` from Task 2.6 Step 5; `services.qdrant` with the pinned image, `options: --memory 256m`, and a constant runner-local API key (not a secret); checkout with `persist-credentials: false`; `astral-sh/setup-uv` and every action pinned by full commit SHA; steps in order: build-and-evaluate (`--until decide`), publish (`--stage publish --publish`), failure report (`if: failure() || cancelled()`, `--report-failure`); no `upload-artifact`.
-  - `test_no_change_run_skips_publish`: the build-and-evaluate step writes a step output `decision` (`no-change`, `publish` or `fail`) from the last manifest; the publish step has `if: steps.<id>.outputs.decision == 'publish'`, so an ordinary quiet month ends green with no publish call and no failure report (the failure-report step runs only on `failure() || cancelled()`). A `corpus.refresh` test checks a `no-change` run exits 0 and prints `decision=no-change` to `$GITHUB_OUTPUT` (Codex review on #33).
-  - `test_secrets_are_step_scoped`: no job-level `env` with a secret; `GOOGLE_API_KEY` and `VOYAGE_API_KEY` only in build-and-evaluate; `R2_READ_*` only in build-and-evaluate; `R2_WRITE_*` only in publish and failure report; `GITHUB_TOKEN` only in build-and-evaluate (for check-changes and fetch), publish and failure report (Codex review on #33: GraphQL needs a token).
-  - `test_bootstrap_baseline_never_in_workflows` (no workflow passes `--bootstrap-baseline` or `--bootstrap`).
-  - `test_corpus_rollback_workflow_shape`: `workflow_dispatch` with a string input `tag`; `concurrency.group == "corpus-rollback"`; the tag reaches the command only as `env: ROLLBACK_TAG: ${{ inputs.tag }}` and the script checks it against `TAG_RE` (no `${{ inputs.tag }}` inside any `run:`); only `R2_WRITE_*` and `GITHUB_TOKEN`; `timeout-minutes: 10`.
-  - `test_qdrant_image_read_from_compose` (now required: the workflow takes the Qdrant image from `deploy/docker-compose.prod.yml` and pins none itself).
-- [ ] **Step 2: Run** `uv run --frozen pytest tests/test_workflows.py -v`. Expected: FAIL.
-- [ ] **Step 3: Write the workflows.** Build-and-evaluate pulls `fastpilot-backend:sha-<first 7 of github.sha>` and `fastpilot-runner:sha-<same>` (fails if either image is missing, so it never evaluates other code), downloads `eval/golden_full.json` with the read token, sets `GITHUB_TOKEN: ${{ github.token }}` in the step's `env` (for check-changes and fetch), then runs `uv run --frozen python -m corpus.refresh --until decide ${{ inputs.force && '--force' || '' }}`.
-- [ ] **Step 4: Run** the tests. Expected: PASS. Do **not** dispatch yet (a dispatch needs the workflow on `main`, and a run needs the bootstrap baseline from Part 4).
-- [ ] **Step 5: Commit** and open PR 3. Founder steps in the PR body: create the `corpus-refresh` environment (deployment branches: `main` only) with the seven secrets in Global Constraints; note for the founder that build-and-evaluate holds the job's `GITHUB_TOKEN`, which can write issues (accepted risk in the spec) (`GOOGLE_API_KEY` from the new `fastpilot-refresh` project with its own AI Studio monthly spend cap); merge. The `cron` lines come last (see the table at the top).
-
-### Task 3.2: `corpus-status.yml` (the founder hears about server problems)
-
-**Files:** Create `.github/workflows/corpus-status.yml`, `corpus/status_check.py`. Test: `tests/corpus/test_status_check.py`, `tests/test_workflows.py::test_corpus_status_workflow_shape`.
-
-**Interfaces:**
-- Produces: `status_check.run(*, live: dict, idx: Index, now: datetime, gh: GitHubIssues) -> str` (`ok`, `lagging`, `wrong-count`, `unreachable`); the live status is the public read chosen by the founder (see the question at the end of the Part 5 PR body; proposed: `https://<fastpilot host>/corpus-status.json`, the same content as `/health.corpus`, served by Caddy from the updater's `status.json`).
-
-- [ ] **Step 1: Write the failing tests:** `test_status_check_opens_issue_after_two_days` (Review Focus 5: newest published was published 49 hours ago and the live tag is older → one issue, updated not duplicated); `test_wrong_point_count_opens_issue`; `test_unreachable_twice_opens_issue`; `test_ok_closes_open_issue`; workflow shape: daily `schedule` added by the founder later, `environment: corpus-refresh`, only `R2_READ_*` and `GITHUB_TOKEN`, `issues: write`.
-- [ ] **Step 2–4:** Run (FAIL), implement, run (PASS).
-- [ ] **Step 5: Commit.** `wiki/corpus-refresh.md` monthly checklist gains: "GitHub disables scheduled workflows in a public repository after 60 days with no repository activity; if a quiet month passes, check both schedules are still enabled".
+**Moved** to its own plan, checked against Part 2's final code: [2026-12-24-corpus-refresh-part-3.md](2026-12-24-corpus-refresh-part-3.md) (`corpus-refresh.yml` and `corpus-rollback.yml`). Where it differs from the text here (Qdrant is started by a step with 1 GB, not as a 256 MB service container; `pip install uv` in place of `setup-uv`), that plan wins. `corpus-status.yml` is now Task 5.2.
 
 ---
 
@@ -381,7 +346,7 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 - [ ] **Step 1: Write the failing test** `test_bootstrap_version`: tag `corpus-2026-05-14`, `seq: 1`, `bootstrap: true`; the six files in the store; May's documents rewritten through `load_documents` + `categorise` so every line has `file_path` and `content_sha256`; `report.json` holds the per-question production scores measured with the current judge and model, `golden_sha256`, `index_settings`, `backend_image`, `chunks: 4241`, `documents: 514`; listed in `index.json` as `published` with `If-None-Match: *`; the result loads as a complete `PreviousCorpus`. Also `test_bootstrap_retry_after_partial_upload` (#34: the fixed tag can't move to `.2`, so after a crash mid-upload `--bootstrap --clean-partial` deletes `corpus/corpus-2026-05-14/` only when `index.json` does not list it, then the bootstrap runs again; with the tag listed, `--clean-partial` refuses).
 - [ ] **Step 2–4:** Run (FAIL), implement, run (PASS).
 - [ ] **Step 5: Publish it for real** (manual, founder present): the write token is read into the shell from a hidden prompt (`read -rs`), never written to disk or history, and `unset` straight after; `uv run --frozen python -m corpus.refresh --bootstrap --snapshot ~/source/code/portfolio/fastpilot-index-snapshots/rag_accelerator_capstone_final-3539986934266048-2026-11-23-16-14-28.snapshot --documents <capstone documents.jsonl> --sources <capstone processed dirs> --scores <go-live evaluation report>`; upload `eval/golden_full.json`; check the files and the SHA-256 (`762a6402…`) by listing the bucket. If the upload stops halfway, rerun with `--clean-partial` added (before Task 4.2's lock only).
-- [ ] **Step 6: First live refresh:** dispatch `corpus-refresh.yml` on `main` with `force: false`; it ends `no-change` or reaches `decide` and publishes only if every gate passes.
+- [ ] **Step 6: First live refresh:** first do the checks under "After this part" in the Part 3 plan (label, Gemini credit); then dispatch `corpus-refresh.yml` on `main` with `force: false`; it ends `no-change` or reaches `decide` and publishes only if every gate passes.
 - [ ] **Step 7: Commit** and open PR 4 (`docs/planning/status.md`).
 
 ### Task 4.2 (infra PR, founder merge): lock the bootstrap
@@ -454,4 +419,17 @@ The first live refresh run is dispatched only after Part 4 (it needs a baseline)
 - [ ] **Step 2: Run** `./scripts/check-app-scripts.sh`. Expected: FAIL.
 - [ ] **Step 3: Implement** the updater (bash, `set -euo pipefail`; the S3 client image pinned by digest and `jq`, both proposed in the PR for the founder's approval; validate every `index.json` field before using it in a path), the units (founder, 24 Nov 2026: "Daily (Recommended)"; a check now is `sudo systemctl start fastpilot-index-updater.service` over WireGuard, written in `wiki/fastpilot-production.md`) and the installer (dry run plans the files; apply writes them, creates `corpus-status/`, seeds `INDEX_RELEASE=corpus-2026-05-14` only after confirming 4,241 points live, and enables the timer).
 - [ ] **Step 4: Run** all infra checks. Expected: PASS.
-- [ ] **Step 5: Commit** and open PR 5 (founder merge: infrastructure, and software on the server under the health-and-alerting rule "human approval before installing an agent on the VPS"; it runs as root because it needs `docker exec`). The PR body asks the founder how the status becomes public for Task 3.2 (proposed: Caddy serves `corpus-status/status.json` at `/corpus-status.json`, a Caddy block change). After merge and apply: run the updater once by hand; it must report `same_tag_does_nothing` against the seeded bootstrap; then the founder adds the `cron` lines (refresh monthly, status daily) from their own account.
+- [ ] **Step 5: Commit** and open PR 5 (founder merge: infrastructure, and software on the server under the health-and-alerting rule "human approval before installing an agent on the VPS"; it runs as root because it needs `docker exec`). The PR body asks the founder how the status becomes public for Task 5.2 (proposed: Caddy serves `corpus-status/status.json` at `/corpus-status.json`, a Caddy block change). After merge and apply: run the updater once by hand; it must report `same_tag_does_nothing` against the seeded bootstrap; then Task 5.2 is built; only after it is merged does the founder add the `cron` lines (refresh monthly, status daily) from their own account.
+
+### Task 5.2: `corpus-status.yml` (the founder hears about server problems)
+
+*(Was Task 3.2. Moved after Task 5.1, founder, 24 Dec 2026: "After Part 5 (Recommended)": it reads a public status file that the updater creates.)*
+
+**Files:** Create `.github/workflows/corpus-status.yml`, `corpus/status_check.py`. Test: `tests/corpus/test_status_check.py`, `tests/test_workflows.py::test_corpus_status_workflow_shape`.
+
+**Interfaces:**
+- Produces: `status_check.run(*, live: dict, idx: Index, now: datetime, gh: GitHubIssues) -> str` (`ok`, `lagging`, `wrong-count`, `unreachable`); the live status is the public read chosen by the founder (see the question at the end of the Part 5 PR body; proposed: `https://<fastpilot host>/corpus-status.json`, the same content as `/health.corpus`, served by Caddy from the updater's `status.json`).
+
+- [ ] **Step 1: Write the failing tests:** `test_status_check_opens_issue_after_two_days` (Review Focus 5: newest published was published 49 hours ago and the live tag is older → one issue, updated not duplicated); `test_wrong_point_count_opens_issue`; `test_unreachable_twice_opens_issue`; `test_ok_closes_open_issue`; workflow shape: daily `schedule` added by the founder later, `environment: corpus-refresh`, only `R2_READ_*` and `GITHUB_TOKEN`, `issues: write`.
+- [ ] **Step 2–4:** Run (FAIL), implement, run (PASS).
+- [ ] **Step 5: Commit.** `wiki/corpus-refresh.md` monthly checklist has (added in Part 3; check that it covers both schedules): "GitHub disables scheduled workflows in a public repository after 60 days with no repository activity; if a quiet month passes, check both schedules are still enabled".

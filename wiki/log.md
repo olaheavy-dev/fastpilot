@@ -5,6 +5,26 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-24 — Corpus refresh Part 3: the refresh and rollback workflows
+
+- **Added:** `corpus-refresh.yml` and `corpus-rollback.yml` (started by hand, not scheduled), `corpus/golden_file.py`, `tests/test_workflows.py`. The refresh writes `decision` (`no-change`, `publish`, `fail`) for the workflow; publish runs only on `publish`.
+- **Fixed on the way:** a failed rollback printed a full traceback with the bucket's host name, and the evaluation judge printed 80 characters of a provider's error; both now print the error type only, because these logs are public (so do the code chunker's warnings, and an interrupt prints no traceback). The failure issue no longer says "Nothing was published" when publish may have written the index, and it names a step that failed before the first stage. A run cancelled just after it published opens no failure issue.
+- **Changed from the design:** the job's Qdrant is started by a step with 1 GB, not a 256 MB service container; `corpus-status.yml` moves after Part 5 as Task 5.2 (founder, 24 Dec 2026). Recorded in the design's change note and `docs/production-decisions.md`.
+- **Proven on a GitHub machine** (throwaway branch, no repository secrets, deleted afterwards): the prepare script, HTTP and gRPC from a container, the masked key, the workflow token on `fastapi/fastapi`, a later step after a step timeout.
+- **Merged:** #137 (squash `be2d487`, Codex clean). No deploy: production still runs `sha-6581f81`. First memory reading for #133: 222 MB against 220 MB at the start.
+- **Pages:** [[corpus-refresh]] (new "The workflows" section, checklist), [[testing-strategy]], [[component-architecture]].
+
+---
+
+## 2026-12-23 — The health check reuses one Qdrant client (#133)
+
+- **Found:** the 15 Dec memory kill was slow growth (about 24 MB a day), not traffic. The container had answered one question; the next one answered none and grew about 2.6 MB a day. Evidence and its limits are on #133.
+- **Changed:** `app/services/corpus_health.py` built a new `httpx.Client` (with a new TLS context) on every `/health`, every 30 seconds, since #105. It now keeps one, and opens a fresh connection for each request (`Connection: close`), so a stale connection cannot make a check report 0 points. Local runs with extra worker threads, as a question starts: 0.6 to 1.0 KB kept per check, against 1.7 to 7.6 before. Without the extra threads the old code kept only -0.4 to 0.7.
+- **Merged and deployed:** #135 (squash `6581f81`, Codex clean), live since about 23:23 UTC. Checks: site 200, WebSocket 101, `/health` healthy with 4,241 points, a live answer with 10 contexts, Playground and its rate limit, no errors in the log. Start of the watch: 220 MB of program memory at 23:23 UTC.
+- **Not proven:** the local runs levelled off near 250 MB and never reached the 384 MB cap, so production is watched after the deploy (founder: "Fix, deploy, watch (Recommended)"). Opik's background work is the next suspect.
+
+---
+
 ## 2026-12-23 — `orjson` removed (alerts #142–#144); the `ssl` swap removed
 
 - **Security:** three `orjson` flaws (one critical) had no fixed release. `langsmith` 0.8.18 → 0.16.12 replaces it with `meteorjson` (founder: "Upgrade, approve all (Recommended)"). New indirect packages in the backend image: `meteorjson`, `httpx2`, `httpcore2`, `truststore`. Decision and trade-offs: `docs/production-decisions.md`.
@@ -12,6 +32,8 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Checked:** full suite; the backend image has no `orjson`; live Voyage embed, rerank and Haystack embedder from inside the image.
 - **Known gap:** `meteorjson` 3.13.0 has three medium advisories of its own with no fixed release; the backend does not load it when it starts ([[dependency-updates]]).
 - **Sandbox test repaired:** `test_testclient_import_warning_suppressed` stopped testing the warning filter once `httpx2` was installed; it now hides `httpx2`, like the runner image.
+- **Merged and deployed:** #132 (squash `176147e`, Codex clean), live as `sha-176147e` since about 22:38 UTC. Checks: site 200, WebSocket 101, `/health` healthy with `executor: runner`, 4,241 points, a live answer with 10 contexts, Playground runs and its 4th run in a minute is refused, memory within caps, no `orjson` in the container.
+- **Found while deploying:** the backend was killed at its 384 MB memory cap on 15 Dec and restarted by itself (#133).
 - **Still open:** alert #145 (`pillow` 13.0.0, `ImageMath`) has no fixed release; nothing in our code uses `ImageMath` or takes image uploads.
 - **Pages touched:** [[dependency-updates]] (alerts with no fixed release), [[component-architecture]] (`_network.py` removed), [[testing-strategy]] (new test file, test count).
 
