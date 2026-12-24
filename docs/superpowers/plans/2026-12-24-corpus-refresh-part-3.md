@@ -17,12 +17,12 @@ The sketch was written before Part 2's code existed. Checked against the code, a
 | Sketch | This plan | Why |
 |---|---|---|
 | Qdrant under `services:` | A `docker run` step | `services` is started before any step, so it cannot read the image from the Compose file or use a key made by a step. A job output cannot carry the key either: GitHub [drops outputs that contain a masked value](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax). |
-| Qdrant capped at 256 MB | 1 GB (**founder to confirm**: the approved design says 256 MB) | Measured 24 Dec with synthetic vectors, 3,300 + 4,241 points: at 256 MB no kill, but the peak was at the cap and 400 queries took 5.0 s against 0.7 s at 1 GB. The 7 Dec run used 1 GB. The runner has 16 GB. |
+| Qdrant capped at 256 MB | 1 GB (founder, 24 Dec 2026: "1 GB (Recommended)"; the design said 256 MB) | Measured 24 Dec with synthetic vectors, 3,300 + 4,241 points: at 256 MB no kill, but the peak was at the cap and 400 queries took 5.0 s against 0.7 s at 1 GB. The 7 Dec run used 1 GB. The runner has 16 GB. |
 | "The step writes `decision`" | Task 1 builds it | Nothing in the code writes `$GITHUB_OUTPUT`. |
 | "Downloads `eval/golden_full.json`" | Task 2 builds it | No code downloads it. |
 | `astral-sh/setup-uv` | `pip install uv==0.13.7`, as in `ci.yml` | One third-party action fewer in a job that holds secrets. |
 | `timeout-minutes` on the job only | Limits on each long step too, inside the job's 240 | GitHub's documentation does not say whether later steps run after a **job** timeout. With step limits, the failure report has its own time. |
-| Task 3.2 `corpus-status.yml` in this part | After Part 5 (**founder to confirm**) | It reads a public status file that the server updater (Part 5) creates. Until then it could only report "unreachable". |
+| Task 3.2 `corpus-status.yml` in this part | After Part 5, as Task 5.2 (founder, 24 Dec 2026: "After Part 5 (Recommended)") | It reads a public status file that the server updater (Part 5) creates. Until then it could only report "unreachable". |
 
 ## Global Constraints
 
