@@ -424,7 +424,7 @@ def test_call_gemini_json_turns_sdk_retries_off(monkeypatch: pytest.MonkeyPatch)
     """Each attempt here must be exactly one request (the budget is charged per attempt), whatever the SDK's default."""
     made = _install_fake_generator(monkeypatch, ['{"ok": 1}'])
     ec.call_gemini_json("p", "m")
-    assert made[0]["extra"] == {"max_retries": 1}
+    assert made[0]["extra"] == {"max_retries": 1, "timeout": 180.0}  # seconds; a stalled request is asked again
 
 
 def test_judge_retry_prints_the_type_only(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:

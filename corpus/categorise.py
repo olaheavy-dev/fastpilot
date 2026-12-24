@@ -310,6 +310,7 @@ def categorise_documents(
 RETRY_WAITS = (5.0, 20.0, 60.0)  # seconds before each new ask; 85 in all, so a per-minute limit can pass
 # The codes Google's own SDK asks again after (python-genai, ``_RETRY_HTTP_STATUS_CODES``).
 RETRY_CODES = frozenset({408, 429, 500, 502, 503, 504, 529})
+GEMINI_TIMEOUT_MS = 60_000  # one short answer takes a second or two
 
 
 def _is_short_lived(error: Exception) -> bool:
@@ -352,7 +353,8 @@ def gemini_call(model: str, api_key: str | None = None) -> Callable[[str], str]:
 
     # One request per call, never an SDK retry inside it: the build and golden-health charge the budget once per
     # call, before it is sent, so a hidden retry would be an uncounted request (Codex round 3, PR #105).
-    single = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
+    # The timeout turns a stalled connection into an error that ``with_retries`` asks again after.
+    single = types.HttpOptions(timeout=GEMINI_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1))
     client = genai.Client(api_key=api_key or get_settings().google_api_key, http_options=single)
     config = types.GenerateContentConfig(temperature=0)
 

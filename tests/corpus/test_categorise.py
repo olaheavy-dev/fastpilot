@@ -424,6 +424,7 @@ def test_the_gemini_call_sends_one_request_per_call(monkeypatch):
     assert call("prompt") == "routing"
     options = made[0]["http_options"]
     assert isinstance(options, types.HttpOptions) and options.retry_options.attempts == 1
+    assert options.timeout == 60_000  # milliseconds; without it a stalled request never reaches the retry
 
 
 # --- a short provider error is asked again ------------------------------------------------------------

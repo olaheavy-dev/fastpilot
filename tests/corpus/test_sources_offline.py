@@ -380,14 +380,17 @@ def test_gitingest_gets_no_secret(monkeypatch):
 def test_a_gitingest_failure_names_the_error_type_only(tmp_path, capfd):
     with pytest.raises(RuntimeError) as caught:
         template.write_overview(tmp_path / "MARKER-MISSING", tmp_path / "o.md")
-    assert re.fullmatch(r"Gitingest failed: \w+", str(caught.value)) and not (tmp_path / "o.md").exists()
+    # the runner records the type's name only, so the name must say what went wrong (#142 was found that way)
+    assert type(caught.value).__name__ == "GitingestValueError" and not (tmp_path / "o.md").exists()
+    assert "MARKER-MISSING" not in str(caught.value)
     assert "MARKER-MISSING" not in capfd.readouterr().err
 
 
 def test_a_gitingest_that_dies_without_an_answer_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(template, "GITINGEST_RUNNER", tmp_path / "not-there.py")
-    with pytest.raises(RuntimeError, match="Gitingest failed: no answer"):
+    with pytest.raises(RuntimeError) as caught:
         template.write_overview(tmp_path, tmp_path / "o.md")
+    assert type(caught.value).__name__ == "GitingestNoAnswer"
 
 
 # =================================================================================================

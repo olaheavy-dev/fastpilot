@@ -254,7 +254,7 @@ def _gitingest_env() -> dict[str, str]:
 
 def _run_gitingest(request: dict[str, Any]) -> list[str]:
     """Gitingest's summary, tree and contents, from a process of its own (see ``gitingest_run``). Its output is
-    dropped, and a failure names the error's type only."""
+    dropped, and a failure is a ``RuntimeError`` named after the error's type."""
     with tempfile.TemporaryDirectory() as folder:
         answer = Path(folder) / "answer.json"
         subprocess.run(
@@ -265,9 +265,9 @@ def _run_gitingest(request: dict[str, Any]) -> list[str]:
             stderr=subprocess.DEVNULL,
             timeout=GITINGEST_TIMEOUT,
         )
-        found = json.loads(answer.read_text(encoding="utf-8")) if answer.exists() else {"error": "no answer"}
-    if "error" in found:
-        raise RuntimeError(f"Gitingest failed: {found['error']}")
+        found = json.loads(answer.read_text(encoding="utf-8")) if answer.exists() else {"error": "NoAnswer"}
+    if "error" in found:  # the refresh records an exception's type only, so the type carries the child's error
+        raise type(f"Gitingest{found['error']}", (RuntimeError,), {})("Gitingest failed")
     return found["result"]
 
 
