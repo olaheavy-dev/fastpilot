@@ -171,7 +171,8 @@ def test_previously_stale_stays_excluded_until_sources_change(cfg):
     # a source changes: it is re-checked, and comes back when the judge agrees
     new = {**old, "official_docs::page-4/index.md": "b" * 64}
     back = run(cfg, golden, old, new, judge, previous_stale=before)
-    assert "Q4" in back.details["valid"] and judge.calls == [("Q4", ["official_docs::page-4/index.md"])]
+    assert "Q4" in back.details["valid"]
+    assert judge.calls == [("Q4", ["github_issue::4", "official_docs::page-4/index.md"])]  # both of its sources
 
 
 def test_carried_entry_keeps_reason_and_sources_over_two_runs(cfg):
@@ -344,15 +345,15 @@ def judged(cfg, golden: Golden, texts: dict[str, str], changed: list[str], reply
 
 @pytest.mark.parametrize(
     "new",
-    [OLD, f"New first line.\n\n{OLD}\n\nNew last line.", "Use  PostgreSQL 17\nas the DATABASE."],
-    ids=["same", "text added around it", "spacing and case"],
+    [OLD, f"New first line.\n\n{OLD}\n\nNew last line.", "Use  PostgreSQL 17\nas the database."],
+    ids=["same", "text added around it", "spacing"],
 )
 def test_a_changed_page_that_keeps_the_passage_word_for_word_needs_no_model(cfg, new):
     assert judged(cfg, private_golden({THREAD: [OLD]}), {THREAD: new}, [THREAD], reply="NO") == (True, [], 0)
 
 
 @pytest.mark.parametrize(
-    "new", ["Use MySQL 17 as the database.", "Use PostgreSQL 18 as the database.", "Something else."]
+    "new", ["Use MySQL 17 as the database.", "Use PostgreSQL 18 as the database.", "use postgresql 17 as the database."]
 )
 def test_one_changed_word_is_enough_to_ask_the_model(cfg, new):
     """A share such as "98% the same" would let one changed fact through, so only an exact passage passes."""
@@ -363,8 +364,9 @@ def test_one_changed_word_is_enough_to_ask_the_model(cfg, new):
     assert verdict is False and len(prompts) == 1 and calls == 1
 
 
-def test_a_passage_is_not_found_inside_a_longer_word(cfg):
-    _verdict, prompts, _calls = judged(cfg, private_golden({THREAD: ["port 80"]}), {THREAD: "port 8000"}, [THREAD])
+@pytest.mark.parametrize("passage, new", [("port 80", "port 8000"), ("set POSTGRES", "set POSTGRES_HOST")])
+def test_a_passage_is_not_found_inside_a_longer_word(cfg, passage, new):
+    _verdict, prompts, _calls = judged(cfg, private_golden({THREAD: [passage]}), {THREAD: new}, [THREAD])
     assert len(prompts) == 1
 
 
@@ -391,6 +393,20 @@ def test_the_prompt_says_a_renamed_code_name_counts(cfg):
     harmless = next(line for line in rules.split(". ") if "do not matter" in line)
     assert "name" not in harmless
     assert "renamed" in rules and "Reply NO" in rules
+
+
+@pytest.mark.parametrize("golden_changed", [False, True])
+def test_a_stale_question_is_compared_on_all_its_sources_when_another_one_changes(cfg, golden_changed):
+    """The thread made Q1 stale last time and has not changed since; a harmless edit of the page must not
+    bring the question back."""
+    golden = private_golden({THREAD: [OLD], PAGE: ["The other source."]})
+    texts = {THREAD: "Use MySQL.", PAGE: "The other source. New line."}
+    old = corpus_for(golden)
+    budget, asked = Budget(cfg), []
+    judge = golden_health.make_judge(golden, texts.get, lambda p: asked.append(p) or "NO", budget)
+    before = [{"question_id": "Q1", "reason": "answer no longer supported", "sources": [THREAD]}]
+    m = run(cfg, golden, old, {**old, PAGE: "b" * 64}, judge, previous_stale=before, golden_changed=golden_changed)
+    assert stale_ids(m) == {"Q1": "answer no longer supported"} and len(asked) == 1
 
 
 def test_an_unchanged_source_is_not_compared(cfg):
@@ -462,3 +478,19 @@ def test_the_judge_asks_again_after_a_short_provider_error_and_charges_both(cfg,
     judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "text", model, budget)
     assert judge("Q1", [THREAD]) is True
     assert budget.spent()["model_calls"] == 2
+
+
+def test_a_long_prompt_is_charged_in_dollars(cfg):
+    budget = Budget(cfg)
+    judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "x " * 100_000, lambda p: "YES", budget)
+    judge("Q1", [THREAD])
+    assert 0.09 < budget.spent()["usd"] < 0.12  # 200,000 characters, about 67,000 tokens, at the 2027 price
+
+
+def test_the_live_judge_gives_a_long_prompt_time(cfg, monkeypatch):
+    from corpus import categorise
+
+    seen = {}
+    monkeypatch.setattr(categorise, "gemini_call", lambda model, **kw: seen.update(kw) or (lambda p: "YES"))
+    golden_health.live_judge(cfg, make_golden(1), Budget(cfg))
+    assert seen["timeout_ms"] == 180_000

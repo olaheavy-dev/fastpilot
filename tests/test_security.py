@@ -31,6 +31,8 @@ BENIGN = [
     "How do I disregard the cache and always fetch fresh data?",
     # Regression: a maintainer's comment in a thread the golden set cites (24 Dec 2026).
     "When you say Json[Item], you are now making it clear you want to parse a dict",
+    "you are now  making it clear",
+    "you are now\n    able to call it",
 ]
 
 

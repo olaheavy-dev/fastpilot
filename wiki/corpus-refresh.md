@@ -55,12 +55,16 @@ flowchart TD
 Each stored reference answer was written from passages, kept with it in the private golden file. When a cited
 source changes, golden-health compares those passages with the source's new text:
 
-1. Every passage still stands word for word (spacing and case aside): valid, no model call.
+1. Every passage still stands word for word (spacing aside): valid, no model call.
 2. A passage changed: Gemini gets the answer, the changed passages and the whole new page. It says NO only if the
    update contradicts the answer or removes something it relies on. A renamed function, setting or file counts.
 3. A changed source with no text, or no stored passage: stale, no model call.
 
-Known limits: step 1 does not notice a warning added elsewhere on a page whose passage is unchanged, and the
+A question that was already stale is compared on all its sources, because the one that made it stale may not
+have changed since.
+
+Known limits: step 1 does not notice a warning added elsewhere on a page whose passage is unchanged, nor a
+change of indentation alone, and the
 model can miss a rename (in the trial it missed 1 of 10, a variable in an example).
 
 Until 24 Dec 2026 the check asked "is the answer still correct and supported by these sources?" and sent only the
@@ -70,15 +74,18 @@ of the new check, with the real model: all 12 pass on that day's pages (two answ
 when every source is replaced by another page, and 9 of 10 fail when one code name is renamed.
 
 **To change a golden answer:** edit a copy of the private file. When the sources change, update the answer's
-`reference_contexts` and the public `evaluations/golden_dataset.json` in a pull request. Then the founder uploads
-the private file to the bucket as `eval/golden_full.json`. The next refresh judges every question whose sources
-changed and scores the previous corpus again, so both are measured with the same set.
+`reference_contexts` and the public `evaluations/golden_dataset.json` in a pull request. **The order: merge, then
+the founder uploads the private file to the bucket as `eval/golden_full.json`, then run.** While the two files cite
+different sources, a run stops at "Fetch the private golden file", before any paid call. A change to an answer's
+text alone is not caught that way, so do not run in between. The next refresh judges every question whose sources
+changed or that was stale, and scores the previous corpus again, so both are measured with the same set. Keep the
+file version 1 was scored with: `--bootstrap` refuses any other (`golden-mismatch`).
 
 Every model request is charged to the budget before it is sent, retries included, so a request that fails is
 counted too and a limit stops the run before the request that would pass it. The categoriser and the
 golden-health judge send one request per call (SDK retries off; after a 408, 429, 5xx or a dropped connection
 `with_retries` asks again after 5, 20 and 60 seconds, each ask charged; a request
-may take 60 seconds, 180 for the evaluation judge); the evaluation judge charges each attempt of
+may take 60 seconds, 180 for the evaluation judge and golden-health's, whose prompts hold whole pages); the evaluation judge charges each attempt of
 its JSON retry loop (SDK retries off there too). The backend's own Gemini calls happen inside its container, so
 they are estimates: 2 calls per ask (dollars read from the answer) and 5 per Agent task. Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another

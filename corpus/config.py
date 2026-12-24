@@ -59,6 +59,8 @@ class RefreshConfig:
     # Worst case at the charged estimates: one 3-ask scoring is about 144 judge calls x $0.003 = $0.43, Agent 10 x
     # $0.02 = $0.20 and 36 answers' cost_usd (about $0.24, three times the 7 Dec $0.08) = about $0.87 (7 Dec: $0.42
     # per 1-ask scoring). Four scorings are about $3.50, about $3.90 with 150 retry calls, so $5 holds.
+    # golden-health adds about $0.50 at most (24 Dec 2026: about 1,000,000 characters at its USD_PER_CHAR).
+    # The per-call estimates are at the 2026 price; Google doubles it on 1 Jan 2027 (docs/planning/status.md).
     max_spend_usd: float = 5.00  # Gemini
     # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so
     # two passes are about 3.85M.

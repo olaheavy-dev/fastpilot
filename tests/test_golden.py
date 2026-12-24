@@ -146,6 +146,17 @@ def test_public_and_full_with_different_questions_are_refused(tmp_path: Path, go
         golden.load(golden_public, other)
 
 
+def test_public_and_full_with_different_sources_are_refused(tmp_path: Path, golden_full: Path, golden_public: Path):
+    """The private file is uploaded by hand, so a run can meet a public file that cites other sources."""
+    doc = _full_doc()
+    doc["questions"][1]["reference_contexts"][0]["metadata"]["file_path"] = "other.yml"
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="different sources.*Q2") as error:
+        golden.load(golden_public, other)
+    assert "Q1" not in str(error.value) and "services" not in str(error.value)
+
+
 def test_edited_public_question_is_refused(tmp_path: Path, golden_full: Path, golden_public: Path):
     public = json.loads(golden_public.read_text())
     public["questions"][0]["question"] += " (edited)"

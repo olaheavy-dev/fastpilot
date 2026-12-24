@@ -339,7 +339,7 @@ def with_retries(call: Callable[[str], str]) -> Callable[[str], str]:
     return patient
 
 
-def gemini_call(model: str, api_key: str | None = None) -> Callable[[str], str]:
+def gemini_call(model: str, api_key: str | None = None, *, timeout_ms: int = GEMINI_TIMEOUT_MS) -> Callable[[str], str]:
     """A ``call`` that sends the prompt to a Gemini model at temperature 0 and returns its text.
 
     Each call is exactly one request (SDK retries off), so a caller that charges per call counts every request.
@@ -354,7 +354,7 @@ def gemini_call(model: str, api_key: str | None = None) -> Callable[[str], str]:
     # One request per call, never an SDK retry inside it: the build and golden-health charge the budget once per
     # call, before it is sent, so a hidden retry would be an uncounted request (Codex round 3, PR #105).
     # The timeout turns a stalled connection into an error that ``with_retries`` asks again after.
-    single = types.HttpOptions(timeout=GEMINI_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1))
+    single = types.HttpOptions(timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1))
     client = genai.Client(api_key=api_key or get_settings().google_api_key, http_options=single)
     config = types.GenerateContentConfig(temperature=0)
 

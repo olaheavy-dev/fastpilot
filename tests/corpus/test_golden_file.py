@@ -14,13 +14,23 @@ from evaluations import golden
 MARKER = "MARKER-LEAK reference answer"
 
 
-def full_file(*, change_first_question: bool = False) -> bytes:
+def full_file(*, change_first_question: bool = False, change_first_source: bool = False) -> bytes:
     """A synthetic full file for the real public questions."""
     questions = [
-        {"question_id": q["id"], "question": q["question"], "reference_answer": MARKER} for q in golden.load().questions
+        {
+            "question_id": q["id"],
+            "question": q["question"],
+            "reference_answer": MARKER,
+            "reference_contexts": [
+                {"content": MARKER, "metadata": {"file_path": s["file_path"]}} for s in q["sources"]
+            ],
+        }
+        for q in golden.load().questions
     ]
     if change_first_question:
         questions[0]["question"] = MARKER
+    if change_first_source:
+        questions[0]["reference_contexts"][0]["metadata"]["file_path"] = MARKER
     return json.dumps({"questions": questions}).encode()
 
 
@@ -46,9 +56,10 @@ def test_missing_object_exits_1(tmp_path: Path, monkeypatch, capsys):
     assert "golden file failed: " in capsys.readouterr().err
 
 
-def test_mismatched_questions_exit_1_and_leave_no_file(tmp_path: Path, monkeypatch, capsys):
+@pytest.mark.parametrize("change", ["change_first_question", "change_first_source"])
+def test_a_mismatched_file_exits_1_and_leaves_no_file(tmp_path: Path, monkeypatch, capsys, change):
     store, dest = FakeStore(), tmp_path / "golden.json"
-    store.put("eval/golden_full.json", full_file(change_first_question=True))
+    store.put("eval/golden_full.json", full_file(**{change: True}))
     assert run(store, dest, monkeypatch) == 1
     assert not dest.exists()
     assert "golden file failed: ValueError" in capsys.readouterr().err

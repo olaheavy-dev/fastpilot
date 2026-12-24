@@ -26,7 +26,8 @@ class Golden:
 
     ``passages`` maps a question id to ``file_path -> texts``: the source text each answer was written from.
 
-    The SHA-256 covers the full file when given, else the public file, so it changes with any edit to either.
+    The SHA-256 covers the full file when given, else the public file. ``load`` refuses two files that differ in
+    questions or sources, so an edit to only one of them cannot pass unseen.
     """
 
     questions: list[dict[str, Any]]
@@ -89,6 +90,9 @@ def load(public: Path = PUBLIC_PATH, full: Path | None = None) -> Golden:
         raise ValueError("the public and full golden files list different questions (ids or question text)")
     answers = {q["question_id"]: q["reference_answer"] for q in full_questions}
     passages = {q["question_id"]: _passages(q) for q in full_questions}
+    differ = [q["id"] for q in questions if {s["file_path"] for s in q["sources"]} != set(passages[q["id"]])]
+    if differ:
+        raise ValueError(f"the public and full golden files cite different sources: {', '.join(differ)}")
     return Golden(questions, hashlib.sha256(full_raw).hexdigest(), answers, passages)
 
 

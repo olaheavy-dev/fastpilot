@@ -14,7 +14,8 @@ A golden question cites sources (``file_path``). For each question:
 * A source absent from the previous corpus fails the run (the golden set was written against another corpus),
   unless the golden set itself changed: then it is a newly cited source, judged like a changed one.
 * A question the previous version marked stale stays excluded while its sources and the golden set are
-  unchanged, and is judged again only when one of them changes.
+  unchanged. When one of them changes it is judged again, on all its sources: the one that made it stale may
+  not have changed since.
 
 Source ids are compared as strings on both sides (ruling R4: the golden file holds ``"791"``, the loaded GitHub
 document has the integer 791). At least ``cfg.golden_valid_min`` questions must stay valid, else the stage fails.
@@ -58,6 +59,10 @@ _PINNED_REASONS = {
 }
 
 
+JUDGE_TIMEOUT_MS = 180_000  # the prompt holds whole pages: about 200,000 characters for the longest
+USD_PER_CHAR = 5e-7  # an estimate: $1.50 per million input tokens (the price from 1 Jan 2027), 3 characters each
+
+
 def _problems(pinned: Iterable[dict[str, Any]]) -> dict[str, str]:
     """``file_path -> stale reason`` from the fetch manifest's pinned problems (ids compared as strings)."""
     found: dict[str, str] = {}
@@ -84,8 +89,8 @@ def run(
 ) -> Manifest:
     """Sort the golden questions into valid and stale; ``failed`` below the floor or with a source unknown before.
 
-    ``still_true(question_id, changed_file_paths)`` is the judge (the live one compares each
-    changed source with the passages the answer was written from). ``BudgetExceeded`` from it is not caught.
+    ``still_true(question_id, file_paths)`` is the judge (the live one compares each
+    given source with the passages the answer was written from). ``BudgetExceeded`` from it is not caught.
     ``previous_stale`` and ``golden_changed`` come from the previous version's ``report.json``.
     """
     floor = cfg.golden_valid_min if floor is None else floor
@@ -133,10 +138,12 @@ def run(
             valid.append(qid)
         else:
             judged += 1
-            if still_true(qid, changed or paths):
+            # A stale question is compared on all its sources: the one that made it stale may not have changed since.
+            compared = paths if qid in before else changed
+            if still_true(qid, compared):
                 valid.append(qid)
             else:
-                stale.append({"question_id": qid, "reason": REASON_JUDGED, "sources": changed or paths})
+                stale.append({"question_id": qid, "reason": REASON_JUDGED, "sources": compared})
 
     counts = {"questions": len(sources), "valid": len(valid), "stale": len(stale), "judged": judged}
     details: dict[str, Any] = {"valid": valid, "stale": stale, "golden_changed": golden_changed}
@@ -149,12 +156,13 @@ def run(
 # --- the live judge ---
 
 
-_TOKEN = re.compile(r"[^\W_]+|_|[^\w\s]")
+_TOKEN = re.compile(r"\w+|[^\w\s]")
 
 
 def _tokens(text: str) -> str:
-    """Words and signs in lower case, one space apart and at both ends, so a match is whole tokens only."""
-    return " " + " ".join(_TOKEN.findall(text.lower())) + " "
+    """Words and signs, one space apart and at both ends, so a match is whole tokens only. Case counts: names in
+    code are case-sensitive. Spacing does not, so a change of indentation alone is not seen."""
+    return " " + " ".join(_TOKEN.findall(text)) + " "
 
 
 def judge_prompt(question: str, answer: str, old: dict[str, list[str]], new: dict[str, str]) -> str:
@@ -197,14 +205,15 @@ def make_judge(
     """A ``still_true`` that compares the passages an answer was written from with today's text of the changed
     sources. It needs the private full golden file, which holds those passages.
 
-    A passage that still stands word for word (spacing and case aside) needs no model. For the others it asks
+    A passage that still stands word for word (spacing aside) needs no model. For the others it asks
     ``model`` once per question and charges one model call each, before it is sent (so a call that fails is in
     the spend too). A changed source with no text, or no passage to compare, answers False and asks nothing.
     """
     questions = golden_module.by_id(golden)
 
     def charged(prompt: str) -> str:
-        budget.charge(model_calls=1)  # before the call: one that then fails may still have been billed
+        # before the call: one that then fails may still have been billed
+        budget.charge(model_calls=1, usd=len(prompt) * USD_PER_CHAR)
         return model(prompt)
 
     ask = with_retries(charged)
@@ -244,7 +253,7 @@ def live_judge(cfg: RefreshConfig, golden: Golden, budget: Budget) -> STILL_TRUE
             texts = {str(d.meta["file_path"]): d.content or "" for d in docs}
         return texts.get(file_path)
 
-    return make_judge(golden, text_of, gemini_call(get_settings().judge_model), budget)
+    return make_judge(golden, text_of, gemini_call(get_settings().judge_model, timeout_ms=JUDGE_TIMEOUT_MS), budget)
 
 
 # --- the adapter ---
