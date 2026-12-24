@@ -17,7 +17,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -246,6 +247,22 @@ def _load_ingest() -> Callable[..., tuple[str, str, str]]:
         raise RuntimeError("The gitingest package is missing from this environment.") from error
 
 
+@contextmanager
+def _without_github_token() -> Iterator[None]:
+    """Hide ``GITHUB_TOKEN`` for a moment, then put it back.
+
+    Gitingest 0.3.1 checks the variable even for a local folder, and accepts only the old 40-character
+    tokens. GitHub's newer ones (GitHub Actions gives those) make it raise ``InvalidGitHubTokenError``.
+    A local folder needs no token, so Gitingest does not get one.
+    """
+    token = os.environ.pop("GITHUB_TOKEN", None)
+    try:
+        yield
+    finally:
+        if token is not None:
+            os.environ["GITHUB_TOKEN"] = token
+
+
 def write_overview(clone_dir: Path, overview_path: Path, *, ref: str | None = None) -> None:
     """Write the single architecture-context document for the clone, via Gitingest.
 
@@ -257,12 +274,13 @@ def write_overview(clone_dir: Path, overview_path: Path, *, ref: str | None = No
     """
     ingest = _load_ingest()
     print("Running Gitingest for the repo overview ...")
-    summary, tree, content = ingest(
-        str(clone_dir),
-        max_file_size=GITINGEST_MAX_FILE_SIZE,
-        include_patterns=GITINGEST_INCLUDE,
-        exclude_patterns=GITINGEST_EXCLUDE,
-    )
+    with _without_github_token():
+        summary, tree, content = ingest(
+            str(clone_dir),
+            max_file_size=GITINGEST_MAX_FILE_SIZE,
+            include_patterns=GITINGEST_INCLUDE,
+            exclude_patterns=GITINGEST_EXCLUDE,
+        )
 
     overview_path.parent.mkdir(parents=True, exist_ok=True)
     source_line = f"> Release: `{ref}`\n" if ref else f"> Pinned commit: `{PINNED_SHA}`\n"

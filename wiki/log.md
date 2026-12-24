@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-24 — First refresh failed on GitHub's new token format; version 1 is published
+
+- **Published:** May's corpus is version 1 (`corpus-2026-05-14`, 4,241 chunks) in the private bucket; the founder ran it.
+- **Failed:** the first refresh stopped in `build` after 8 minutes, before any model call (#142). `gitingest` 0.3.1 reads `GITHUB_TOKEN` even for a local folder and accepts only 40-character tokens; GitHub's [newer installation tokens](https://github.blog/changelog/2026-10-02-stateless-github-app-installation-tokens-rolled-out/) are about 520.
+- **Fixed:** `write_overview` hides the variable while `gitingest` runs, then puts it back (`corpus/sources/template.py`). The offline test ran the real package but set no token, so it could not see this; it now runs with and without one.
+- **Pages:** [[corpus-refresh]], [[component-architecture]], [[testing-strategy]].
+
+---
+
 ## 2026-12-24 — Corpus refresh Part 4: the code for the first version
 
 - **Added:** `--bootstrap` (`corpus/stages/publish.py`), `clean_partial_bootstrap` (`corpus/store.py`), `evaluations/bootstrap_scores.json`, `tests/corpus/test_bootstrap.py`. Nothing is published yet: the founder types the storage key for that.

@@ -7,6 +7,7 @@ fixtures under ``fixtures/may/``. Nothing here touches the network (``tests/conf
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from types import SimpleNamespace
@@ -337,8 +338,12 @@ def test_write_overview_says_when_gitingest_is_missing(tmp_path, monkeypatch):
 
 # gitingest 0.3.1 still uses pathspec's deprecated "gitwildmatch" patterns (one warning per pattern).
 @pytest.mark.filterwarnings("ignore:GitWildMatchPattern:DeprecationWarning")
-def test_write_overview_runs_the_real_gitingest_on_a_local_folder_offline(tmp_path, monkeypatch):
+@pytest.mark.parametrize("token", [None, "ghs_" + "a.b-c_" * 60])
+def test_write_overview_runs_the_real_gitingest_on_a_local_folder_offline(tmp_path, monkeypatch, token):
     """Gitingest itself, on a tiny folder, with the network blocked.
+
+    With a token too: Gitingest checks ``GITHUB_TOKEN`` against the old 40-character format even for a
+    local folder, and GitHub Actions' token no longer fits it (the first refresh failed on this, #142).
 
     Gitingest estimates tokens with tiktoken, which downloads its encoding file on first use; the
     encoding is replaced by a fake here so the test never downloads anything.
@@ -353,6 +358,10 @@ def test_write_overview_runs_the_real_gitingest_on_a_local_folder_offline(tmp_pa
     fake_encoding = SimpleNamespace(encode=lambda text, **kwargs: text.split())
     monkeypatch.setattr(socket.socket, "connect", no_network)
     monkeypatch.setattr(formatter.tiktoken, "get_encoding", lambda name: fake_encoding)
+    if token is None:
+        monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_TOKEN", token)
     clone = tmp_path / "clone"
     (clone / "backend" / "app").mkdir(parents=True)
     (clone / "backend" / "app" / "main.py").write_text("app = 'kept'\n")
@@ -363,6 +372,21 @@ def test_write_overview_runs_the_real_gitingest_on_a_local_folder_offline(tmp_pa
     text = target.read_text()
     assert "## File Tree" in text and "main.py" in text and "app = 'kept'" in text
     assert "frontend" not in text.split("## File Tree", 1)[1]  # excluded by GITINGEST_EXCLUDE
+    assert os.environ.get("GITHUB_TOKEN") == token  # put back for the later stages
+
+
+def test_write_overview_puts_the_token_back_when_gitingest_fails(tmp_path, monkeypatch):
+    seen = []
+
+    def failing_ingest(path, **kw):
+        seen.append(os.environ.get("GITHUB_TOKEN"))
+        raise OSError("disk full")
+
+    monkeypatch.setenv("GITHUB_TOKEN", "a-token")
+    monkeypatch.setattr(template, "_load_ingest", lambda: failing_ingest)
+    with pytest.raises(OSError, match="disk full"):
+        template.write_overview(tmp_path, tmp_path / "o.md")
+    assert seen == [None] and os.environ["GITHUB_TOKEN"] == "a-token"
 
 
 def test_load_ingest_returns_the_gitingest_function(monkeypatch):

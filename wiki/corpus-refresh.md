@@ -69,7 +69,7 @@ Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing
 
 Two files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**). Neither
 is scheduled: the founder adds the monthly `cron` line after the server updater (Part 5) and the daily status check.
-**Do not start the refresh before Part 4** has published May's corpus: it needs a version to compare with.
+The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026.
 
 **Corpus refresh** (`corpus-refresh.yml`; the `force` box is `--force`):
 
