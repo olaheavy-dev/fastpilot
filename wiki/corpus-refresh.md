@@ -107,7 +107,7 @@ uv run --frozen python -m corpus.refresh [flags]
 | `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. The command line refuses it with `--publish`, when `GITHUB_ACTIONS=true`, and as an abbreviation (`--bootstrap-b`). Publish also refuses a run made with it (`bootstrap-decision`), so a later `--stage publish --publish` on the same run cannot publish it. |
 | `--rollback <tag>` | Mark one version `rolled-back` in `index.json` (needs the write token). Touches no file. Refuses an unknown tag or the only `published` version. |
 | `--bootstrap` | Publish May's corpus as the first version (see "The first version" below). A dry run unless `--publish` is given. Needs `--snapshot`, `--documents`, `--sources` and `--scores`. |
-| `--clean-partial` | With `--bootstrap` only: first delete a half-uploaded `corpus/corpus-2026-05-14/`. Refused once `index.json` lists it. |
+| `--clean-partial` | With `--bootstrap` only: first delete a half-uploaded `corpus/corpus-2026-05-14/`. Refused once `index.json` lists a version. It first writes an empty `index.json`, so an upload still under way can no longer finish. |
 | `--report-failure` | Open or update the one failure issue and copy the manifests to `runs/<run-id>/`. |
 | `--work-dir <path>` | Where manifests and build output go (default `.corpus-work`). |
 | `--run-id <id>` | Default `$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`, else `local-<UTC timestamp>`. |
@@ -127,12 +127,11 @@ against it. It checks every input and builds every file before it touches the bu
 | `documents-mismatch` | The processed folders do not hold exactly the documents of May's `documents.jsonl`, each text under its own page. |
 | `golden-mismatch` | The golden file is not the one the scores used (set `FASTPILOT_GOLDEN_FULL`), or cites a page May lacks. |
 | `scores-incomplete`, `settings-mismatch` | The `--scores` file lacks a score or count, or today's backend could not query the index. |
-| `already-published` | `index.json` exists already: the bootstrap is the first version or nothing. |
+| `already-published` | `index.json` lists a version already: the bootstrap is the first version or nothing. |
 | `archive-incomplete` | The sources archive, extracted again, does not give back all of May's documents. |
 | `version exists` | A crashed upload left the folder. Run again with `--clean-partial` (before the bucket lock of Task 4.2 only, and only when no other bootstrap is running). |
-| `upload-gone` | Another run cleaned the folder during this upload. Nothing was listed; run again with `--clean-partial`. |
 | `upload-mismatch` | A file read back from the bucket differs from the local one. Run again with `--clean-partial`. |
-| `index-conflict` | Another writer created `index.json` during the upload. Read it before doing anything else. |
+| `index-conflict` | Another run wrote `index.json` or used `--clean-partial` meanwhile. This run listed nothing. Read `index.json` before doing anything else. |
 | `store-error` | A bucket call failed. The version may be published all the same (a lost reply): read `corpus/index.json` first, and use `--clean-partial` only if the tag is not listed. |
 
 The `--scores` file is `evaluations/bootstrap_scores.json`: the 5 Dec 2026 scores (faithfulness 0.900, coverage

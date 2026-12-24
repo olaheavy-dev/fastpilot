@@ -663,14 +663,13 @@ def bootstrap(
     if store is None:
         return Manifest(stage=BOOTSTRAP, run_id=cfg.run_id, status="ok", counts=counts, details=details)
     try:
-        if store.read_index()[1] is not None:  # the bootstrap is the first version or nothing
+        listed, etag = store.read_index()
+        if listed.versions:  # the bootstrap is the first version or nothing
             return failed("already-published")
         if clean_partial:
-            store.clean_partial_bootstrap()
+            etag = store.clean_partial_bootstrap()
         store.upload(cfg.bootstrap_tag, files, run_id=cfg.run_id)
-        if not store.holds_upload(cfg.bootstrap_tag, files, run_id=cfg.run_id):
-            return failed("upload-gone")  # another run's --clean-partial: never list a folder without its files
-        store.write_index(idx, if_match=None)
+        store.write_index(idx, if_match=etag)  # a conflict when another run cleaned the folder meanwhile
     except VersionExists:
         return failed("version exists")
     except UploadMismatch:

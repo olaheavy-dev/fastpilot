@@ -21,7 +21,7 @@ from corpus.config import BOOTSTRAP_TAG, RefreshConfig
 from corpus.schema import Scores
 from corpus.stages import check_changes, decide, evaluate, publish
 from corpus.stages.index import settings_migration, snapshot_name
-from corpus.store import INDEX_KEY, FakeStore, StoreError
+from corpus.store import INDEX_KEY, FakeStore, IndexConflict, StoreError
 from evaluations import golden as golden_module
 from evaluations.golden import Golden
 
@@ -304,26 +304,47 @@ def test_bootstrap_retry_after_partial_upload(tmp_path, inputs):
 def test_clean_partial_refuses_a_listed_version_by_itself(cfg, inputs):
     store = FakeStore()
     bootstrap(cfg, inputs, store)
-    with pytest.raises(ValueError, match="lists it"):
+    with pytest.raises(ValueError, match="lists a version"):
         store.clean_partial_bootstrap()
     assert store.deleted == []
 
 
-@pytest.mark.parametrize("theirs", [None, b"run-2"])
-def test_files_cleaned_by_another_run_are_never_listed(cfg, inputs, theirs):
-    """Another ``--clean-partial`` during this upload: the index must not list a folder without its files."""
+def test_a_clean_during_an_upload_stops_that_upload_from_being_listed(cfg, inputs):
+    """``index.json`` is the lock: even a clean straight before the index write makes that write a conflict."""
 
     class Cleaned(FakeStore):
-        def _verify(self, key: str, path: Path) -> None:
-            super()._verify(key, path)
-            if key.endswith("sources.tar.gz"):  # the last file of the upload
-                self.clean_partial_bootstrap()
-                if theirs:
-                    self.put(FOLDER + ".claim", theirs)
+        def write_index(self, idx, *, if_match):
+            self.clean_partial_bootstrap()  # another run's --clean-partial, in the last possible moment
+            super().write_index(idx, if_match=if_match)
 
     store = Cleaned()
-    result = bootstrap(cfg, inputs, store)
-    assert result.details["reason"] == "upload-gone" and INDEX_KEY not in store.objects
+    assert bootstrap(cfg, inputs, store).details["reason"] == "index-conflict"
+    assert store.read_index()[0].versions == []
+
+
+def test_a_second_clean_takes_the_lock_from_the_first():
+    store = FakeStore()
+    first = store.clean_partial_bootstrap()
+    second = store.clean_partial_bootstrap()
+    assert first != second == store.read_index()[1]
+    with pytest.raises(IndexConflict):
+        store.write_index(store.read_index()[0], if_match=first)
+
+
+def test_two_cleans_at_once_never_both_hold_the_lock():
+    class Racing(FakeStore):
+        raced = False
+
+        def _put_bytes(self, key, body, *, if_match, content_type=None):
+            if not self.raced:
+                self.raced = True
+                self.clean_partial_bootstrap()
+            super()._put_bytes(key, body, if_match=if_match, content_type=content_type)
+
+    store = Racing()
+    store.put(FOLDER + "report.json", b"x")
+    with pytest.raises(IndexConflict):
+        store.clean_partial_bootstrap()
 
 
 def test_clean_partial_deletes_nothing_when_an_input_is_wrong(cfg, inputs):
