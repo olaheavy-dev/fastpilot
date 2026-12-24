@@ -1,0 +1,128 @@
+{
+  "about": "Facts about May's corpus for `python -m corpus.refresh --bootstrap` (Task 4.1). The scores repeat eval_results/production_parity.json and agent_eval.json (5 Dec 2026, one ask per question). That run did not record its backend image, and the Qdrant version that built the index is not known.",
+  "snapshot_sha256": "762a64025d31d898f2c20b41dc243490e54e1b36349e78f27193fd37d019b88f",
+  "chunks": 4241,
+  "documents": 514,
+  "index_settings": {
+    "collection": "rag_accelerator_capstone_final",
+    "voyage_embed_model": "voyage-4-lite",
+    "voyage_dimension": 2048,
+    "sparse_model": "Qdrant/bm25",
+    "fastembed_version": "0.8.0",
+    "dense": "text-dense",
+    "sparse": "text-sparse",
+    "chunker_version": "1",
+    "qdrant_version": "unknown"
+  },
+  "scores": {
+    "model": "gemini-3.8-flash",
+    "fallback_model": "gemini-3.5-flash-lite",
+    "judge_model": "gemini-3.8-flash",
+    "voyage_embed_model": "voyage-4-lite",
+    "rerank_model": "rerank-2.5",
+    "backend_image": "unrecorded",
+    "golden_sha256": "2d232b6f75b246c98195d4fe48fb5f546561956bea0558c656f50501bc93607b",
+    "per_question": {
+      "Q1": {
+        "faithfulness": 1.0,
+        "coverage": 0.8519,
+        "completeness": 1.0
+      },
+      "Q2": {
+        "faithfulness": 0.933,
+        "coverage": 0.9655,
+        "completeness": 0.875
+      },
+      "Q3": {
+        "faithfulness": 0.833,
+        "coverage": 1.0,
+        "completeness": 1.0
+      },
+      "Q4": {
+        "faithfulness": 0.812,
+        "coverage": 1.0,
+        "completeness": 0.444
+      },
+      "Q5": {
+        "faithfulness": 0.9,
+        "coverage": 0.9231,
+        "completeness": 0.571
+      },
+      "Q6": {
+        "faithfulness": 0.944,
+        "coverage": 0.9677,
+        "completeness": 0.692
+      },
+      "Q7": {
+        "faithfulness": 1.0,
+        "coverage": 0.9268,
+        "completeness": 0.167
+      },
+      "Q8": {
+        "faithfulness": 0.941,
+        "coverage": 0.8125,
+        "completeness": 0.2
+      },
+      "Q9": {
+        "faithfulness": 1.0,
+        "coverage": 0.963,
+        "completeness": 0.875
+      },
+      "Q10": {
+        "faithfulness": 0.842,
+        "coverage": 0.8571,
+        "completeness": 0.75
+      },
+      "Q11": {
+        "faithfulness": 0.895,
+        "coverage": 0.9524,
+        "completeness": 0.857
+      },
+      "Q12": {
+        "faithfulness": 0.7,
+        "coverage": 1.0,
+        "completeness": 1.0
+      },
+      "agent:path_param": {
+        "success": 1.0,
+        "first_attempt": 1.0
+      },
+      "agent:query_param": {
+        "success": 1.0,
+        "first_attempt": 1.0
+      },
+      "agent:pydantic_validation": {
+        "success": 1.0,
+        "first_attempt": 1.0
+      },
+      "agent:depends": {
+        "success": 1.0,
+        "first_attempt": 1.0
+      },
+      "agent:status_code": {
+        "success": 1.0,
+        "first_attempt": 1.0
+      },
+      "agent:headers": {
+        "success": 1.0,
+        "first_attempt": 0.0
+      },
+      "agent:error_handler": {
+        "success": 1.0,
+        "first_attempt": 1.0
+      },
+      "agent:response_model": {
+        "success": 1.0,
+        "first_attempt": 0.0
+      },
+      "agent:background_task": {
+        "success": 1.0,
+        "first_attempt": 1.0
+      },
+      "agent:form_data": {
+        "success": 0.0,
+        "first_attempt": 0.0
+      }
+    }
+  }
+}

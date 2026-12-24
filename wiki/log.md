@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-24 — Corpus refresh Part 4: the code for the first version
+
+- **Added:** `--bootstrap` (`corpus/stages/publish.py`), `clean_partial_bootstrap` (`corpus/store.py`), `evaluations/bootstrap_scores.json`, `tests/corpus/test_bootstrap.py`. Nothing is published yet: the founder types the storage key for that.
+- **Scores:** the 5 Dec results are recorded, so the $0.90 rescoring is not needed. They used the current golden file, judge and models, and the first refresh rescores May's snapshot anyway (chunker 1 to 2).
+- **Rehearsed** on the real files without a key: 514 documents identical to May's record, snapshot hash as recorded, 300 threads.
+- **Pages:** [[corpus-refresh]] (new "The first version" section).
+
+---
+
 ## 2026-12-24 — Corpus refresh Part 3: the refresh and rollback workflows
 
 - **Added:** `corpus-refresh.yml` and `corpus-rollback.yml` (started by hand, not scheduled), `corpus/golden_file.py`, `tests/test_workflows.py`. The refresh writes `decision` (`no-change`, `publish`, `fail`) for the workflow; publish runs only on `publish`.

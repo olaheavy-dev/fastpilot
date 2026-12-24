@@ -106,6 +106,8 @@ uv run --frozen python -m corpus.refresh [flags]
 | `--publish` | Really publish. Without it, publish only writes `<work-dir>/publish/report.json`. |
 | `--bootstrap-baseline` | **Local only.** With nothing published yet, takes every golden question as valid (no judge call) and gates on the floors alone. It does nothing when a published baseline exists. Never use it in a workflow; a test guards that. The command line refuses it with `--publish`, when `GITHUB_ACTIONS=true`, and as an abbreviation (`--bootstrap-b`). Publish also refuses a run made with it (`bootstrap-decision`), so a later `--stage publish --publish` on the same run cannot publish it. |
 | `--rollback <tag>` | Mark one version `rolled-back` in `index.json` (needs the write token). Touches no file. Refuses an unknown tag or the only `published` version. |
+| `--bootstrap` | Publish May's corpus as the first version (see "The first version" below). A dry run unless `--publish` is given. Needs `--snapshot`, `--documents`, `--sources` and `--scores`. |
+| `--clean-partial` | With `--bootstrap` only: first delete a half-uploaded `corpus/corpus-2026-05-14/`. Refused once `index.json` lists it. |
 | `--report-failure` | Open or update the one failure issue and copy the manifests to `runs/<run-id>/`. |
 | `--work-dir <path>` | Where manifests and build output go (default `.corpus-work`). |
 | `--run-id <id>` | Default `$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`, else `local-<UTC timestamp>`. |
@@ -113,6 +115,27 @@ uv run --frozen python -m corpus.refresh [flags]
 Exit codes: 0 when every stage is `ok` or the run ends `no-change`; 1 when a stage fails;
 2 for a usage error or a stage that is not built; 130 when interrupted. A stage failure prints only the stage name
 and an error type or reason code to the console.
+
+### The first version (`--bootstrap`, once)
+
+`--bootstrap` publishes the corpus production already runs as `corpus-2026-05-14`, `seq` 1. Later refreshes compare
+against it. It checks every input before it touches the bucket, and refuses with one reason code:
+
+| Reason | Meaning |
+|---|---|
+| `snapshot-changed` | The snapshot's SHA-256 is not the recorded one (`762a6402…`). |
+| `documents-mismatch` | The processed folders do not hold exactly the texts of May's `documents.jsonl`. |
+| `golden-mismatch` | The golden file is not the one the scores used (set `FASTPILOT_GOLDEN_FULL`), or cites a page May lacks. |
+| `scores-incomplete`, `settings-mismatch` | The `--scores` file lacks a score or count, or today's backend could not query the index. |
+| `already-published` | `index.json` exists already: the bootstrap is the first version or nothing. |
+| `version exists` | A crashed upload left the folder. Run again with `--clean-partial` (before the bucket lock of Task 4.2 only). |
+
+The `--scores` file is `evaluations/bootstrap_scores.json`: the 5 Dec 2026 scores (faithfulness 0.900, coverage
+0.935, Agent 9 of 10; one ask per question), the snapshot's hash, the counts and the index settings. They are a
+record only. The chunker changed from version 1 to 2, so the first refresh scores May's snapshot again itself.
+Two values were never recorded and say so: `backend_image` is `unrecorded` and `qdrant_version` is `unknown`.
+Only pages that a rule places get a category; the others count as `uncategorised`, and the first refresh
+re-baselines the shares.
 
 ### Environment (names only; never paste values into issues, logs or chat)
 
@@ -183,7 +206,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 **Open gaps (not solved by the code today).**
 - There is no supported command for step 5. `--bootstrap-baseline` does not help: it applies only when no version is published, and a published baseline is never waived. A founder decision and a small change (Part 4 or 5) are needed before the first query-compatibility change.
 - `backend_image` is recorded but a change of it alone does not trigger a rescore.
-- Part 4 is the intended route for a first version (`--bootstrap-baseline` with `--publish` is now refused in code).
+- A first version is published with `--bootstrap` (Part 4), never with `--bootstrap-baseline` (refused with `--publish`).
 
 ## Monthly checklist (founder)
 

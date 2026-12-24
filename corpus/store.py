@@ -221,6 +221,20 @@ class _Store:
         if claims:
             self._delete_keys(claims)
 
+    def clean_partial_bootstrap(self) -> None:
+        """Delete a half-uploaded bootstrap folder: the one exception to "never the bootstrap version" (#34).
+
+        Its tag is fixed, so a retry cannot move to ``.2``. Refuses as soon as ``index.json`` lists the tag. After
+        Task 4.2's bucket lock R2 itself refuses the delete.
+        """
+        if any(v.tag == BOOTSTRAP_TAG for v in self.read_index()[0].versions):
+            raise ValueError("refusing to delete the bootstrap version: index.json lists it")
+        keys = self._list_keys(BOOTSTRAP_PREFIX)
+        claim = BOOTSTRAP_PREFIX + CLAIM_NAME
+        for group in ([k for k in keys if k != claim], [k for k in keys if k == claim]):  # ``.claim`` last
+            if group:
+                self._delete_keys(group)
+
     # A conditional write whose response was lost is retried by the SDK (``max_attempts``); the retry then
     # meets its own object and gets a 412. Before reporting a conflict, read the key: if it holds exactly what
     # this writer sent, the write succeeded. Anything else is still a conflict.
