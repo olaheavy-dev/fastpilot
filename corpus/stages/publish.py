@@ -41,6 +41,7 @@ import json
 import os
 import sys
 import tarfile
+import tempfile
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import replace
@@ -52,7 +53,7 @@ from app.components.vector_names import index_settings, query_compat
 from app.config import get_settings
 from corpus import manifest as manifests
 from corpus import previous as previous_module
-from corpus.build import load_documents
+from corpus.build import SUBFOLDERS, load_documents
 from corpus.categorise import THREAD_SOURCES, categorise
 from corpus.config import RefreshConfig
 from corpus.issues import (
@@ -80,6 +81,7 @@ from corpus.schema import (
     latest_published,
     next_seq,
     next_tag,
+    parse_index,
 )
 from corpus.stages import decide
 from corpus.stages.index import snapshot_name
@@ -111,7 +113,7 @@ def publish_dir(cfg: RefreshConfig) -> Path:
 
 
 def open_write_store() -> CorpusStore:
-    """The bucket with the read-and-write keys; only publish, rollback and the failure step use them."""
+    """The bucket with the read-and-write keys; only publish, bootstrap, rollback and the failure step use them."""
     names = ("R2_ENDPOINT", "R2_WRITE_ACCESS_KEY_ID", "R2_WRITE_SECRET_ACCESS_KEY")
     missing = [name for name in names if not os.environ.get(name)]
     if missing:
@@ -518,6 +520,31 @@ def _same_documents(docs: list[Any], recorded: Path) -> bool:
     return texts == Counter(d.meta["content_sha256"] for d in docs)
 
 
+def _tar_sources(sources_dir: Path, target: Path) -> Path:
+    """The three processed source folders. Links are followed: May's ``fastapi-docs`` is a symbolic link, and an
+    archive that held only the link would have no pages in it."""
+    with tarfile.open(target, "w:gz", dereference=True) as archive:
+        for name in SUBFOLDERS:
+            archive.add(sources_dir / name, arcname=f"sources/{name}")
+    return target
+
+
+def _restores(archive_path: Path, docs: list[Any], scratch_root: Path) -> bool:
+    """True when the archive, extracted safely, gives back exactly ``docs`` (paths and texts)."""
+
+    def hashes(found: list[Any]) -> dict[str, str]:
+        return {d.meta["file_path"]: d.meta["content_sha256"] for d in found}
+
+    with tempfile.TemporaryDirectory(prefix="restore-", dir=scratch_root) as scratch:
+        try:
+            with tarfile.open(archive_path) as archive:
+                archive.extractall(scratch, filter="data")
+            restored = load_documents(Path(scratch) / "sources", require_all_sources=True)
+        except (tarfile.TarError, FileNotFoundError, ValueError):
+            return False
+        return hashes(restored) == hashes(docs)
+
+
 def bootstrap(
     cfg: RefreshConfig,
     *,
@@ -531,7 +558,8 @@ def bootstrap(
 ) -> Manifest:
     """Publish the corpus production already runs as the first version, ``cfg.bootstrap_tag`` (Task 4.1).
 
-    Every input is checked before the bucket is touched, and ``store=None`` stops there (a dry run). ``scores`` is
+    Every input is checked and every file built before the bucket is touched; ``store=None`` stops there (a dry
+    run). The sources archive is extracted and compared too, because the version is locked for good. ``scores`` is
     the facts file: the recorded scores, the snapshot's hash, the counts and the index settings. The scores are a
     record, not a yardstick: the chunker changed since May, so the first refresh rescores this snapshot itself.
 
@@ -607,14 +635,11 @@ def bootstrap(
     report_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     counts = {"chunks": facts["chunks"], "documents": len(docs)}
     details = {"tag": cfg.bootstrap_tag, "seq": 1, "dry_run": store is None}
-    if store is None:
-        return Manifest(stage=BOOTSTRAP, run_id=cfg.run_id, status="ok", counts=counts, details=details)
-
     files = {
         name: snapshot,
         sha_file.name: sha_file,
         documents_file.name: documents_file,
-        SOURCES_NAME: _tar(sources_dir, out / SOURCES_NAME, "sources"),
+        SOURCES_NAME: _tar_sources(sources_dir, out / SOURCES_NAME),
         MANIFESTS_NAME: _tar(scores, out / MANIFESTS_NAME, "manifests/bootstrap-scores.json"),
         REPORT_NAME: report_path,
     }
@@ -623,13 +648,21 @@ def bootstrap(
         snapshot_bytes=size, index_settings=facts["index_settings"],
         qdrant_version=facts["index_settings"]["qdrant_version"], backend_image=recorded.backend_image, bootstrap=True,
     )  # fmt: skip
+    idx = Index(SCHEMA_VERSION, [entry])
+    parse_index(idx.to_json())  # raises on an entry the readers would refuse
+    if not _restores(files[SOURCES_NAME], docs, out):
+        return failed("archive-incomplete")
+    if store is None:
+        return Manifest(stage=BOOTSTRAP, run_id=cfg.run_id, status="ok", counts=counts, details=details)
     try:
         if store.read_index()[1] is not None:  # the bootstrap is the first version or nothing
             return failed("already-published")
         if clean_partial:
             store.clean_partial_bootstrap()
         store.upload(cfg.bootstrap_tag, files, run_id=cfg.run_id)
-        store.write_index(Index(SCHEMA_VERSION, [entry]), if_match=None)
+        if not store.holds_upload(cfg.bootstrap_tag, files, run_id=cfg.run_id):
+            return failed("upload-gone")  # another run's --clean-partial: never list a folder without its files
+        store.write_index(idx, if_match=None)
     except VersionExists:
         return failed("version exists")
     except UploadMismatch:

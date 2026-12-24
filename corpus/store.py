@@ -26,7 +26,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -37,7 +37,7 @@ from corpus.schema import SCHEMA_VERSION, TAG_RE, Index, parse_index
 INDEX_KEY = "corpus/index.json"
 CORPUS_PREFIX = "corpus/"
 CLAIM_NAME = ".claim"
-BOOTSTRAP_PREFIX = f"{CORPUS_PREFIX}{BOOTSTRAP_TAG}/"  # never deleted (Global Constraints, retention)
+BOOTSTRAP_PREFIX = f"{CORPUS_PREFIX}{BOOTSTRAP_TAG}/"  # deleted only by clean_partial_bootstrap, before it is listed
 DEFAULT_BUCKET = BUCKET
 DEFAULT_PART_SIZE = 64 * 1024 * 1024  # R2 needs equal parts of at least 5 MiB (except the last)
 _READ_CHUNK = 1024 * 1024
@@ -234,6 +234,12 @@ class _Store:
         for group in ([k for k in keys if k != claim], [k for k in keys if k == claim]):  # ``.claim`` last
             if group:
                 self._delete_keys(group)
+
+    def holds_upload(self, tag: str, names: Iterable[str], *, run_id: str) -> bool:
+        """True while ``corpus/<tag>/`` is still claimed by ``run_id`` and holds every file in ``names``."""
+        folder = f"{CORPUS_PREFIX}{tag}/"
+        present = set(self._list_keys(folder))
+        return all(folder + n in present for n in names) and self._holds_bytes(folder + CLAIM_NAME, run_id.encode())
 
     # A conditional write whose response was lost is retried by the SDK (``max_attempts``); the retry then
     # meets its own object and gets a 412. Before reporting a conflict, read the key: if it holds exactly what

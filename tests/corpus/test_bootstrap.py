@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import corpus.refresh as refresh
+from app.components.vector_names import index_settings
 from app.config import get_settings
 from corpus import previous as previous_module
 from corpus.build import load_documents, write_documents_jsonl
@@ -75,6 +76,9 @@ def inputs(tmp_path: Path, processed: Path) -> dict[str, Path]:
     snapshot.write_bytes(SNAPSHOT)
     sources = tmp_path / "sources"
     shutil.copytree(processed, sources)
+    # as on the Mac: the docs folder is a symbolic link to another project's folder
+    (sources / "fastapi-docs").rename(tmp_path / "docs-elsewhere")
+    (sources / "fastapi-docs").symlink_to(tmp_path / "docs-elsewhere")
     docs = load_documents(sources, require_all_sources=True)
     documents = tmp_path / "documents.jsonl"
     write_documents_jsonl(docs, documents)
@@ -139,22 +143,57 @@ def test_first_refresh_after_the_bootstrap_builds_and_rescores_it(cfg, inputs):
     pages = {k: v for k, v in previous.doc_hashes.items() if k.startswith(check_changes.DOCS_PREFIX)}
     probe = check_changes.FixtureProbe(docs=pages, template=previous.template_ref)
     assert check_changes.run(cfg, previous, probe, today=date(2026, 12, 24)).details["triggers"] == ["age"]
-    s = get_settings()
-    current = {**SETTINGS, "collection": s.qdrant_collection, "chunker_version": "2"}
-    assert settings_migration(previous, current)
-    assert "settings-migration" in evaluate.rescore_reasons(previous, GOLDEN, ["Q1"], ["agent:t0"], migration=True)
+    current = index_settings(get_settings(), "1.18.3")
+    migration = settings_migration(previous, current)
+    assert evaluate.rescore_reasons(previous, GOLDEN, ["Q1"], ["agent:t0"], migration=migration)[0] == (
+        "settings-migration"
+    )
+
+    class Qdrant:
+        def restore(self, collection: str, path: Path) -> None:
+            self.restored = (collection, path.read_bytes())
+
+    class Backends:
+        fingerprint = current
+
+        def collection(self, which: str) -> str:
+            return f"{current['collection']}_{which}"
+
+    qdrant = Qdrant()
+    evaluate._Previous(cfg, previous, Backends(), store, qdrant).ensure()  # downloads by name, checks the hash
+    assert qdrant.restored == (f"{current['collection']}_prev", SNAPSHOT)
 
 
-def test_archives_hold_the_sources_and_the_scores_file(cfg, inputs):
+def test_the_sources_archive_restores_every_document(cfg, inputs, tmp_path):
+    store = FakeStore()
+    (inputs["sources_dir"] / "documents.jsonl").write_text("{}")  # May's folder holds the full text here too
+    bootstrap(cfg, inputs, store)
+    out = tmp_path / "restored"
+    with tarfile.open(fileobj=io.BytesIO(store.objects[FOLDER + "sources.tar.gz"])) as archive:
+        archive.extractall(out, filter="data")
+    assert {p.name for p in (out / "sources").iterdir()} == {"fastapi-docs", "fastapi-template", "github"}
+
+    def hashes(folder: Path) -> dict[str, str]:
+        return {d.meta["file_path"]: d.meta["content_sha256"] for d in load_documents(folder, require_all_sources=True)}
+
+    assert hashes(out / "sources") == hashes(inputs["sources_dir"])
+
+
+def test_the_manifests_archive_holds_the_scores_file(cfg, inputs):
     store = FakeStore()
     bootstrap(cfg, inputs, store)
+    with tarfile.open(fileobj=io.BytesIO(store.objects[FOLDER + "manifests.tar.gz"])) as archive:
+        kept = archive.extractfile("manifests/bootstrap-scores.json").read()
+    assert kept == inputs["scores"].read_bytes()
 
-    def names(name: str) -> set[str]:
-        with tarfile.open(fileobj=io.BytesIO(store.objects[FOLDER + name])) as archive:
-            return set(archive.getnames())
 
-    assert "sources/github/manifest.jsonl" in names("sources.tar.gz")
-    assert "manifests/bootstrap-scores.json" in names("manifests.tar.gz")
+@pytest.mark.parametrize("target", [None, "store"])
+def test_an_archive_that_does_not_restore_is_refused(cfg, inputs, monkeypatch, target):
+    """The archive is locked for good, so a dry run checks it too."""
+    monkeypatch.setattr(publish, "SUBFOLDERS", ("fastapi-template", "github"))
+    store = FakeStore() if target else None
+    result = bootstrap(cfg, inputs, store)
+    assert result.details["reason"] == "archive-incomplete" and not (store and store.objects)
 
 
 def test_documents_lines_hold_no_text(cfg, inputs):
@@ -168,7 +207,10 @@ def test_documents_lines_hold_no_text(cfg, inputs):
 def test_dry_run_checks_everything_and_touches_no_bucket(cfg, inputs):
     result = bootstrap(cfg, inputs, None)
     assert result.status == "ok" and result.details["dry_run"] is True
-    assert (cfg.work_dir / "bootstrap" / "report.json").exists()
+    name = snapshot_name(SETTINGS["collection"])
+    assert {p.name for p in (cfg.work_dir / "bootstrap").iterdir()} == {
+        f"{name}.sha256", "documents.jsonl", "sources.tar.gz", "manifests.tar.gz", "report.json",
+    }  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -246,6 +288,32 @@ def test_bootstrap_retry_after_partial_upload(tmp_path, inputs):
     assert bootstrap(config("run-3"), inputs, store, clean_partial=True).status == "ok"
     assert store.objects[FOLDER + ".claim"] == b"run-3"
     assert store.deleted and all(key.startswith(FOLDER) for key in store.deleted)
+    assert store.deleted[-1] == FOLDER + ".claim"  # last, so an interrupted clean still looks claimed
+
+
+def test_clean_partial_refuses_a_listed_version_by_itself(cfg, inputs):
+    store = FakeStore()
+    bootstrap(cfg, inputs, store)
+    with pytest.raises(ValueError, match="lists it"):
+        store.clean_partial_bootstrap()
+    assert store.deleted == []
+
+
+@pytest.mark.parametrize("theirs", [None, b"run-2"])
+def test_files_cleaned_by_another_run_are_never_listed(cfg, inputs, theirs):
+    """Another ``--clean-partial`` during this upload: the index must not list a folder without its files."""
+
+    class Cleaned(FakeStore):
+        def _verify(self, key: str, path: Path) -> None:
+            super()._verify(key, path)
+            if key.endswith("sources.tar.gz"):  # the last file of the upload
+                self.clean_partial_bootstrap()
+                if theirs:
+                    self.put(FOLDER + ".claim", theirs)
+
+    store = Cleaned()
+    result = bootstrap(cfg, inputs, store)
+    assert result.details["reason"] == "upload-gone" and INDEX_KEY not in store.objects
 
 
 def test_clean_partial_deletes_nothing_when_an_input_is_wrong(cfg, inputs):
@@ -307,6 +375,9 @@ def test_committed_facts_are_the_5_december_results():
     assert means == pytest.approx({"faithfulness": 0.900, "coverage": 0.935, "agent_success": 0.9}, abs=1e-6)
     assert (scores.model, scores.judge_model) == ("gemini-3.8-flash", "gemini-3.8-flash")
     assert len(scores.per_question) == 12 + 10
+    assert scores.per_question["Q1"] == {"faithfulness": 1.0, "coverage": 0.8519, "completeness": 1.0}
+    pinned = json.dumps(scores.per_question, sort_keys=True).encode()
+    assert hashlib.sha256(pinned).hexdigest() == "3f0808e49af569746405564f490bdef501eea1297a05892f13c98dad8cbdf396"
     assert (recorded["chunks"], recorded["documents"]) == (4241, 514)
     assert recorded["snapshot_sha256"].startswith("762a6402")
     assert recorded["index_settings"]["chunker_version"] == "1"

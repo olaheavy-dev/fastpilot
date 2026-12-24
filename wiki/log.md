@@ -9,7 +9,8 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 - **Added:** `--bootstrap` (`corpus/stages/publish.py`), `clean_partial_bootstrap` (`corpus/store.py`), `evaluations/bootstrap_scores.json`, `tests/corpus/test_bootstrap.py`. Nothing is published yet: the founder types the storage key for that.
 - **Scores:** the 5 Dec results are recorded, so the $0.90 rescoring is not needed. They used the current golden file, judge and models, and the first refresh rescores May's snapshot anyway (chunker 1 to 2).
-- **Rehearsed** on the real files without a key: 514 documents identical to May's record, snapshot hash as recorded, 300 threads.
+- **Found in review:** May's `fastapi-docs` folder is a symbolic link, so the first version of the code would have archived the link and none of the 156 docs pages, in a version that is then locked. The first rehearsal missed it because a dry run built no archive. Now the archive follows links, is extracted and compared with the documents, and a dry run does all of that.
+- **Rehearsed again** on the real files without a key: 514 documents identical to May's record and restored from the archive, snapshot hash as recorded, 300 threads.
 - **Pages:** [[corpus-refresh]] (new "The first version" section).
 
 ---
