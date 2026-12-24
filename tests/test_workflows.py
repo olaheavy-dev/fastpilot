@@ -72,7 +72,7 @@ def check_secrets(name: str, expected: dict[str, set[str]]) -> None:
     workflow = load(name)
     assert {s.get("id"): held(s) for s in steps(workflow) if held(s)} == expected
     text = (WORKFLOWS / name).read_text(encoding="utf-8")
-    assert len(re.findall(r"secrets\.|secrets\[|toJSON\(secrets", text)) == sum(
+    assert len(re.findall(r"secrets\s*[.\[]|toJSON\(\s*secrets", text)) == sum(
         len(names - {"GITHUB_TOKEN"}) for names in expected.values()
     )
     assert text.count("github.token") == sum("GITHUB_TOKEN" in names for names in expected.values())
@@ -91,6 +91,7 @@ def check_common(name: str) -> None:
     assert all(re.search(r"@[0-9a-f]{40}$", u) for u in used)
     assert steps(workflow)[0]["with"]["persist-credentials"] is False
     for found in steps(workflow):
+        assert "continue-on-error" not in found  # a failed step must fail the run
         if "run" in found:
             assert "${{" not in found["run"]  # a value reaches a script through env only
             assert commands(found)[0] == "set -euo pipefail"
@@ -160,7 +161,6 @@ def test_publish_only_on_publish_decision():
     assert step(workflow, "report")["if"] == "failure() || cancelled()"
     for step_id in ("install", "prepare", "golden", "evaluate"):
         assert "if" not in step(workflow, step_id)
-    assert not any("continue-on-error" in s for s in steps(workflow))
 
 
 def test_qdrant_image_read_from_compose():
@@ -180,6 +180,14 @@ def test_qdrant_ports_reachable_from_containers():
     assert "-p 6333:6333" in script and "-p 6334:6334" in script  # HTTP, and gRPC for the retriever
     assert "127.0.0.1:" not in script
     assert "--memory 1g" in script
+
+
+def test_prepare_starts_qdrant_with_the_key_and_fails_when_it_is_not_ready():
+    lines = commands(step(load(REFRESH), "prepare"))
+    assert 'export QDRANT__SERVICE__API_KEY="$key"' in lines
+    assert any(line.startswith("-e QDRANT__SERVICE__API_KEY ") for line in lines)  # the docker run's own flag
+    assert 'echo "CORPUS_QDRANT_URL=http://localhost:6333" >> "$GITHUB_ENV"' in lines
+    assert lines[-1] == "exit 1"
 
 
 def test_qdrant_key_is_masked_before_it_is_stored():
@@ -221,6 +229,7 @@ def test_rollback_workflow_shape():
 
 def test_rollback_tag_is_data():
     rollback = step(load(ROLLBACK_WORKFLOW), "rollback")
+    assert "if" not in rollback
     assert rollback["env"]["ROLLBACK_TAG"] == "${{ inputs.tag }}"
     assert commands(rollback)[1:] == ['uv run --frozen python -m corpus.refresh --rollback="$ROLLBACK_TAG"']
 

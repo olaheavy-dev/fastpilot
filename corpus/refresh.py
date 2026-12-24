@@ -3,7 +3,8 @@
 Runs the nine ``STAGES`` in order. Before each stage, ``require_ok`` checks that every earlier stage has an
 ``ok`` manifest from this run; the stage then returns its own ``Manifest``, which the runner stamps with the
 timings and writes. Exit codes: 0 when every stage ran ``ok`` or one ended ``no-change`` (a quiet month ends
-green and runs nothing after it), 1 when a stage failed, 2 for a usage error or a stage that is not built.
+green and runs nothing after it), 1 when a stage failed, 2 for a usage error or a stage that is not built,
+130 when interrupted.
 
 Stage functions are registered by name (``register_stage``), so each later task adds its own; until then a
 run that needs an unregistered stage fails clearly before running anything. The special modes
@@ -38,7 +39,7 @@ __all__ = ["STAGES", "StageContext", "main", "parse_args", "register_mode", "reg
 
 DEFAULT_WORK_DIR = Path(".corpus-work")
 MODES = ("rollback", "report-failure", "bootstrap")
-EXIT_OK, EXIT_FAILED, EXIT_USAGE = 0, 1, 2
+EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_INTERRUPTED = 0, 1, 2, 130
 
 
 @dataclass(frozen=True)
@@ -223,6 +224,14 @@ def _carry_spend_forward(first: str, ctx: StageContext) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:  # no traceback: it would also print the error that was being handled
+        print("interrupted", file=sys.stderr)
+        return EXIT_INTERRUPTED
+
+
+def _main(argv: list[str] | None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     cfg = RefreshConfig(work_dir=args.work_dir, run_id=args.run_id)
     ctx = StageContext(
@@ -310,6 +319,6 @@ import corpus.stages  # noqa: E402,F401  (registers every built stage; last, as 
 
 if __name__ == "__main__":  # pragma: no cover
     # Run the importable module, not this ``__main__`` copy: the stages register into ``corpus.refresh``.
-    from corpus.refresh import main as _main
+    from corpus.refresh import main as run
 
-    sys.exit(_main())
+    sys.exit(run())

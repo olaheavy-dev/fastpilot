@@ -370,3 +370,17 @@ def test_mode_error_prints_the_type_only(tmp_path: Path, capsys: pytest.CaptureF
     out = capsys.readouterr()
     assert "mode=rollback failed: ConnectionError" in out.err
     assert "MARKER-LEAK" not in out.out + out.err
+
+
+def test_an_interrupt_prints_no_traceback(tmp_path: Path, capsys: pytest.CaptureFixture):
+    def interrupted(ctx):
+        try:
+            raise RuntimeError("MARKER-LEAK provider text")
+        except RuntimeError:
+            raise KeyboardInterrupt  # noqa: B904 (as when a cancel arrives while the judge waits to retry)
+
+    _register_all([])
+    refresh._STAGE_FUNCS["check-changes"] = interrupted
+    assert refresh.main(_argv(tmp_path)) == 130
+    out = capsys.readouterr()
+    assert "interrupted" in out.err and "MARKER-LEAK" not in out.out + out.err

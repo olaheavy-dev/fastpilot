@@ -163,7 +163,8 @@ def _load_language(grammar: str) -> Any | None:
         return Language(getattr(module, function_name)())
     except Exception as exc:
         logger.warning(
-            "Grammar %s (%s) is not available, %s code is split by lines: %s", grammar, module_name, grammar, exc
+            "Grammar %s (%s) is not available, %s code is split by lines: %s",
+            grammar, module_name, grammar, type(exc).__name__,
         )
         return None
 
@@ -394,7 +395,7 @@ class ASTCodeChunker:
                 root = parser.parse(source.data).root_node
                 return [[s, s, e] for s, e in self._tree_spans(root, source)]
             except Exception as exc:
-                logger.warning("AST parsing failed (%s), splitting by lines instead: %s", grammar, exc)
+                logger.warning("AST parsing failed (%s), splitting by lines instead: %s", grammar, type(exc).__name__)
         lines = self._line_spans(source, 0, len(source))
         overlap = int(self.code_chunk_size * self.overlap_percentage)
         return _pack_with_overlap(lines, self.code_chunk_size, overlap, source.size)

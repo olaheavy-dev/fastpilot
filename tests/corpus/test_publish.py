@@ -649,6 +649,18 @@ def test_failure_report_shows_decide_reason_codes(cfg):
     assert "floor-faithfulness" in body and "x y z" not in body
 
 
+@pytest.mark.parametrize("last, status", [("publish", "ok"), ("check-changes", "no-change")])
+def test_a_run_cancelled_after_it_finished_opens_no_failure_issue(cfg, last, status):
+    """A cancel in the seconds after a stage run ended still runs the report step: nothing failed."""
+    session = FakeSession()
+    for stage in manifests.STAGES[: manifests.STAGES.index(last)]:
+        manifests.write(Manifest(stage, cfg.run_id, "ok"), cfg.work_dir)
+    manifests.write(Manifest(last, cfg.run_id, status), cfg.work_dir)
+    result = publish.report_failure(cfg, store=FakeStore(), gh=github(session))
+    assert result.status == "ok" and result.details["nothing_failed"] is True
+    assert session.issues == []
+
+
 def _all_ok_until_publish(cfg: RefreshConfig) -> None:
     for stage in manifests.STAGES[:-1]:
         manifests.write(Manifest(stage, cfg.run_id, "ok"), cfg.work_dir)

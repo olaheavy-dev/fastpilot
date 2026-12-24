@@ -111,7 +111,7 @@ uv run --frozen python -m corpus.refresh [flags]
 | `--run-id <id>` | Default `$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT`, else `local-<UTC timestamp>`. |
 
 Exit codes: 0 when every stage is `ok` or the run ends `no-change`; 1 when a stage fails;
-2 for a usage error or a stage that is not built. A stage failure prints only the stage name
+2 for a usage error or a stage that is not built; 130 when interrupted. A stage failure prints only the stage name
 and an error type or reason code to the console.
 
 ### Environment (names only; never paste values into issues, logs or chat)

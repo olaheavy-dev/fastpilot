@@ -473,9 +473,10 @@ STEPS_BEFORE = (("PREPARE_OUTCOME", "prepare-failed"), ("GOLDEN_OUTCOME", "golde
 UNFINISHED_REASONS = frozenset({"not-finished", "store-error", "error"})
 
 
-def _failure_facts(cfg: RefreshConfig) -> tuple[str | None, list[Any], str | None]:
+def _failure_facts(cfg: RefreshConfig) -> tuple[str | None, list[Any], str | None] | None:
     """``(stage, reason codes, error type)`` of the first stage that failed, or did not finish; the stage is
-    ``None`` when a workflow step before the first stage stopped the run."""
+    ``None`` when a workflow step before the first stage stopped the run. ``None`` alone: nothing failed (a
+    run cancelled in the seconds after it had published, or had ended ``no-change``)."""
     for variable, code in STEPS_BEFORE:
         outcome = os.environ.get(variable) or "success"
         if outcome != "success":
@@ -492,12 +493,15 @@ def _failure_facts(cfg: RefreshConfig) -> tuple[str | None, list[Any], str | Non
             return stage, reasons, found.details.get("error_type")
         if found.status == "no-change":
             break
-    return "unknown", ["unknown"], None
+    return None
 
 
 def report_failure(cfg: RefreshConfig, *, store: Store | None, gh: GitHubIssues) -> Manifest:
     """Open or update the failure issue, and copy the manifests to the private bucket. Each is tried on its own."""
-    stage, reasons, error_type = _failure_facts(cfg)
+    facts = _failure_facts(cfg)
+    if facts is None:
+        return Manifest(stage="report-failure", run_id=cfg.run_id, status="ok", details={"nothing_failed": True})
+    stage, reasons, error_type = facts
     body = failure_body(
         stage=stage, reasons=reasons, error_type=error_type, run_id=cfg.run_id, repo=gh.repo, stages=STAGES,
         publish_unfinished=stage == STAGE and any(r in UNFINISHED_REASONS for r in reasons if isinstance(r, str)),
