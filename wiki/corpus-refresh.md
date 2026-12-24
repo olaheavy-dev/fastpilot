@@ -197,7 +197,7 @@ re-baselines the shares.
   - `baseline-moved`: publish found a newer `published` version than the pinned one.
   - `already-published`: the newest entry already has this run's snapshot hash (a rerun after the index write).
   - `settings-migration`: a query-compatibility field differs from the baseline (see below).
-  - `budget`: a spend limit was crossed (Gemini calls, Gemini dollars or Voyage tokens; the defaults in `corpus/config.py` are placeholders until the measured run).
+  - `budget`: a spend limit was crossed (Gemini calls, Gemini dollars or Voyage tokens; the limits are in `corpus/config.py`).
   - `bootstrap-decision`: publish found a golden-health or decide manifest made with `--bootstrap-baseline` (local only, never published).
   - `docs-unavailable`: fetch could not load some docs pages: an answer other than 200, 404 or 410 (server errors, rate limits and network errors after three tries). The manifest counts them in `docs_pages_unavailable`. Run again later.
   - `evaluation contaminated`: an answer or Agent task hit a rate limit, used the fallback model, had no contexts, came from the wrong collection, or its request failed (a 5xx or a dropped connection; the Agent from 8 Dec 2026, #114), and a second ask did the same.
@@ -310,9 +310,10 @@ faithfulness floor to 0.80 and opened #109 to make the scores steadier before Pa
 | Corpus | 524 documents (154 docs pages, 70 template files, 200 issues, 100 discussions), 3,121 chunks | |
 | Scores, new / May | faithfulness 0.904 / 0.881, coverage 0.944 / 0.935, Agent 0.900 / 0.900 | floors 0.80, 0.90, 0.80 |
 
-It scored both corpora, because the chunker and the golden set had changed since version 1. The score differences are
-within the judge's variation, so they show "no worse", not "better". The Gemini figure uses December's price, which
-doubles on 1 Jan 2027.
+It scored both corpora, because the chunker and the golden set had changed since version 1. The faithfulness
+difference is within the measured noise; coverage rose by 0.009, a little more than the 0.003 range of 8 Dec. This is
+one run, so read it as "no worse", not "better". The Gemini figure uses December's price, which doubles on 1 Jan 2027.
+Free disk space was not recorded.
 
 ### Score noise measured (8 Dec 2026, #109)
 
