@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-25 — Server updater built; status file mounts
+
+- **infra** (branch `phase/22-fastpilot-index-updater`): the index updater, its daily timer and installer. **Here:** `docker-compose.prod.yml` mounts the server's `corpus-status` folder read-only in the backend and the frontend; the local stack uses an empty folder instead; `tests/test_compose.py` pins it.
+- **Rehearsed on the Mac** with the real containers: install over May's index in 18 s, and a failed search check put the old index back in 15 s; after a power cut in the middle of a restore, the next run put it back too. R2 itself, systemd and amd64 are not tested yet. Nothing is live.
+- **Changed from the plan:** the search check runs in its own container (121 MB measured), not in the running backend.
+- **Pages:** [[corpus-refresh]] (the status file), [[testing-strategy]], `DEPLOY.md`, the refresh plan, the status file.
+
+---
+
 ## 2026-12-25 — Part 5 decided and measured; Pillow alert dismissed
 
 - **Alert #145** (`pillow` 13.0.0, `ImageMath`) dismissed as not used (founder: "Alert, then Part 5 (Recommended)", an option that named the dismissal). No fixed release exists yet.

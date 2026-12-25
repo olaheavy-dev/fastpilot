@@ -60,6 +60,8 @@ secrets.toml
 # Production secrets (deploy/): real env files and the Redis config are never committed
 deploy/*.env
 deploy/redis.conf
+# The local stack's stand-in for the server's corpus status folder
+deploy/corpus-status/
 
 # Demo video (#20): voice recordings, rendered audio and footage never go in git
 tools/demo/voice/
