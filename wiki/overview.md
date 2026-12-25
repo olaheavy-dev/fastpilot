@@ -23,7 +23,7 @@ example repos (the full-stack template), and GitHub issues/discussions — and *
 docs doesn't prove understanding. The only way to verify understanding is to run code,
 which means leaving the docs. FastPilot pulls retrieval + generation + a code sandbox into
 one loop so a learner can ask, watch working code get produced, and then tinker. Full
-framing — the problem, the user, and the corpus (514 docs → 4,232 chunks, 4 sources; the 23 Nov 2026 production rebuild has 4,241; the new chunker gives 3,296 on the same documents, so the first refresh re-baselines) — is in
+framing — the problem, the user, and the corpus (4 sources; production since 25 Dec 2026: 524 docs → 3,121 chunks; the original May corpus: 514 docs → 4,232 chunks, 4,241 in the 23 Nov 2026 rebuild) — is in
 the [scoping essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/scoping.md).
 
 ## Tech stack

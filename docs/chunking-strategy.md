@@ -24,7 +24,7 @@ The configuration that produced the production collection `rag_accelerator_capst
 
 **Corpus and indexing.** The corpus is **514 documents across 4 sources** — `official_docs` (156, the FastAPI documentation site), `template_repo` (58, the Full Stack FastAPI Template), `github_issue` (200), and `github_discussion` (100). The hybrid chunker writes **4,232 chunks** (avg 8.23 chunks/document, ~222 words/chunk), routed as 81 code chunks and 4,151 markdown chunks (no documents in this corpus routed to the line-based fallback — the route exists for YAML/shell/TOML but none appeared).
 
-**Rewritten chunker (5 Dec 2026).** The figures above describe the live index, built by the earlier chunker. The corpus refresh uses the rewritten chunker in `corpus/chunkers/` (chunker version 2), which behaves as described under Strategy. On the same 514 documents it writes **3,296 chunks** (about 22% fewer, mostly on the markdown route); the 34 Python files give 56 chunks.
+**Rewritten chunker (5 Dec 2026).** The figures above describe May's index, built by the earlier chunker and live until 25 Dec 2026. Production has run `corpus-2026-12-24` since then: 524 documents, 3,121 chunks, built with version 2. The corpus refresh uses the rewritten chunker in `corpus/chunkers/` (chunker version 2), which behaves as described under Strategy. On the same 514 documents it writes **3,296 chunks** (about 22% fewer, mostly on the markdown route); the 34 Python files give 56 chunks.
 
 ## Key decision
 

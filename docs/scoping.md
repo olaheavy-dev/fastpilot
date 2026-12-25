@@ -40,7 +40,8 @@ The augmentation (Agent + Playground) directly answers the *unverified-code* hal
 
 ## SCOPE — corpus boundaries (what's in, what's out)
 **In scope** — 4 sources chosen so each maps to a learning need, **514 documents → 4,232 chunks** in
-the production collection `rag_accelerator_capstone_final`:
+the production collection `rag_accelerator_capstone_final` (the May 2026 corpus; since 25 Dec 2026 production has
+524 documents, 3,121 chunks):
 
 | Source | Learning need it serves |
 |--------|-------------------------|

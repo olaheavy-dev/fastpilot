@@ -47,15 +47,21 @@ holds no API keys. Copy the `deploy/*.env.example` files and `deploy/redis.conf.
 commit them (`.gitignore` covers `deploy/*.env` and `deploy/redis.conf`). Third-party telemetry (Haystack, Opik's crash reports, Hugging Face) is forced off in code (`app/__init__.py`, #64), so the env files need no telemetry settings. The infra repository's
 `deploy-fastpilot.sh` replaces `__FASTPILOT_TAG__` with a `sha-<commit>` tag, checks the file and deploys it.
 
-**Index: recovering production means restoring the snapshot.** Production's collection is the 23 Nov 2026
-snapshot (4,241 points, built with the old chunker, SHA-256 `762a6402…`), kept on the Mac in
+**Index: recovering production means restoring a published snapshot.** Production's collection is
+`corpus-2026-12-24` (3,121 points) since 25 Dec 2026. If it is lost, the server's index updater installs the newest
+published version again. By hand, use infra's `restore-fastpilot-index.sh` with a version's snapshot from the private
+R2 bucket, or May's (4,241 points, SHA-256 `762a6402…`), kept on the Mac in
 `~/source/code/portfolio/fastpilot-index-snapshots/`. Qdrant and Redis sit on an internal network, so the
-snapshot is restored from inside: copy it into `/qdrant/snapshots/<collection>/` and call
+script restores it from inside: it copies the file into `/qdrant/snapshots/<collection>/` and calls
 `PUT /collections/<collection>/snapshots/recover` with `file://` and the checksum, from the backend container.
+Qdrant refuses this over a collection with other dense vector settings (May's and later versions differ); the script
+then deletes the live collection first. It needs the snapshot's `.sha256` file beside it, `--expect-points` with the
+version's points (the default is May's 4,241), and `--replace` over a live index. To keep an older index, first stop
+the timer (`systemctl disable --now fastpilot-index-updater.timer`), or the next run installs the newest version again.
 
 **Do not rebuild production with `scripts/07_reindex_production.py`: restore the snapshot.** A rebuild uses
-chunker version 2 and gives about 3,296 points on May's data, not 4,241. New versions reach production through
-the server's index updater (infra, `wiki/fastpilot-production.md`; built, not on the server yet on 25 Dec 2026). A rebuild is for test collections, on the Mac, into a local
+chunker version 2 and gives about 3,296 points on May's data, not the published version's points. New versions reach production through
+the server's index updater (infra, `wiki/fastpilot-production.md`; live since 25 Dec 2026). A rebuild is for test collections, on the Mac, into a local
 Qdrant. The code is in `corpus/`; `--processed-dir` is May's processed folder (it holds `fastapi-docs/`,
 `fastapi-template/` and `github/`; the script refuses a folder without them). Categories are set only with
 `--category-map <path to category_map.json>`, a local data file (May's, in the capstone repository, never

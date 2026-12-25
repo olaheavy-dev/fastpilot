@@ -11,9 +11,8 @@ sparse, ``text-dense``/``text-sparse`` named vectors) into a collection that it 
 ``file_path`` and, with ``--category-map``, ``category`` to each document's meta *before* chunking, so
 both reach every chunk.
 
-This is not how production is recovered. Production (4,241 points, the old chunker) is restored from
-its 23 Nov 2026 snapshot (see DEPLOY.md). Chunker version 2 gives about 3,296 points on May's data, so do
-not rebuild the production collection with this script before Part 4 of the corpus refresh.
+This is not how production is recovered. Production is restored from a published snapshot (see DEPLOY.md),
+never rebuilt with this script. Chunker version 2 gives about 3,296 points on May's data.
 
 Usage (from repo root, with live QDRANT/VOYAGE keys in .env). ``--processed-dir`` is the folder that
 holds ``fastapi-docs/``, ``fastapi-template/`` and ``github/`` (see ``corpus.build``); the script refuses
