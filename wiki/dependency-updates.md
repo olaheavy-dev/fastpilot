@@ -20,6 +20,8 @@ The first alert scan found 138 open alerts, all in **indirect** packages; PR #47
 - **Code that wakes up.** A package that was missing before can switch on an optional import. `truststore` did this: see `tests/test_ssl_unpatched.py`. Starlette's `TestClient` also uses `httpx2` when it is installed, so tests now use it in development and CI, while the runner image still uses `httpx`.
 - **Advisories on the project's own GitHub page.** OSV and Dependabot can miss them: `gh api repos/<owner>/<repo>/security-advisories`.
 
+If no upgrade helps and the flawed code is never used, the founder can choose to dismiss the alert with the evidence in its comment. This happened with Pillow's `ImageMath` on 25 Dec 2026 (alert #145, `docs/production-decisions.md`). Search every locked package, not only our code, and take the fixed release when it comes out.
+
 `meteorjson` is a temporary fork, maintained until 31 May 2027. Before then, check what `langsmith` uses. Its only release, 3.13.0, has three medium advisories with no fixed release (GHSA-qrww-563p-hxwh, GHSA-42ff-wvjr-wm4m and GHSA-qqhf-38q8-r27p). The backend does not load it when it starts. Take the next release once it is 7 days old.
 
 ## What the config does

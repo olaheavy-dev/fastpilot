@@ -182,3 +182,8 @@ The original text above is kept as written. Three things changed:
 
 - **Qdrant in the refresh job is started by a step, with 1 GB** ("Schedule and workflow" and stage 5 say a service container, capped at 256 MB). A service container starts before any step, so it cannot read its image from the Compose file or use a random key. Founder decision: "1 GB (Recommended)", because the job loads two corpora at once. Production keeps 256 MB.
 - **`corpus-status.yml` is built after Part 5**, because it reads a file that the server updater creates. Founder decision: "After Part 5 (Recommended)". The monthly schedule waits for it.
+
+## Change note, 25 Dec 2026 (before building Part 5)
+
+- **The updater's status file becomes public through the frontend**, at `/app/static/corpus/status.json` (Streamlit's static file serving), and not through `/health`, which is not public. Founder decision: "Through the frontend (Recommended)".
+- **The updater's S3 client is the AWS CLI container image, with `jq`** ("The S3 client it uses … is the builder's proposal"). Founder decision: "AWS CLI image + jq".

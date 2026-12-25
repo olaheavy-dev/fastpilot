@@ -2,17 +2,17 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 24 Dec 2026, night (end of session). Corpus refresh Part 4 is done: versions 1 and 2 are published and version 1 is locked. Production still runs `sha-6581f81` with May's corpus. Next: Part 5, the server updater, which first needs two answers from the founder. Dated: read the backend's memory for #133 on 26 and 30 Dec; the Gemini price doubles on 1 Jan.
+**Updated:** 25 Dec 2026. Part 5 of the corpus refresh, the server updater, is decided and measured; next is building it. Production still runs `sha-6581f81` with May's corpus. Dated: read the backend's memory for #133 on 26 and 30 Dec; the Gemini price doubles on 1 Jan.
 
 ## Start of the next session
 
 0. **Next: Part 5 of the corpus refresh**, the server updater (Task 5.1 in `docs/superpowers/plans/2026-11-24-corpus-refresh.md`), then the daily status check (Task 5.2), then you add the monthly `cron`. Until the updater is on the server, a published version does not reach the live site, although the refresh's notice issue says "The server installs it within a day".
-   - **Before building, two answers from you** (ask in a prompt window): how the server's corpus status becomes public ("Decisions waiting for the founder", below), and approval of the updater's S3 client image and `jq`. (The plan asks for both in the Part 5 pull request; asking first avoids building the wrong thing.)
-   - **Then Step 0, measure:** Qdrant's peak memory while it restores a snapshot, on a local stack, before any test or code.
-   - **Shape:** an infra pull request plus a small FastPilot one (a read-only mount for the status file), merged together. You merge both.
+   - **Your two answers (25 Dec):** the frontend serves the status file ("Through the frontend (Recommended)"), and the updater downloads with the AWS CLI image and `jq` ("AWS CLI image + jq"). Details: `docs/production-decisions.md`.
+   - **Step 0 is done (25 Dec):** Qdrant's program memory peaked at 121 MB with two copies of May's index, under its 256 MB cap (local Mac test, Qdrant alone; file cache not counted). `max_chunks` stays 6,000. Figures are in the plan, Task 5.1. **Next: Step 1**, the failing tests in infra.
+   - **After Part 5, to propose:** restore into a second collection and switch an alias, instead of replacing the live one in place (it fits in memory).
+   - **Shape:** an infra pull request plus a small FastPilot one (two read-only mounts for the status file: backend and frontend). You merge both, infra first. Then FastPilot needs a **deploy** (your go-ahead) before the updater's first run: merging alone does not add the mounts. Order: plan, Task 5.1 Step 5.
    - **The updater's first run changes the live site.** The plan first expected it to do nothing, but version 2 is now the newest, so that run installs `corpus-2026-12-24` in production. Treat it as a go-live: ask the founder, run it by hand before the timer is enabled, then check the point count (3,121) and one live answer. Plan Task 5.1 Step 5 is corrected.
    - **Part 4 is done (24 Dec):** version 1 (`corpus-2026-05-14`, May's corpus) and version 2 (`corpus-2026-12-24`, the third refresh, #146) are published in the private bucket, and version 1 is locked for good (infra#223). Version 2 is no worse than May on all three scores. Figures: `wiki/corpus-refresh.md`, "First published refresh"; what went wrong on the way: `wiki/log.md`, 24 Dec.
-   - **Infra's own docs are out of date:** they say the lock is not in force until R2 Backups Terraform has run. It has run (24 Dec: 51670704353 plan, 51670828318 apply, 51670907997 second plan). The unpushed infra branch `docs/handover-24-dec-evening` on the Mac says the same. Once it merges, correct that sentence, `wiki/backup-and-restore.md` ("once it is applied") and `wiki/plan/phase-26-sandbox-toolkit.md`.
    - **Next deploy carries one behaviour change:** the safety filter now allows "you are now making…" (#145). Production does not have it yet.
    - **Golden set:** the private file in the bucket is the corrected one of 24 Dec (Q4, Q5); the copy on the Mac is `~/.config/fastpilot/upload/golden_full.json`. Keep the 5 Dec file too: version 1's recorded scores were made with it. Suggestion, not decided: check the other template answers (Q3, Q8, Q10, Q12) against their sources, because Q4 had been wrong since it was written.
    - **Before any refresh:** check the Gemini credit, and from 1 January the price (next two items). #143 would check the keys before any spend.
@@ -29,7 +29,7 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-None (24 Dec 2026).
+None besides this file's own (25 Dec 2026).
 
 Merged on 24 Dec: #148 (first published refresh and the lock recorded); #140 (`--bootstrap`), #144 (first refresh failure) and #145 (golden-question check); #137 (corpus refresh Part 3; squash `be2d487`; Codex clean); #138 (status); #129 (Dependabot, `ruff` 0.17.6 to 0.17.7; squash `a1a4a23`; Codex clean). Dependabot ignored two rebase requests on #129, so it got an update merge, which worked because no other `uv` pull request was open.
 
@@ -91,6 +91,7 @@ flowchart LR
 - [x] Merge the `orjson` fix and approve a deploy (both 23 Dec).
 - [ ] By 31 May 2027: check that `langsmith` no longer needs `meteorjson` (its maintenance ends then).
 - [ ] Agent: take the next `meteorjson` release once it is 7 days old (3.13.0 has three medium advisories, not loaded by the backend at start).
+- [ ] Agent: take the next Pillow release (newer than 13.0.0) once it is 7 days old; alert #145 was dismissed on 25 Dec because `ImageMath` is not used.
 - [ ] Decide whether to turn on GitHub secret scanning (off on 23 Dec 2026).
 - [x] The 48-hour check and decision (26 Nov: Agent and Playground stay on).
 - [ ] Read the Gemini usage page (against its $10 cap) and Voyage's (against the $7.50 alert): not read in the 48-hour check.
@@ -112,15 +113,15 @@ flowchart LR
 - [x] Apply infra #182 (Part 0): applied with R2 Backups Terraform on 5 Dec (founder confirmed 6 Dec).
 - [x] Before the refresh build create the three R2 tokens for `fastpilot-corpus` (read-write for the workflow's publish and rollback, read-only for its other steps, read-only for the server; Part 0 of the plan), and note each one's expiry. Done 6 Dec: all three created, expiry 5 Dec 2027.
 - [x] Before Part 3: create a separate Gemini project `fastpilot-refresh` with its own key and its own AI Studio monthly spend cap (your choice, 24 Nov: "Separate project and key"), and the GitHub Environment `corpus-refresh` limited to `main`. Done by 5 Dec (infra's `wiki/github-secrets.md`); the GitHub Environment `corpus-refresh` exists, limited to `main`.
-- [ ] When the refresh PRs ask: approve the new packages (`beautifulsoup4`, `markdownify`, `lxml`, `tree-sitter` and grammars, `gitingest`: approved 5 Dec for Part 1; on the server an S3 client and `jq` still to come). `boto3` is already approved (25 Nov, with litellm).
+- [x] When the refresh PRs ask: approve the new packages (`beautifulsoup4`, `markdownify`, `lxml`, `tree-sitter` and grammars, `gitingest`: approved 5 Dec for Part 1; on the server the AWS CLI image and `jq`: approved 25 Dec for Part 5). `boto3` is already approved (25 Nov, with litellm).
 
 ## Decisions waiting for the founder
 
-- **How the server's corpus status becomes public for the daily GitHub check** (needed by Part 5). The 24 Nov choice "Tag in /health + GitHub check" assumed the backend's `/health` is public; it isn't (only the frontend goes through Caddy), so that option text was wrong. Options: (a) Caddy serves the updater's `status.json` at `/corpus-status.json` (tag, point count, result, time; a Caddy change, founder merge) (recommended); (b) a Healthchecks.io ping (a new outside service); (c) expose one backend path through Caddy (widens what is public). The plan writes (a) as a proposal.
+None (25 Dec 2026).
 
 ## Blockers
 
-None. Dependabot alert #145 (`pillow` 13.0.0, medium) stays open: no fixed release yet, and nothing in our code uses `ImageMath` or takes image uploads.
+None (25 Dec 2026).
 
 ## Open issues worth knowing
 

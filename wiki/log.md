@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-25 — Part 5 decided and measured; Pillow alert dismissed
+
+- **Alert #145** (`pillow` 13.0.0, `ImageMath`) dismissed as not used (founder: "Alert, then Part 5 (Recommended)", an option that named the dismissal). No fixed release exists yet.
+- **Status file:** the frontend will serve it (founder: "Through the frontend (Recommended)"). **Download tool:** the AWS CLI image and `jq` (founder: "AWS CLI image + jq").
+- **Measured (Part 5, Step 0):** Qdrant's program memory peaks at 121 MB with two copies of May's index (local Mac test, Qdrant alone, 256 MB cap; file cache not counted); `max_chunks` stays 6,000. Figures: Task 5.1 in the refresh plan.
+- **Pages:** [[dependency-updates]] (dismissing an alert), [[corpus-refresh]] (`/health` is not public), `docs/production-decisions.md`, the refresh design and plan.
+
+---
+
 ## 2026-12-24 — First refresh published; version 1 locked
 
 - **Published:** the third refresh ([run](https://github.com/olaheavy-dev/fastpilot/actions/runs/51657876899), 47 minutes) passed every gate and published `corpus-2026-12-24` (524 documents, 3,121 chunks; 1,027 model calls, $2.05). Scores are no worse than May's. #142 closed; notice #146.
