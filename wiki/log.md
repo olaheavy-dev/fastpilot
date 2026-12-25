@@ -5,6 +5,13 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-25 — The December corpus is live; daily updates on
+
+- **Deployed** `sha-e5559b9` at 16:45 UTC (#152, and #145's safety-filter change). **Installed** `corpus-2026-12-24` (3,121 points) at 17:31 UTC over May's 4,241: three search checks passed, a second run said `ok: up to date`, two live answers cited the new pages. The daily timer is on.
+- **The first try (16:46 UTC) was refused and rolled back:** Qdrant replaces a live collection only by one with the same dense vector settings; May's has `on_disk: false` written out, new versions leave it unset. infra #233 deletes the old collection first in that case, for the updater and the hand restore. The rehearsals had not used both real files (agent-workflows#134).
+- **#133:** the deploy started a new backend container, so the memory watch starts again (222 MB at 17:32 UTC).
+- **Pages:** the status file, `DEPLOY.md`, [[corpus-refresh]], [[overview]], [[feature-coverage]].
+
 ## 2026-12-25 — Server updater built; status file mounts
 
 - **infra** (branch `phase/22-fastpilot-index-updater`): the index updater, its daily timer and installer. **Here:** `docker-compose.prod.yml` mounts the server's `corpus-status` folder read-only in the backend and the frontend; the local stack uses an empty folder instead; `tests/test_compose.py` pins it.
