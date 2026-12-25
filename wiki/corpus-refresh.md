@@ -128,8 +128,8 @@ published on its next daily run; until it is there, a rollback does not change p
 **The status file.** The updater writes `status.json` (`tag`, `points`, `result`, `checked_at`) in
 `/home/apps/fastpilot-prod/corpus-status`. `deploy/docker-compose.prod.yml` mounts that folder read-only twice: in the
 backend (`/health` reports it) and in the frontend's `static/corpus`, so it is **public** at
-`/app/static/corpus/status.json`. `tests/test_compose.py` pins both mounts. The folder must exist on the server before a
-deploy. How the updater works, and what each `result` means: infra's `wiki/fastpilot-production.md`, "The index updater".
+`/app/static/corpus/status.json`. `tests/test_compose.py` pins both mounts. The deploy script creates
+the folder. How the updater works, and what each `result` means: infra's `wiki/fastpilot-production.md`, "The index updater".
 
 The logs are public. Errors print only their type; both files' shape and secrets are pinned by `tests/test_workflows.py`.
 

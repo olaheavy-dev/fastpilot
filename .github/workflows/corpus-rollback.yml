@@ -1,6 +1,6 @@
 # Marks one published corpus version `rolled-back` in the private bucket's index.json. It deletes nothing.
-# The server installs the newest version that is still published on its next daily check (the updater comes
-# with Part 5 of the corpus refresh). Runbook: wiki/corpus-refresh.md. Pinned by tests/test_workflows.py.
+# The server installs the newest version that is still published on its next daily check, once infra's
+# index updater is on the server. Runbook: wiki/corpus-refresh.md. Pinned by tests/test_workflows.py.
 # The file name is printed in every refresh notice (corpus/issues.py, ROLLBACK_WORKFLOW).
 name: Corpus rollback
 
