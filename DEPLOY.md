@@ -55,7 +55,7 @@ snapshot is restored from inside: copy it into `/qdrant/snapshots/<collection>/`
 
 **Do not rebuild production with `scripts/07_reindex_production.py`: restore the snapshot.** A rebuild uses
 chunker version 2 and gives about 3,296 points on May's data, not 4,241. New versions reach production through
-the server updater (Part 5 of the corpus refresh, not built yet). A rebuild is for test collections, on the Mac, into a local
+the server's index updater (infra, `wiki/fastpilot-production.md`; built, not on the server yet on 25 Dec 2026). A rebuild is for test collections, on the Mac, into a local
 Qdrant. The code is in `corpus/`; `--processed-dir` is May's processed folder (it holds `fastapi-docs/`,
 `fastapi-template/` and `github/`; the script refuses a folder without them). Categories are set only with
 `--category-map <path to category_map.json>`, a local data file (May's, in the capstone repository, never
@@ -65,6 +65,7 @@ committed); without it, only discussions carry a category (GitHub's own). For ex
 
 **Local measuring:** `docker network create caddy_net` once, then
 `docker compose -f deploy/docker-compose.prod.yml -f deploy/docker-compose.local.yml up -d --build`.
+The local stack mounts an empty `deploy/corpus-status/` (ignored by git) in place of the server's status folder.
 
 ## Historical: Railway (offline)
 

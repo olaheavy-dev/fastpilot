@@ -12,7 +12,11 @@ services:
     image: fastpilot-backend:local
     build: {context: ../app, dockerfile: Dockerfile}
     ports: ["127.0.0.1:8000:8000"]
+    volumes:  # replaces the server's folder (same target); empty here, so /health says "tag": null
+      - {type: bind, source: ./corpus-status, target: /run/fastpilot/corpus, read_only: true, bind: {create_host_path: true}}
   frontend:
     image: fastpilot-frontend:local
     build: {context: ../frontend, dockerfile: Dockerfile}
     ports: ["127.0.0.1:8501:8501"]
+    volumes:  # replaces the server's folder (same target); empty here, so /health says "tag": null
+      - {type: bind, source: ./corpus-status, target: /srv/static/corpus, read_only: true, bind: {create_host_path: true}}
