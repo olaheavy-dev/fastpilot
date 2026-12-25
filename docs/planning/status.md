@@ -8,9 +8,9 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 0. **Next: Part 5 of the corpus refresh**, the server updater (Task 5.1 in `docs/superpowers/plans/2026-11-24-corpus-refresh.md`), then the daily status check (Task 5.2), then you add the monthly `cron`. Until the updater is on the server, a published version does not reach the live site, although the refresh's notice issue says "The server installs it within a day".
    - **Your two answers (25 Dec):** the frontend serves the status file ("Through the frontend (Recommended)"), and the updater downloads with the AWS CLI image and `jq` ("AWS CLI image + jq"). Details: `docs/production-decisions.md`.
-   - **Step 0 is done (25 Dec):** Qdrant's program memory peaked at 121 MB with two copies of May's index, under its 256 MB cap. `max_chunks` stays 6,000. Figures are in the plan, Task 5.1. **Next: Step 1**, the failing tests in infra.
+   - **Step 0 is done (25 Dec):** Qdrant's program memory peaked at 121 MB with two copies of May's index, under its 256 MB cap (local Mac test, Qdrant alone; file cache not counted). `max_chunks` stays 6,000. Figures are in the plan, Task 5.1. **Next: Step 1**, the failing tests in infra.
    - **After Part 5, to propose:** restore into a second collection and switch an alias, instead of replacing the live one in place (it fits in memory).
-   - **Shape:** an infra pull request plus a small FastPilot one (two read-only mounts for the status file: backend and frontend), merged together. You merge both.
+   - **Shape:** an infra pull request plus a small FastPilot one (two read-only mounts for the status file: backend and frontend). You merge both, infra first. Then FastPilot needs a **deploy** (your go-ahead) before the updater's first run: merging alone does not add the mounts. Order: plan, Task 5.1 Step 5.
    - **The updater's first run changes the live site.** The plan first expected it to do nothing, but version 2 is now the newest, so that run installs `corpus-2026-12-24` in production. Treat it as a go-live: ask the founder, run it by hand before the timer is enabled, then check the point count (3,121) and one live answer. Plan Task 5.1 Step 5 is corrected.
    - **Part 4 is done (24 Dec):** version 1 (`corpus-2026-05-14`, May's corpus) and version 2 (`corpus-2026-12-24`, the third refresh, #146) are published in the private bucket, and version 1 is locked for good (infra#223). Version 2 is no worse than May on all three scores. Figures: `wiki/corpus-refresh.md`, "First published refresh"; what went wrong on the way: `wiki/log.md`, 24 Dec.
    - **Next deploy carries one behaviour change:** the safety filter now allows "you are now making…" (#145). Production does not have it yet.
@@ -121,7 +121,7 @@ None (25 Dec 2026).
 
 ## Blockers
 
-None. Dependabot alert #145 (`pillow` 13.0.0, medium) stays open: no fixed release yet, and nothing in our code uses `ImageMath` or takes image uploads.
+None (25 Dec 2026).
 
 ## Open issues worth knowing
 
