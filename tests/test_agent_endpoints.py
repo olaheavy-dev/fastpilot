@@ -174,6 +174,14 @@ async def test_agent_stream_success_events():
     assert done["success"] is True and done["msg_id"].startswith("msg_")
 
 
+async def test_agent_stream_passes_on_a_failed_explanation():
+    pipe = FakePipeline(answer="")  # the model says nothing when asked to explain
+    pipe.generate = _scripted_generate(["plan", "```python\nx = 1\n```"])
+    async with build(executor=FakeExecutor(ExecutionResult(0, "ok", "", 5)), pipeline=pipe) as client:
+        events = await _collect_sse(client, "/agent/stream", {"task": "build an endpoint"})
+    assert events[-1][1]["success"] is True and events[-1][1]["explanation_failed"] is True
+
+
 async def test_agent_stream_rate_limited_runs_nothing():
     pipe = FakePipeline()
     pipe.generate = _scripted_generate(["plan", "```python\nx = 1\n```"] * 3)

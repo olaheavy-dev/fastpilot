@@ -112,6 +112,17 @@ async def test_an_explanation_that_cannot_start_is_reported_too():
     assert events[-1]["data"]["success"] is True and events[-1]["data"]["explanation_failed"] is True
 
 
+async def test_the_explanation_is_redacted():
+    class Masks:
+        def redact(self, text):
+            return text.replace("422", "[REDACTED]"), []
+
+    pipe = FakeAgentPipeline(["plan", _CODE])
+    orch = AgentOrchestrator(pipeline=pipe, executor=FakeExecutor([_OK]), output_validator=Masks())
+    said = "".join(e["data"]["token"] for e in await _drain(orch, "Write an endpoint") if e["event"] == "token")
+    assert "returns [REDACTED]" in said and "422" not in said
+
+
 async def test_fail_then_fix_self_corrects():
     pipe = FakeAgentPipeline(["plan", _CODE, _CODE])  # plan, code#1, fix#2
     orch = AgentOrchestrator(pipeline=pipe, executor=FakeExecutor([_FAIL, _OK]))

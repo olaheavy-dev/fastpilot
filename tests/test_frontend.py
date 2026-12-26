@@ -393,6 +393,19 @@ def test_playground_fix_that_fails_says_so_after_the_redraw(monkeypatch, fix):
     assert not at.session_state["pg_fix_preview"]
 
 
+def test_code_the_backend_refuses_for_its_size_is_not_called_our_fault(monkeypatch):
+    import api_client
+    import requests
+
+    refused = requests.Response()
+    refused.status_code = 422
+    monkeypatch.setattr(api_client.requests, "post", lambda *a, **k: refused)
+    at = _playground(monkeypatch)
+    next(b for b in at.button if b.label == "▶ Run").click().run()
+    assert [w.value for w in at.warning] == [api_client.CODE_SIZE]
+    assert api_client.fix_code("", "e")["message"] == api_client.CODE_SIZE
+
+
 def test_agent_says_when_only_the_explanation_failed(monkeypatch):
     import api_client
     import styles
