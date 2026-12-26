@@ -30,7 +30,7 @@ Dependabot unless stated. None of the Dependabot ones is a security fix, and non
 
 None besides this file's own (26 Dec 2026).
 
-Merged on 25 Dec: #150 (Part 5 decided and measured), #152 (the two status mounts), #153 (the go-live recorded; merged 26 Dec, UTC). Merged on 26 Dec: #154 (the daily status check), #155 (its daily schedule), #156 (measured Gemini prices, $16 limit per refresh), #158 (the monthly refresh schedule).
+Merged on 25 Dec: #150 (Part 5 decided and measured), #152 (the two status mounts), #153 (the go-live recorded; merged 26 Dec, UTC). Merged on 26 Dec: #154 (the daily status check), #155 (its daily schedule), #156 (measured Gemini prices, $16 limit per refresh), #158 (the monthly refresh schedule); #163 (#143, keys tried before a refresh spends); #165 (#160, a clear message when an answer fails); #166 (#157, a refresh that never started is reported); #167 (#160, the question to the live site).
 
 Merged on 24 Dec: #148 (first published refresh and the lock recorded); #140 (`--bootstrap`), #144 (first refresh failure) and #145 (golden-question check); #137 (corpus refresh Part 3; squash `be2d487`; Codex clean); #138 (status); #129 (Dependabot, `ruff` 0.17.6 to 0.17.7; squash `a1a4a23`; Codex clean). Dependabot ignored two rebase requests on #129, so it got an update merge, which worked because no other `uv` pull request was open.
 
@@ -92,7 +92,7 @@ flowchart LR
 - [ ] For the model test (#161): create a Claude API key and approve one package, when the agent asks.
 - [x] AI Studio, Spend page: set the `fastpilot-refresh` monthly cap to $25 (26 Dec 2026).
 - [ ] Before 2 Jan 2027, 04:17 UTC: check that the prepaid Gemini credit is still enough (see the first item; the earlier "at least $20" counted only the refresh, not the live site, which shares the balance).
-- [ ] Agent, 27 Dec 2026 after 09:10 UTC: check that the first scheduled runs of "Corpus status" (08:40) and "Answer check" (09:10) happened, and that their actor is your account.
+- [ ] Agent, 27 Dec 2026 after 09:10 UTC: check that the first scheduled runs of "Corpus status" (08:40) and "Answer check" (09:10) happened, and that their actor is your account. GitHub may start them hours late: look again on 28 Dec before treating a missing run as a fault.
 - [ ] On 3 Jan 2027, after 08:40 UTC: if the issue "The monthly corpus refresh did not start" is open, start "Corpus refresh" by hand (Actions page).
 - [x] (25 Dec) After the updater's installer has run, before its first run: put the server's read-only R2 token, from your password manager, in `/home/apps/fastpilot-prod/r2-read.env` on the server (mode 600; the command is in infra's `wiki/fastpilot-production.md`, "The index updater", step 2).
 - [x] Merge the `orjson` fix and approve a deploy (both 23 Dec).

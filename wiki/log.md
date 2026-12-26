@@ -9,7 +9,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 - **Added** `tools/answer_check.py` and `answer-check.yml`: a browser asks the live site one question with the cache off and keeps one issue while answers fail. Tried from the Mac: `ok`.
 - **Changed from the first plan** (the server asks its own backend): the browser also tests the page and Cloudflare, and nothing changes on the server. Founder: "From GitHub, in a browser (Recommended)".
-- **Merged** (#167); one run by hand from GitHub said `ok` in 54 seconds, so Cloudflare lets its machines through. **Scheduled** daily at 09:10 UTC. #160 is closed.
+- **Merged** (#167); one run by hand from GitHub said `ok` in 54 seconds, so Cloudflare let that run through. **Scheduled** daily at 09:10 UTC. #160 is closed.
 - **Pages:** [[uptime-check]], [[index]], the decision register, the status file.
 
 ## 2026-12-26 — Deployed; the live site answers again

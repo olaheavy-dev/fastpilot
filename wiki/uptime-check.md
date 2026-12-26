@@ -59,7 +59,7 @@ The page opens even when every answer fails. That happened on 26 Dec 2026: the G
 | `page` | No page, no question box or no cache switch | opened or updated |
 | `limited` | The visitor limit is used up: other people on the same GitHub address asked 15 questions that day | left as it is |
 
-- **When:** daily at 09:10 UTC (`10 9 * * *`), half an hour after "Corpus status". The first run from GitHub, by hand on 26 Dec 2026, said `ok`, so Cloudflare lets its machines through. "Who gets the failure emails" above counts for this file too.
+- **When:** daily at 09:10 UTC (`10 9 * * *`), half an hour after "Corpus status". The first run from GitHub, by hand on 26 Dec 2026, said `ok`, so Cloudflare let that run through; a later block would show as a `page` issue. "Who gets the failure emails" above counts for this file too.
 - **By hand:** `gh workflow run answer-check.yml -R olaheavy-dev/fastpilot`, for example after buying Gemini credit or after a deploy.
 - **The label must exist** (`live-site`, created by hand on 26 Dec 2026). The check finds its issue by it, so do not delete or rename it.
 - **`limited` on several days in a row needs a look:** if the visitor addresses stop arriving (`FRONTEND_PROXY_KEY`), everybody shares one limit, and this check would say only `limited`.
