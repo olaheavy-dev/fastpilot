@@ -18,7 +18,7 @@ from test_golden_health import make_golden
 from test_publish import version
 
 from corpus import manifest as manifests
-from corpus import refresh
+from corpus import preflight, refresh
 from corpus.budget import Budget
 from corpus.config import BOOTSTRAP_TAG, RefreshConfig
 from corpus.manifest import STAGES, Manifest
@@ -162,6 +162,7 @@ def test_validate_build_and_index_adapters_load_the_pinned_version(cfg, pinned_o
     import corpus.categorise as categorise
 
     monkeypatch.setattr(categorise, "gemini_call", lambda model: (lambda prompt: "routing"))
+    monkeypatch.setattr(preflight, "problems", lambda budget: [])
     for module, key in ((validate, "validate"), (build_stage, "build"), (index_stage, "index")):
         seen: dict = {}
         _capture(monkeypatch, module, seen, key=key)

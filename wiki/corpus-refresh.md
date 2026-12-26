@@ -28,7 +28,7 @@ ids, counts and reason codes only, never corpus text.
 | 1 | `check-changes` | Asks whether anything changed enough to build: 5 or more docs pages (compared by the hash of the converted Markdown), a new template release, 20 or more new recent thread ids, or 90 days since the last corpus. Nothing changed means `no-change` and the run ends green. A docs page that fails (any answer but 200, 404 or 410) is an error (`probe-error`), never a removed page. It also pins the baseline (see below). | counts, trigger names, pinned baseline (tag, seq, snapshot hash) |
 | 2 | `fetch` | Downloads the three public sources into `<work-dir>/fetched/`. Threads are chosen by `corpus.selection` (maintainer-answered only, scored; threads the golden set cites are always kept). When a recent thread is also an all-time pick, the next recent thread takes its place; older threads (`fill`) are used only when the window has no more. Only a docs page that answers 404 or 410 is left out as gone. A page that still answers 5xx or 429, or cannot be reached (a connection dropped mid-page included), after three tries stops the crawl at once; any other error (403 and other 4xx, not retried) is counted and the crawl goes on. Either fails the stage with `docs-unavailable` (a count of pages, no paths), so an outage or a blocked crawler never reads as removed pages. | counts, ids, GitHub call count, `pinned_problems` |
 | 3 | `validate` | Refuses a fetch that answered but is wrong (a 404 page for every URL, an empty GitHub page): counts within tolerance, English pages only, must-exist pages present. | failed checks by name and numbers |
-| 4 | `build` | Converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. Each valid model answer is saved at once in `<work_dir>/cache/categories.jsonl` (kept across failed or stopped builds, so a retry does not pay again). If the model says `general`, it is asked once more for the most specific category; if it says `general` again, the document stays `general` and the 6% gate decides. Saved answers carry a fingerprint of the categoriser model and prompt, so a change of either means they are not used. `reasked_general` and `stayed_general` count only documents asked in this attempt (answers from the cache or the previous corpus are not re-asked). A failed build keeps `build/documents.failed.jsonl` for diagnosis (index never reads it), and the `general-share` failure lists the `file_path`s filed as general. | counts, category counts, `category_rebaseline`, `reasked_general`, `stayed_general`, `template_ref`, `recent_ids` |
+| 4 | `build` | First tries the keys and files that later stages need ([Preflight](#preflight-one-tiny-request-before-any-spend)). Then converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. Each valid model answer is saved at once in `<work_dir>/cache/categories.jsonl` (kept across failed or stopped builds, so a retry does not pay again). If the model says `general`, it is asked once more for the most specific category; if it says `general` again, the document stays `general` and the 6% gate decides. Saved answers carry a fingerprint of the categoriser model and prompt, so a change of either means they are not used. `reasked_general` and `stayed_general` count only documents asked in this attempt (answers from the cache or the previous corpus are not re-asked). A failed build keeps `build/documents.failed.jsonl` for diagnosis (index never reads it), and the `general-share` failure lists the `file_path`s filed as general. | counts, category counts, `category_rebaseline`, `reasked_general`, `stayed_general`, `template_ref`, `recent_ids` |
 | 5 | `index` | Embeds the documents (Voyage dense, BM25 sparse) into a Qdrant collection and takes a snapshot with its SHA-256. Checks the chunk count (at most 6,000 and within 25% of the last corpus) and the snapshot size (at most 200 MB). The Voyage tokens are counted batch by batch as Voyage answers (the index refuses to start if the Voyage embedder has no client to count on), so a failure on a later Voyage batch, in FastEmbed or in Qdrant still records every billed batch in the failed manifest and a retry starts from them. Fails early with reason `qdrant-key-missing` when `CORPUS_QDRANT_API_KEY` is empty, before any Voyage tokens are spent (the backend refuses to query Qdrant without a key; Part 3 starts the job's Qdrant with a per-job random key). | counts, index settings fingerprint, `settings_migration` |
 | 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is compared with the passages the answer was written from (see [Golden questions](#golden-questions-when-is-an-answer-stale)). At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
 | 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed, including on a dip against the previous report's scores (reason `dip`, from 8 Dec 2026, #109), and does a side-by-side rerun when the dip stays. Also runs the freshness probes (report only). Fails with reason `qdrant-key-missing` before any container starts when the key is empty. | scores, baseline scores, rescore reasons, rerun, probes |
@@ -104,8 +104,8 @@ Three files under `.github/workflows/`. Two run by themselves: `corpus-status.ym
 `corpus-refresh.yml` monthly (`17 4 2 * *`: the 2nd at 04:17 UTC, first on 2 Jan 2027). `tests/test_workflows.py` requires
 exactly these two lines. All three can be started by hand from the repository's **Actions** page (**Run workflow**).
 
-**Around the 2nd:** beforehand, check that the `fastpilot-refresh` prepaid credit covers a refresh ("What a refresh costs",
-below). In the evening, check that the run happened: GitHub can delay or drop a scheduled run without telling anyone
+**Around the 2nd:** beforehand, check that the prepaid Gemini credit covers a refresh ("What a refresh costs", below) and the live site:
+[Google keeps one balance per billing account](https://aistudio.google.com/docs/billing), shared by all its projects. In the evening, check that the run happened: GitHub can delay or drop a scheduled run without telling anyone
 ([docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), #157).
 If it did not, start it by hand. If it published a version, the server installs that by itself within a day, with no
 approval step; "Corpus rollback" undoes it.
@@ -128,6 +128,26 @@ before the first stage: `prepare-failed` (often this commit's images are not bui
 then run again) and `golden-file-failed`. If the install step fails, no issue opens; GitHub's email is the only notice.
 If publish is cut off, or fails with `store-error` or `error`, the issue says the version **may already be listed**: check
 `corpus/index.json` before another run.
+
+### Preflight: one tiny request before any spend
+
+A **preflight** is a check made before the real work, as pilots do before take-off. `build` is the first stage that pays
+for anything, so it starts by asking each paid service for one tiny real answer and loading the BM25 files
+(`corpus/preflight.py`, #143). It costs less than one cent. A quiet month never reaches it. If something fails, the run
+stops there with reason `preflight` and names every problem in the failure issue:
+
+| Reason code | What it means | What to do |
+|---|---|---|
+| `gemini-key-bad` | The Gemini key is missing, badly pasted (a space or a line break in it) or refused | Set `GOOGLE_API_KEY` again in the `corpus-refresh` environment |
+| `gemini-credit-or-limit` | The prepaid credit is used up (402), or a limit still refused after four tries (429): the monthly spend cap or a rate limit | Check both on the AI Studio spend page |
+| `gemini-check-failed` | Any other Gemini failure, such as an outage or a model that no longer exists | Run again later; if it repeats, check the model names in `app/config.py` |
+| `voyage-key-bad` | The same as for Gemini | Set `VOYAGE_API_KEY` again |
+| `voyage-limit` | Voyage still answered 429 after six tries | Check the Voyage account's billing and limits |
+| `voyage-check-failed` | Any other Voyage failure | Run again later |
+| `bm25-files-failed` | The BM25 word-search files could not be downloaded from Hugging Face | Run again later |
+
+It cannot see **how much** credit is left: a small balance passes, and the run then stops when it is used up. So the
+check of the prepaid credit before the 2nd stays.
 
 **Corpus rollback** (`corpus-rollback.yml`): enter the bad version's tag. It marks the version `rolled-back` and deletes
 nothing. The server's index updater (live since 25 Dec 2026) installs the newest version still

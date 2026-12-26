@@ -89,10 +89,11 @@ VOYAGE_ATTEMPTS = 6
 VOYAGE_TIMEOUT_S = 30
 
 
-def voyage_client():
+def voyage_client(api_key: str | None = None):
     import voyageai
 
-    return voyageai.Client(api_key=os.getenv("VOYAGE_API_KEY"), max_retries=VOYAGE_ATTEMPTS, timeout=VOYAGE_TIMEOUT_S)
+    key = api_key or os.getenv("VOYAGE_API_KEY")
+    return voyageai.Client(api_key=key, max_retries=VOYAGE_ATTEMPTS, timeout=VOYAGE_TIMEOUT_S)
 
 
 def rerank_scores(client, query: str, documents: list[str], model: str = "rerank-2.5") -> list[float]:

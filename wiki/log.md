@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-26 — A refresh tries its keys before it spends (#143)
+
+- **Added** `corpus/preflight.py`, run at the start of `build`: one tiny request to each Gemini model, one Voyage embedding and one rerank, and the BM25 files loaded. A failure stops the run for less than one cent, where a bad Voyage key used to show after about 480 paid Gemini calls.
+- **Changed from the issue:** a real request in place of a free model look-up, because a look-up does not notice an empty credit or a reached cap. It still cannot see how much credit is left.
+- **Found while testing it:** the prepaid Gemini credit is used up (402), and the live site fails every new question, with an empty answer and no alarm (#160). The balance belongs to the billing account, not to one project.
+- **Asked:** move to Claude? Founder: "Test first, then decide (Recommended)" (#161).
+- **Pages:** [[corpus-refresh]] ("Preflight"), [[component-architecture]], the status file.
+
 ## 2026-12-26 — Daily check of the live corpus (Task 5.2)
 
 - **Added** `corpus/status_check.py`, `corpus-status.yml` (by hand until the founder adds the `cron` line) and their tests: reads the server's public status file and `index.json`, and keeps one issue when the server fails, falls behind, stops checking or cannot be read.
