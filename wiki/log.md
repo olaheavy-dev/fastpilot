@@ -9,7 +9,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 - **Agent:** when the code ran but the model could not finish the explanation, `done` keeps `success:true`, adds `explanation_failed:true`, and the page says so. Before, there was no explanation and no word about it. The evaluation still counts such a run as a success.
 - **Playground:** "Fix with AI" that failed showed nothing (its warning was wiped by the redraw right after it), and an empty suggestion showed nothing either; both now say so. The "is the API running?" wording is gone, and empty or far too long code gets its own message in place of "our side".
-- **Founder:** "Small visitor fixes (Recommended)". Needs a deploy.
+- **Founder:** "Small visitor fixes (Recommended)". **Deployed** as `sha-b25c2c0` at 19:51 UTC ("Deploy now (Recommended)"); the live site answered a real question afterwards. Opened: #169.
 - **Pages:** [[endpoint-summary]], the status file.
 
 ## 2026-12-26 — A daily question to the live site (#160)
