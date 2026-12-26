@@ -280,6 +280,7 @@ def test_voyage_client_uses_the_environment_key(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setitem(sys.modules, "voyageai", fake)
     monkeypatch.setenv("VOYAGE_API_KEY", "k")
     assert ec.voyage_client() == "client" and created[0]["api_key"] == "k"
+    assert ec.voyage_client("given") == "client" and created[1]["api_key"] == "given"
 
 
 def test_voyage_client_sets_a_short_request_timeout(monkeypatch: pytest.MonkeyPatch) -> None:

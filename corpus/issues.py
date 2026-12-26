@@ -46,7 +46,8 @@ KNOWN_REASONS = frozenset(
         "version exists", "upload-mismatch", "index-conflict", "snapshot-changed", "store-error", "missing-input",
         "bad-tag", "unknown-tag", "not-published", "only-published-version", "baseline-gone", "baseline-moved",
         "already-published", "qdrant-key-missing", "docs-unavailable", "bootstrap-decision",
-        "prepare-failed", "golden-file-failed",
+        "prepare-failed", "golden-file-failed", "preflight", "gemini-key-bad", "gemini-credit-or-limit",
+        "gemini-check-failed", "voyage-key-bad", "voyage-limit", "voyage-check-failed", "bm25-files-failed",
     }
 )  # fmt: skip
 STALE_REASONS = frozenset(
