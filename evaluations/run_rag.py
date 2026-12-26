@@ -29,9 +29,12 @@ from evaluations.golden import Golden
 
 THRESHOLD = 0.5  # Voyage rerank relevance threshold (the same as the semantic metrics)
 # Gemini calls behind one answer (classify and generate). These run inside the backend container, so their
-# retries cannot be seen from here: the count is an estimate, charged per ask; the cost is read from the metadata.
+# retries cannot be seen from here: both figures are charged per ask.
 ANSWER_CALLS = 2
-USD_PER_JUDGE_CALL = 0.003  # an estimate per judge request (retries included); Task 2.6 Step 5 measures it
+# Measured 26 Dec 2026 (Google's billed tokens, thinking included: 4 golden questions), at the price from 1 Jan 2027:
+# gemini-3.8-flash $1.50 input, $7.50 output per million tokens. Measure again when the model or its price changes.
+USD_PER_ANSWER = 0.022
+USD_PER_JUDGE_CALL = 0.012  # per judge request; a retry is another request
 QUERY_TIMEOUT_SECONDS = 180
 
 Post = Callable[[str, dict], dict]
@@ -151,14 +154,13 @@ def run(
         question = questions[qid]["question"]
         for attempt in (1, 2):
             # Calls are charged before they are sent, so any failure leaves them in the spend (a failed request
-            # may still have been billed); the dollars come from the answer, once there is one.
-            budget.charge(model_calls=ANSWER_CALLS)
+            # may still have been billed).
+            budget.charge(model_calls=ANSWER_CALLS, usd=USD_PER_ANSWER)
             try:
                 body = post(f"{base_url}/query", {"query": question, "use_cache": False})
             except requests.RequestException:  # a 5xx or a dropped connection is not a score
                 body = {}
             meta = body.get("metadata") or {}
-            budget.charge(usd=float(meta.get("cost_usd") or 0.0))
             if not does_not_count(body):
                 break
             if attempt == 2:

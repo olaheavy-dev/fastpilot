@@ -286,3 +286,9 @@ def test_confidence_meta_flags_weak_retrieval():
     assert lo["top_retrieval_score"] == 0.18
 
     assert _confidence_meta([])["low_confidence"] is True  # nothing retrieved at all
+
+
+def test_cost_estimate_uses_the_measured_price_per_gemini_call():
+    from app.main import _estimate_cost
+
+    assert _estimate_cost(2) == 0.0226  # two calls at $0.011 (26 Dec 2026), one embed, one rerank

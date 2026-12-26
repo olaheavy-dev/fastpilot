@@ -60,7 +60,7 @@ _PINNED_REASONS = {
 
 
 JUDGE_TIMEOUT_MS = 180_000  # the prompt holds whole pages: about 200,000 characters for the longest
-USD_PER_CHAR = 5e-7  # an estimate: $1.50 per million input tokens (the price from 1 Jan 2027), 3 characters each
+USD_PER_CHAR = 5.5e-7  # measured 26 Dec 2026: $5.3e-7, thinking included, at the price from 1 Jan 2027
 
 
 def _problems(pinned: Iterable[dict[str, Any]]) -> dict[str, str]:

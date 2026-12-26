@@ -87,7 +87,7 @@ golden-health judge send one request per call (SDK retries off; after a 408, 429
 `with_retries` asks again after 5, 20 and 60 seconds, each ask charged; a request
 may take 60 seconds, 180 for the evaluation judge and golden-health's, whose prompts hold whole pages); the evaluation judge charges each attempt of
 its JSON retry loop (SDK retries off there too). The backend's own Gemini calls happen inside its container, so
-they are estimates: 2 calls per ask (dollars read from the answer) and 5 per Agent task. Every stage
+they are estimates: 2 calls per ask and 5 per Agent task (dollars: "What a refresh costs", below). Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
 process (or a retry) carries the total forward and the budget holds across pieces.
 
@@ -102,7 +102,7 @@ Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing
 
 Three files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**).
 `corpus-status.yml` also runs daily (`40 8 * * *`, UTC). The monthly line, `0 4 2 * *` in `corpus-refresh.yml`, is not
-added yet: the spend limits need a check against the January 2027 price first. `tests/test_workflows.py` requires the
+added yet: it is the last step. `tests/test_workflows.py` requires the
 daily line and allows only this monthly one.
 The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026,
 and its folder has a permanent lock in R2 (nothing in it can be deleted or overwritten; infra's Terraform).
@@ -282,7 +282,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
 4. **Check the server picked it up.** `/health` is internal (only the frontend is public), so read it on the server; the updater's status is also public at `/app/static/corpus/status.json`. `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The updater installs a published version within a day, if its checks pass; the "Corpus status" workflow opens an issue if it does not.
 5. **Rollback if something looks wrong.** A bad published version: run the "Corpus rollback" workflow with its tag (Actions page). By hand: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set. It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
-6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 5.00 USD of Gemini (founder, 7 Dec 2026: "Worst case + one retry"). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills. The dollars in the notice are estimates, and leave out the categoriser: Google's billing page has the real cost.
+6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 16.00 USD of Gemini (5.00 until 26 Dec 2026; "What a refresh costs", below). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills. The dollars in the notice are measured averages from a small sample times the number of calls, so the real bill can be higher or lower; Google's billing page has the real cost. The `fastpilot-refresh` monthly cap in AI Studio is 25 USD (founder, set 26 Dec 2026).
 7. **Check that both schedules are still on** (`corpus-refresh.yml` and `corpus-status.yml`; `uptime.yml` too). GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity.
 
 ## Measured run (Task 2.6 Step 5)
@@ -299,6 +299,27 @@ attempts; each stop found a real gap, now fixed:
 | 5 | index, `budget` | a retry counts the earlier pass's tokens | token limit allows one retry |
 | 5 (again) | decide, `gate` (`floor-faithfulness`) | faithfulness 0.869 against 0.90 | floor 0.80 (founder), #109 |
 
+**What a refresh costs (Gemini, measured 26 Dec 2026).** Google's billed tokens for real calls on this code and the
+December index, the model's thinking included: 4 golden questions, 3 Agent tasks, 12 categoriser calls and 2 golden-health
+checks ($0.23 in all). A small sample, so expect some variation. `gemini-3.8-flash` doubles on 1 Jan 2027
+([prices](https://aistudio.google.com/docs/pricing)); the code charges the 2027 price.
+
+| Item | Charged before | Measured, 2026 price | Measured, 2027 price | Charged now |
+|---|---|---|---|---|
+| One answer (2 calls) | $0.0066 | $0.011 | $0.022 | $0.022 |
+| One judge request | $0.003 | $0.006 | $0.012 | $0.012 |
+| One Agent task | $0.02 | $0.020 | $0.039 (3 calls) | $0.066 (5 calls) |
+| One categoriser call | $0 | $0.0004 | $0.0004 | $0.0004 |
+| golden-health, per 1,000 characters | $0.0005 | $0.00027 | $0.00053 | $0.00055 |
+| **Normal refresh (2 scorings)** | $2.05 | about $3.30 | **about $6.40** | about $7 |
+| **Planned worst case** (4 scorings, 150 judge retries, 5-call Agent tasks) | about $4.40 | about $7.70 | about $15.30 | $15.26 |
+
+The limit is $16 (`max_spend_usd`), and `tests/corpus/test_manifest.py` fails if the planned worst case stops fitting.
+That case leaves out answers or Agent tasks asked twice, and golden-health or categoriser retries; the $16 and 1,700-call
+limits stop a run that goes beyond it. When Google
+changes a price or the model changes, measure again and change the constants (`USD_PER_ANSWER`, `USD_PER_JUDGE_CALL`,
+`USD_PER_AGENT_TASK`, `USD_PER_CATEGORISER_CALL`, `USD_PER_CHAR`, and `_estimate_cost` in `app/main.py`).
+
 **Measured (cold run):**
 
 | What | Figure |
@@ -312,12 +333,12 @@ attempts; each stop found a real gap, now fixed:
 | Categories | `general` 25 of 523 (4.8%): 12 docs project pages (newsletter, release notes, contributing and similar), 6 issues, 5 discussions, 2 template skill files |
 
 **Limits set from it** (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"): `max_model_calls` 1,000
-(worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00,
+(worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00 (16.00 since 26 Dec 2026),
 workflow timeout 120 minutes for Part 3 (240 since 9 Dec 2026, #118: see "Scoring several asks at once" below).
 
 **Changed 8 Dec 2026 (#109):** with 3 asks per question a scoring is about 3 × 72 RAG calls + 50 Agent calls = 266,
 so the worst case is 483 + 4 × 266 = 1,547 and `max_model_calls` is now **1,700** (about 150 calls for judge retries
-and golden-health's judge). `max_spend_usd` stays 5.00 (worst case about $3.50, about $3.90 with retries, at the charged estimates). Per-ask scores stay in memory (`RagResult.per_ask`); the report records each question's mean only. The
+and golden-health's judge). `max_spend_usd` stayed 5.00 then (the estimates were too low: "What a refresh costs", above). Per-ask scores stay in memory (`RagResult.per_ask`); the report records each question's mean only. The
 8 Dec "headroom note" (about 29 calls) no longer applies. Re-measured on 24 Dec 2026: see "First published refresh" below.
 
 **Scores.** New corpus: faithfulness 0.869, coverage 0.942, Agent 9 of 10 (`form_data` failed, as on 5 Dec). May's
@@ -334,14 +355,14 @@ faithfulness floor to 0.80 and opened #109 to make the scores steadier before Pa
 | What | Figure | Limit |
 |---|---|---|
 | Wall time | 47 min for the whole job; "Build and evaluate" 46 min | 240 min |
-| Gemini | 1,027 calls, $2.05 (the job's own estimate) | 1,700 calls, $5.00 |
+| Gemini | 1,027 calls, $2.05 (the job's own estimate; about $3.30 at the prices measured on 26 Dec) | 1,700 calls, $5.00 then |
 | Voyage | 1,915,251 tokens | 4,500,000 |
 | Corpus | 524 documents (154 docs pages, 70 template files, 200 issues, 100 discussions), 3,121 chunks | |
 | Scores, new / May | faithfulness 0.904 / 0.881, coverage 0.944 / 0.935, Agent 0.900 / 0.900 | floors 0.80, 0.90, 0.80 |
 
 It scored both corpora, because the chunker and the golden set had changed since version 1. The faithfulness
 difference is within the measured noise; coverage rose by 0.009, a little more than the 0.003 range of 8 Dec. This is
-one run, so read it as "no worse", not "better". The Gemini figure uses December's price, which doubles on 1 Jan 2027.
+one run, so read it as "no worse", not "better". The $2.05 was the job's own estimate, too low: see "What a refresh costs".
 Free disk space was not recorded.
 
 ### Score noise measured (8 Dec 2026, #109)

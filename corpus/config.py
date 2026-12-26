@@ -2,8 +2,7 @@
 
 Each default is the value written in the plan's Global Constraints; a stage reads its limits from here and
 never keeps its own copy. Model names and the collection come from ``app.config.Settings`` (one source for
-index settings), not from this record. The spend-limit defaults are placeholders until Task 2.6 Step 5
-measures a real run and sets them to twice the measured figures.
+index settings), not from this record. The spend limits come from measured runs; each says how.
 """
 
 from __future__ import annotations
@@ -56,12 +55,13 @@ class RefreshConfig:
     # 3 x 72 + 50 = 266, so the worst case is 483 + 4 x 266 = 1,547; the limit leaves about 150 calls for judge
     # retries and golden-health's judge (about 1 call per judged question). Re-measure on the first Part 3 run.
     max_model_calls: int = 1700  # Gemini calls (categoriser, answers, judge)
-    # Worst case at the charged estimates: one 3-ask scoring is about 144 judge calls x $0.003 = $0.43, Agent 10 x
-    # $0.02 = $0.20 and 36 answers' cost_usd (about $0.24, three times the 7 Dec $0.08) = about $0.87 (7 Dec: $0.42
-    # per 1-ask scoring). Four scorings are about $3.50, about $3.90 with 150 retry calls, so $5 holds.
-    # golden-health adds about $0.50 at most (24 Dec 2026: about 1,000,000 characters at its USD_PER_CHAR).
-    # The per-call estimates are at the 2026 price; Google doubles it on 1 Jan 2027 (docs/planning/status.md).
-    max_spend_usd: float = 5.00  # Gemini
+    # Planned worst case at the charged prices (measured 26 Dec 2026, at the January 2027 price). One 3-ask scoring:
+    # 36 answers x $0.022 + 144 judge calls x $0.012 + 10 Agent tasks x $0.066 = $3.18. Four scorings $12.72, 150 judge
+    # retries $1.80, 483 categoriser calls $0.19 and golden-health about $0.55 (1,000,000 characters) = $15.26.
+    # Not in it: answers or Agent tasks asked twice, and golden-health or categoriser retries. This limit and
+    # max_model_calls stop a run that goes beyond it.
+    # A normal refresh (two scorings) really costs about $6.40. Founder, 26 Dec 2026: "$16 (Recommended)".
+    max_spend_usd: float = 16.00  # Gemini
     # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so
     # two passes are about 3.85M.
     max_embed_tokens: int = 4_500_000  # Voyage

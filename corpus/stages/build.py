@@ -58,6 +58,8 @@ from corpus.stages.fetch import DOCS_DIR, GITHUB_DIR, TEMPLATE_DIR
 from corpus.stages.fetch import fetched_dir as fetched_path
 
 STAGE = "build"
+# gemini-3.5-flash-lite, measured 26 Dec 2026 ($0.30 input, $2.50 output per million tokens; no change announced).
+USD_PER_CATEGORISER_CALL = 0.0004
 DOCUMENTS_NAME = "documents.jsonl"
 FAILED_DOCUMENTS_NAME = "documents.failed.jsonl"  # a failed build's output, kept to see what went wrong; never indexed
 CACHE_NAME = "categories.jsonl"
@@ -322,7 +324,7 @@ def run(
     def charged(prompt: str) -> str:
         # Charged before it is sent: a call that then fails (a network or API error) may still have been billed,
         # and whatever ends the stage, the budget already holds every call made (R8 carries it to a retry).
-        budget.charge(model_calls=1)
+        budget.charge(model_calls=1, usd=USD_PER_CATEGORISER_CALL)
         return call(prompt)
 
     result = categorise_documents(
