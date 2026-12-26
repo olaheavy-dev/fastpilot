@@ -185,10 +185,14 @@ class FakeSession:
         self.issues: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
         self.comments: list[tuple[int, str]] = []
+        self.runs: list[str] = []  # when each workflow run was created
 
     def get(self, url: str, params: dict | None = None, headers: dict | None = None, timeout: float = 0) -> Response:
         params = params or {}
         self.calls.append(("GET", url))
+        if url.endswith("/actions/workflows/corpus-refresh.yml/runs"):
+            assert params["branch"] == "main" and params["created"].startswith(">=")
+            return Response({"total_count": sum(r >= params["created"][2:] for r in self.runs)})
         found = [i for i in self.issues if params["labels"] in i["labels"] and i["state"] == params["state"]]
         per, page = int(params.get("per_page", 30)), int(params.get("page", 1))
         return Response(

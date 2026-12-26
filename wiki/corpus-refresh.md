@@ -105,9 +105,9 @@ Three files under `.github/workflows/`. Two run by themselves: `corpus-status.ym
 exactly these two lines. All three can be started by hand from the repository's **Actions** page (**Run workflow**).
 
 **Around the 2nd:** beforehand, check that the prepaid Gemini credit covers a refresh ("What a refresh costs", below) and the live site:
-[Google keeps one balance per billing account](https://aistudio.google.com/docs/billing), shared by all its projects. In the evening, check that the run happened: GitHub can delay or drop a scheduled run without telling anyone
-([docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), #157).
-If it did not, start it by hand. If it published a version, the server installs that by itself within a day, with no
+[Google keeps one balance per billing account](https://aistudio.google.com/docs/billing), shared by all its projects. GitHub can delay or drop a scheduled run without telling anyone
+([docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
+The daily check opens an issue the next day if no run has started (#157); then start one by hand. If it published a version, the server installs that by itself within a day, with no
 approval step; "Corpus rollback" undoes it.
 
 The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026,
@@ -178,6 +178,12 @@ status file and the bucket's `index.json` (read keys only) and keeps **one** iss
 When the problem changes, the check also adds a comment, because GitHub sends no notice for an edited issue. A finding
 leaves the run green, because the issue is the alarm. The run fails only when it could not check (bucket or
 GitHub down); GitHub then emails the account that last changed the `cron` line.
+
+**A refresh that never started** (#157): the same daily run asks GitHub whether "Corpus refresh" has a run on `main`
+since it was last due (the 2nd, 04:17 UTC). If a day has passed without one, it opens a second issue, "The monthly corpus
+refresh did not start", and closes it once a run has started, by itself or by hand. How that run ends is not its concern:
+a failed refresh reports itself. This needs `actions: read`. It cannot notice that GitHub has switched off the daily
+check itself (step 7 of the monthly checklist).
 
 The logs are public. Errors print only their type; the files' shape and secrets are pinned by `tests/test_workflows.py`.
 

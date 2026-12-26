@@ -5,6 +5,9 @@ index updater"). This reads that file from the live site, compares it with the b
 GitHub issue: opened or updated on a problem, closed when all is well. The issue is the alarm, so a problem ends the
 command with 0; only a check that could not be made (bucket or GitHub) ends with 1, and GitHub then sends its email.
 
+It also looks whether the monthly "Corpus refresh" started, in a second issue: GitHub can drop a scheduled run, and then
+nothing fails (#157).
+
 The file comes from the internet, so it is read strictly: anything outside its four fields counts as unreachable.
 """
 
@@ -20,7 +23,7 @@ from typing import Any
 
 import requests
 
-from corpus.issues import GitHubIssues, status_body, status_title
+from corpus.issues import GitHubIssues, missing_refresh_body, status_body, status_title
 from corpus.schema import TAG_RE, Index, latest_published
 from corpus.stages.check_changes import open_store
 from corpus.store import INDEX_KEY
@@ -34,6 +37,12 @@ STALE_AFTER = timedelta(hours=50)
 # systemd gives a run at most an hour; an older "installing" was cut off and the index may be half replaced.
 INSTALL_LIMIT = timedelta(minutes=90)
 CLOCK_SLACK = timedelta(hours=1)
+# The monthly refresh: its workflow and its cron line, "17 4 2 * *" (tests/test_workflows.py keeps them equal).
+REFRESH_WORKFLOW = "corpus-refresh.yml"
+REFRESH_DAY, REFRESH_HOUR, REFRESH_MINUTE = 2, 4, 17
+REFRESH_ISSUE = ("missing-refresh", "monthly")
+# GitHub may start a scheduled run late; a day is more than any delay worth waiting for.
+REFRESH_GRACE = timedelta(hours=24)
 RETRY_SECONDS = 60
 _TIMEOUT = 20
 _MAX_BYTES = 10_000
@@ -129,6 +138,25 @@ def run(*, live: dict[str, Any] | None, idx: Index, index_changed: datetime, now
     return state
 
 
+def last_due(now: datetime) -> datetime:
+    """When the monthly refresh was last due, leaving out one still inside its day of grace."""
+    latest = now - REFRESH_GRACE
+    due = latest.replace(day=REFRESH_DAY, hour=REFRESH_HOUR, minute=REFRESH_MINUTE, second=0, microsecond=0)
+    if due > latest:  # not due yet this month: the month before
+        due = (due.replace(day=1) - timedelta(days=1)).replace(day=REFRESH_DAY)
+    return due
+
+
+def check_refresh(*, now: datetime, gh: GitHubIssues) -> str:
+    """Whether a refresh started since it was last due, by itself or by hand. How it ended is its own report's work."""
+    due = last_due(now)
+    if gh.run_started_since(REFRESH_WORKFLOW, due):
+        gh.close(*REFRESH_ISSUE)
+        return "ok"
+    gh.upsert(*REFRESH_ISSUE, "The monthly corpus refresh did not start", missing_refresh_body(due))
+    return "missing"
+
+
 def main() -> int:
     try:
         store = open_store()
@@ -136,11 +164,13 @@ def main() -> int:
         if etag is None:
             raise FileNotFoundError(INDEX_KEY)
         index_changed = store.list_objects(INDEX_KEY)[INDEX_KEY]
-        state = run(live=read_status(), idx=idx, index_changed=index_changed, now=_now(), gh=GitHubIssues.from_env())
+        gh = GitHubIssues.from_env()
+        state = run(live=read_status(), idx=idx, index_changed=index_changed, now=_now(), gh=gh)
+        print(f"corpus status: {state}")
+        print(f"monthly refresh: {check_refresh(now=_now(), gh=gh)}")
     except Exception as error:  # noqa: BLE001 (the log is public: only the type, the text may name a host)
         print(f"corpus status check failed: {type(error).__name__}", file=sys.stderr)
         return 1
-    print(f"corpus status: {state}")
     return 0
 
 

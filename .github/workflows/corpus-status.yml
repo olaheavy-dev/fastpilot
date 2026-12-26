@@ -1,5 +1,6 @@
 # The daily check that the live server runs the newest published corpus. It reads the server's public status file and
 # the private bucket's index.json, and keeps one GitHub issue: opened on a problem, closed when all is well.
+# It also opens an issue when the monthly "Corpus refresh" did not start (actions: read, to list its runs).
 # It changes nothing on the server or in the bucket. Runbook: wiki/corpus-refresh.md. Pinned by tests/test_workflows.py.
 #
 # Daily at 08:40 UTC, after the server's own check (04:30 to 05:00 London time). GitHub's failure emails go to the
@@ -12,6 +13,7 @@ on:
     - cron: "40 8 * * *"
 
 permissions:
+  actions: read
   contents: read
   issues: write
 
