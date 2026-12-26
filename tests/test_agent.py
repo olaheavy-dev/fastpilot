@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 
+import pytest
+
 from app.augmentations.agent_orchestrator import AgentOrchestrator
 from app.augmentations.code_executor import ExecutionResult
 
@@ -75,6 +77,39 @@ async def test_success_first_try():
     done = events[-1]
     assert done["event"] == "done"
     assert done["data"] == {"success": True, "attempts": 1, "num_contexts": 1}
+
+
+@pytest.mark.parametrize(
+    ("tokens", "error"),
+    [([], RuntimeError("402 credits")), (["It val"], RuntimeError("402 credits")), ([], None), (["  "], None)],
+)
+async def test_code_that_ran_stays_a_success_when_its_explanation_fails(tokens, error):
+    """#162: the run ended as a success with no explanation and no word about it."""
+    pipe = FakeAgentPipeline(["plan", _CODE])
+
+    async def broken(query, contexts, messages):
+        q: asyncio.Queue = asyncio.Queue()
+        for tok in [*tokens, None]:
+            q.put_nowait(tok)
+        q.stream_error = error
+        return q
+
+    pipe.generate_stream = broken
+    events = await _drain(AgentOrchestrator(pipeline=pipe, executor=FakeExecutor([_OK])), "Write an endpoint")
+    assert events[-1]["data"] == {"success": True, "attempts": 1, "num_contexts": 1, "explanation_failed": True}
+    assert [e["data"]["token"] for e in events if e["event"] == "token"] == tokens
+    assert "402" not in str(events)
+
+
+async def test_an_explanation_that_cannot_start_is_reported_too():
+    pipe = FakeAgentPipeline(["plan", _CODE])
+
+    async def broken(query, contexts, messages):
+        raise RuntimeError("402 credits")
+
+    pipe.generate_stream = broken
+    events = await _drain(AgentOrchestrator(pipeline=pipe, executor=FakeExecutor([_OK])), "Write an endpoint")
+    assert events[-1]["data"]["success"] is True and events[-1]["data"]["explanation_failed"] is True
 
 
 async def test_fail_then_fix_self_corrects():

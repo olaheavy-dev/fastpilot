@@ -248,6 +248,10 @@ def source_label(metadata: dict) -> str:
 
 # Shown under an answer that failed, whatever the reason; the reason is in the backend's log.
 ANSWER_FAILED = "FastPilot can't answer right now. The problem is on our side. Please try again later."
+# The same for the other things that can fail: running code, fixing it, and explaining code that did run.
+RUN_FAILED = "FastPilot can't run code right now. The problem is on our side. Please try again later."
+FIX_FAILED = "FastPilot can't suggest a fix right now. The problem is on our side. Please try again later."
+EXPLANATION_FAILED = "The code above works, but FastPilot couldn't finish the explanation. The problem is on our side."
 
 _STEP_GLYPH = {"done": "✓", "error": "✗", "running": "●", "pending": "○"}
 _STEP_LABEL = {"plan": "Plan", "retrieve": "Retrieve", "write": "Write code", "fix": "Fix & rerun", "run": "Run"}

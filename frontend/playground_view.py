@@ -118,7 +118,7 @@ def render() -> None:
         try:
             st.session_state.pg_result = api_client.execute_code(code, st.session_state.session_id)
         except requests.RequestException:
-            st.session_state.pg_result = {"guard": "backend", "stderr": "Backend unreachable — is the API running?"}
+            st.session_state.pg_result = {"guard": "backend", "stderr": styles.RUN_FAILED}
 
     result = st.session_state.get("pg_result")
     if result:
@@ -137,16 +137,18 @@ def render() -> None:
             if result.get("exit_code", 0) != 0:
                 cols = st.columns(2)
                 if cols[0].button("✨ Fix with AI"):
+                    # Kept in the session, because the rerun below wipes anything drawn here.
+                    notice, preview = "", None
                     try:
                         fix = api_client.fix_code(code, result.get("stderr", ""), st.session_state.session_id)
                         if fix.get("guard"):  # rate-limited or disabled: say so, show no preview
-                            st.session_state.pg_fix_notice = fix.get("message") or "Fix with AI isn't available now."
-                            st.session_state.pg_fix_preview = None
+                            notice = fix.get("message") or "Fix with AI isn't available now."
                         else:
-                            st.session_state.pg_fix_notice = ""
-                            st.session_state.pg_fix_preview = fix.get("fixed_code")
+                            preview = fix.get("fixed_code")
+                            notice = "" if preview else styles.FIX_FAILED  # the model can answer with nothing
                     except requests.RequestException:
-                        st.warning("Couldn't reach the fixer — is the backend running?")
+                        notice = styles.FIX_FAILED
+                    st.session_state.pg_fix_notice, st.session_state.pg_fix_preview = notice, preview
                     st.rerun()
                 if cols[1].button("Ask FastPilot about this error"):
                     st.session_state.pending_mode = "💬 Chat"

@@ -117,7 +117,8 @@ Streams the agent timeline events: `session → plan → retrieve → write → 
 token × N → done{success}`. Each `run` emits an `exec_result{attempt, ok, exit_code, stdout,
 stderr, duration_ms, blocked}` (the `ok` flag mirrors `ExecuteResult.ok` so the UI doesn't have
 to re-derive success from `exit_code`). On error it always closes with a terminal
-`done{success:false}` so the UI spinner fails cleanly instead of hanging. Over the Agent limit
+`done{success:false}` so the UI spinner fails cleanly instead of hanging. If the code ran but the model could not
+finish the explanation, `done` keeps `success:true` and adds `explanation_failed:true`; the page then says so. Over the Agent limit
 (2/min, 5/day per visitor address) it sends `session → token → done{success:false, rate_limited:true}`
 and runs nothing. `/query` (JSON) over the Chat limit returns the message as `answer` with
 `metadata.rate_limited`. See [[component-architecture]] for how the visitor's address is worked out.

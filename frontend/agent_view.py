@@ -77,6 +77,8 @@ def _render_run(run: dict) -> None:
         st.markdown(styles.render_answer(run["answer"]), unsafe_allow_html=True)
     if run.get("failed"):
         st.error(styles.ANSWER_FAILED)
+    elif run.get("final", {}).get("explanation_failed"):
+        st.warning(styles.EXPLANATION_FAILED)
 
     if run.get("contexts"):
         with st.expander(f"Sources ({len(run['contexts'])})"):
