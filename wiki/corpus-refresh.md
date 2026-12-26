@@ -92,8 +92,8 @@ records its spend so far in its manifest, a failed one too, so a later `--stage`
 process (or a retry) carries the total forward and the budget holds across pieces.
 
 The evaluation's coverage score reranks with Voyage (`rerank-2.5`). Those rerank calls are not counted against
-any limit: the Voyage token limit counts the index's embedding and the freshness probes' query embeddings
-(estimated), not reranking or the backend under evaluation. Their client (`eval_common.voyage_client`) makes up
+any limit: the Voyage token limit counts the preflight's and the index's embeddings and the freshness probes' query
+embeddings (estimated), not reranking or the backend under evaluation. Their client (`eval_common.voyage_client`) makes up
 to 6 attempts on a 429, a 502/503/504 or a timeout (not a 500 or a connection error), waiting 31 to 35 seconds
 in all between attempts, with a 30-second limit per request (about 3.5 minutes at worst per call). So a brief
 Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing runs for #118 stopped on one).
@@ -143,7 +143,7 @@ stops there with reason `preflight` and names every problem in the failure issue
 | `gemini-check-failed` | Any other Gemini failure, such as an outage or a model that no longer exists | Run again later; if it repeats, check the model names in `app/config.py` |
 | `voyage-key-bad` | The same as for Gemini | Set `VOYAGE_API_KEY` again |
 | `voyage-limit` | Voyage still answered 429 after six tries | Check the Voyage account's billing and limits |
-| `voyage-check-failed` | Any other Voyage failure | Run again later |
+| `voyage-check-failed` | Any other Voyage failure | Run again later; if it repeats, check the key, the account and the model names |
 | `bm25-files-failed` | The BM25 word-search files could not be downloaded from Hugging Face | Run again later |
 
 It cannot see **how much** credit is left: a small balance passes, and the run then stops when it is used up. So the
@@ -256,7 +256,8 @@ re-baselines the shares.
   - `bootstrap-decision`: publish found a golden-health or decide manifest made with `--bootstrap-baseline` (local only, never published).
   - `docs-unavailable`: fetch could not load some docs pages: an answer other than 200, 404 or 410 (server errors, rate limits and network errors after three tries). The manifest counts them in `docs_pages_unavailable`. Run again later.
   - `evaluation contaminated`: an answer or Agent task hit a rate limit, used the fallback model, had no contexts, came from the wrong collection, or its request failed (a 5xx or a dropped connection; the Agent from 8 Dec 2026, #114), and a second ask did the same.
-  - `error` in build, golden-health or evaluate, or `evaluation-contaminated`: first check the `fastpilot-refresh` prepaid credit and monthly cap in AI Studio. When either runs out, the run stops with one of these and does not name the cause.
+  - `error` in build, golden-health or evaluate, or `evaluation-contaminated`: first check the prepaid credit and the `fastpilot-refresh` monthly cap in AI Studio. When either runs out **during** a run, it stops with one of these and does not name the cause.
+  - `preflight`: a key, the credit or a file failed before any real spend. The codes beside it name what: [Preflight](#preflight-one-tiny-request-before-any-spend).
 - **Create-only version files, conditional index writes.** publish claims `corpus/<tag>/`, writes each file create-only, and reads each back to compare its SHA-256. A file that exists fails the run and nothing is deleted. `index.json` is written last, conditional on the ETag read before (`If-Match`); a conflict fails the run and nothing is retried. After the index write nothing can fail the run: errors become warning codes.
 - **No corpus text in public places.** Issues, the console and the run summary get ids, counts and reason codes from fixed templates. An exception shows only its type. A test runs every stage on fixtures carrying a marker string and checks it never appears.
 - **Secrets by allowlist.** The backend containers get an explicit list of variables (Gemini, Voyage, Qdrant, fixed evaluation switches), never a copy of this process. The code runner container has no network and no secret. R2 write keys are read only by publish (`--bootstrap --publish` too), rollback and failure report.

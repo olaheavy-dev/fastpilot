@@ -18,8 +18,8 @@ from collections.abc import Callable
 from app.config import get_settings
 from corpus.budget import Budget, BudgetExceeded
 
-# Above what one short question can cost: about 650 output tokens (thinking included) of gemini-3.8-flash at $7.50 per
-# million. Charged before the request, like every Gemini call.
+# An upper estimate, not a limit: about 650 output tokens (thinking included) of gemini-3.8-flash at $7.50 per million.
+# Charged before the request, like every Gemini call.
 USD_PER_CHECK = 0.005
 PROMPT = "Reply with the single word OK."
 
@@ -48,7 +48,8 @@ def check_gemini(budget: Budget) -> str | None:
         try:
             with_retries(charged)(PROMPT)
         except errors.APIError as error:
-            if error.code in (400, 401, 403):  # Google answers 400 to a key that is not valid
+            # Google answers a key that is not valid with a 400 and this reason; other 400s are not about the key.
+            if error.code in (401, 403) or (error.code == 400 and "API_KEY_INVALID" in str(error.details)):
                 return "gemini-key-bad"
             # 402: the prepaid credit is used up. 429, still there after the retries: the monthly cap or a rate limit.
             return "gemini-credit-or-limit" if error.code in (402, 429) else "gemini-check-failed"

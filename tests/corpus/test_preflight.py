@@ -85,8 +85,15 @@ def budget(tmp_path: Path) -> Budget:
     return Budget(RefreshConfig(work_dir=tmp_path, run_id="run-1"))
 
 
-def _gemini(code: int) -> errors.APIError:
-    return errors.APIError(code, {"error": {"code": code, "message": SECRET, "status": "X"}})
+def _gemini(code: int, reason: str = "OTHER") -> errors.APIError:
+    details = [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": reason}]
+    return errors.APIError(code, {"error": {"code": code, "message": SECRET, "status": "X", "details": details}})
+
+
+def test_an_invalid_gemini_key(world: World, budget: Budget):
+    """The shape Google really sends for a made-up key (tried 26 Dec 2026)."""
+    world.gemini_error = _gemini(400, "API_KEY_INVALID")
+    assert preflight.problems(budget) == ["gemini-key-bad"]
 
 
 def test_every_model_and_file_is_tried_once_and_charged(world: World, budget: Budget):
@@ -107,7 +114,7 @@ def test_every_model_and_file_is_tried_once_and_charged(world: World, budget: Bu
 @pytest.mark.parametrize(
     ("code", "reason", "asks"),
     [
-        (400, "gemini-key-bad", 1),
+        (400, "gemini-check-failed", 1),  # a refused request, not a refused key
         (401, "gemini-key-bad", 1),
         (403, "gemini-key-bad", 1),
         (402, "gemini-credit-or-limit", 1),

@@ -1,5 +1,7 @@
 """Stage 4, ``build``: turn the validated fetch into the documents that get indexed.
 
+``stage`` first tries the keys and files that later stages need (``corpus.preflight``); ``run`` then does this:
+
 1. **Process** ``<work_dir>/fetched/`` into ``<work_dir>/processed/`` (the folder layout ``corpus.build``
    reads): docs pages to Markdown, template files cleaned plus the one repository overview, threads rendered.
 2. **Redact** emails and key-like strings in the threads (the patterns of ``OutputValidator``: ``EMAIL``,
