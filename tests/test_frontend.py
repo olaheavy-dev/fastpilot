@@ -355,6 +355,75 @@ def test_playground_fallback_editor_runs(monkeypatch):
     assert at.session_state["pg_result"]["stdout"] == "status 200"
 
 
+def _playground(monkeypatch, **calls):
+    import api_client
+    import playground_view
+
+    monkeypatch.setattr(playground_view, "_HAS_MONACO", False)
+    for name, call in calls.items():
+        monkeypatch.setattr(api_client, name, call)
+    at = AppTest.from_file(_APP, default_timeout=30)
+    at.session_state["mode"] = "⌨ Playground"
+    at.session_state["playground_code"] = "print('hi')"
+    at.run()
+    return at
+
+
+def test_playground_run_that_cannot_reach_the_backend(monkeypatch):
+    """#164: visitors were asked whether the API is running."""
+    import styles
+
+    at = _playground(monkeypatch, execute_code=_unreachable)
+    next(b for b in at.button if b.label == "▶ Run").click().run()
+    assert [w.value for w in at.warning] == [styles.RUN_FAILED]
+
+
+@pytest.mark.parametrize("fix", [_unreachable, lambda *a: {"fixed_code": ""}])
+def test_playground_fix_that_fails_says_so_after_the_redraw(monkeypatch, fix):
+    """The old warning was drawn and wiped by the rerun straight after it, so visitors saw nothing."""
+    import styles
+
+    failed_run = {"ok": False, "exit_code": 1, "stdout": "", "stderr": "NameError", "duration_ms": 4}
+    at = _playground(monkeypatch, execute_code=lambda *a: failed_run, fix_code=fix)
+    next(b for b in at.button if b.label == "▶ Run").click().run()
+    at.session_state["pg_fix_preview"] = "an older suggestion"
+    next(b for b in at.button if "Fix with AI" in b.label).click().run()
+    assert not at.exception
+    assert [w.value for w in at.warning] == [styles.FIX_FAILED]
+    assert not at.session_state["pg_fix_preview"]
+
+
+def test_code_the_backend_refuses_for_its_size_is_not_called_our_fault(monkeypatch):
+    import api_client
+    import requests
+
+    refused = requests.Response()
+    refused.status_code = 422
+    monkeypatch.setattr(api_client.requests, "post", lambda *a, **k: refused)
+    at = _playground(monkeypatch)
+    next(b for b in at.button if b.label == "▶ Run").click().run()
+    assert [w.value for w in at.warning] == [api_client.CODE_SIZE]
+    assert api_client.fix_code("", "e")["message"] == api_client.CODE_SIZE
+
+
+def test_agent_says_when_only_the_explanation_failed(monkeypatch):
+    import api_client
+    import styles
+
+    def stream(task, session_id=None):
+        for event, data in _agent_stream(task):
+            if event != "token":
+                yield event, {**data, "explanation_failed": True} if event == "done" else data
+
+    monkeypatch.setattr(api_client, "stream_agent", stream)
+    at = AppTest.from_file(_APP, default_timeout=30)
+    at.session_state["mode"] = "▶ Agent"
+    at.session_state["agent_pending"] = "Write and run an endpoint"
+    at.run()
+    assert not at.exception and not at.error
+    assert [w.value for w in at.warning] == [styles.EXPLANATION_FAILED]
+
+
 def test_playground_mode_hidden_when_disabled(monkeypatch):
     monkeypatch.setenv("PLAYGROUND_ENABLED", "false")
     at = AppTest.from_file(_APP, default_timeout=30)

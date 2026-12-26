@@ -52,6 +52,7 @@ def identity_headers() -> dict[str, str]:
 # Event names the backend emits (for reference / validation in the UI).
 # The backend refuses a longer question or task (app/models.py; tests/test_frontend.py keeps them equal).
 MAX_INPUT_CHARS = 2000
+CODE_SIZE = "The Playground needs some code to work with, up to 10 KB."
 KNOWN_EVENTS = {"session", "rewrite", "cache_status", "classification", "context", "token", "done", "error"}
 
 
@@ -170,6 +171,8 @@ def execute_code(code: str, session_id: str = "", base_url: str | None = None, t
     )
     if resp.status_code == 404:
         return {"guard": "disabled", "stderr": "Playground is turned off on the server.", "ok": False}
+    if resp.status_code == 422:  # no code, or far too much: not a fault on our side
+        return {"guard": "size", "stderr": CODE_SIZE, "ok": False}
     resp.raise_for_status()
     return resp.json()
 
@@ -184,6 +187,8 @@ def fix_code(code: str, stderr: str, session_id: str = "", base_url: str | None 
     )
     if resp.status_code == 404:
         return {"fixed_code": code, "guard": "disabled", "message": "Playground is turned off on the server."}
+    if resp.status_code == 422:
+        return {"fixed_code": code, "guard": "size", "message": CODE_SIZE}
     resp.raise_for_status()
     return resp.json()
 

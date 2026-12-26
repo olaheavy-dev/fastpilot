@@ -158,13 +158,25 @@ class AgentOrchestrator:
             yield {"event": "agent_step", "data": {"name": "run", "status": "error", "detail": detail}}
 
         success = bool(result and result.ok)
+        explained = True
 
         # 5. Explain (success) or honest failure
         if success:
             explain_user = f"TASK: {task}\n\nCODE:\n{code}\n\nRUN OUTPUT:\n{result.stdout}\n\nCONTEXT:\n{ctx_block}"
-            async for tok in self._stream_explanation(explain_user):
-                clean, _ = self.validator.redact(tok)
-                yield {"event": "token", "data": {"token": clean}}
+            # The code ran, so a failed explanation is reported beside the success, not in place of it (#162).
+            try:
+                queue = await self._stream_explanation(explain_user)
+                said = ""
+                while (tok := await queue.get()) is not None:
+                    clean, _ = self.validator.redact(tok)
+                    said += clean
+                    yield {"event": "token", "data": {"token": clean}}
+                error = getattr(queue, "stream_error", None)
+                explained = error is None and bool(said.strip())
+            except Exception as exc:  # noqa: BLE001
+                error, explained = exc, False
+            if not explained:
+                logger.warning("agent explanation failed: %s", str(error or "empty reply")[:120])
         else:
             last = (result.stderr if result else "no result")[:600]
             msg = (
@@ -175,16 +187,11 @@ class AgentOrchestrator:
             for chunk in msg.split(" "):
                 yield {"event": "token", "data": {"token": chunk + " "}}
 
-        yield {
-            "event": "done",
-            "data": {"success": success, "attempts": attempts, "num_contexts": len(contexts)},
-        }
+        done = {"success": success, "attempts": attempts, "num_contexts": len(contexts)}
+        if not explained:
+            done["explanation_failed"] = True
+        yield {"event": "done", "data": done}
 
-    async def _stream_explanation(self, user: str) -> AsyncIterator[str]:
+    async def _stream_explanation(self, user: str) -> asyncio.Queue:
         messages = [ChatMessage.from_system(AGENT_EXPLAIN_PROMPT), ChatMessage.from_user(user)]
-        queue = await self.pipeline.generate_stream(user, [], messages)
-        while True:
-            tok = await queue.get()
-            if tok is None:
-                break
-            yield tok
+        return await self.pipeline.generate_stream(user, [], messages)
