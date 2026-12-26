@@ -74,8 +74,9 @@ logger = logging.getLogger("app.main")
 # Helpers
 # ---------------------------------------------------------------------------
 def _estimate_cost(num_llm_calls: int) -> float:
-    """Rough per-request cost: one embed + one rerank + N Gemini calls."""
-    return round(0.0001 + 0.0005 + 0.003 * num_llm_calls, 6)
+    """Rough per-request cost: one embed + one rerank + N Gemini calls ($0.011: the average of a short
+    classify call and a long answer call, measured 26 Dec 2026, at the price from 1 Jan 2027)."""
+    return round(0.0001 + 0.0005 + 0.011 * num_llm_calls, 6)
 
 
 def _new_msg_id() -> str:

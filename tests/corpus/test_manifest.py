@@ -70,7 +70,7 @@ def _cfg(tmp_path: Path, **limits) -> RefreshConfig:
 
 def test_config_defaults_match_the_global_constraints(tmp_path: Path):
     cfg = _cfg(tmp_path)
-    assert (cfg.max_model_calls, cfg.max_spend_usd, cfg.max_embed_tokens) == (1700, 5.00, 4_500_000)
+    assert (cfg.max_model_calls, cfg.max_spend_usd, cfg.max_embed_tokens) == (1700, 16.00, 4_500_000)
     assert (cfg.max_chunks, cfg.max_snapshot_mb, cfg.category_shift_max) == (6000, 200, 0.20)
     assert (cfg.golden_valid_min, cfg.golden_total, cfg.keep_published) == (10, 12, 3)
     assert cfg.bootstrap_tag == "corpus-2026-05-14" and cfg.bucket == "fastpilot-corpus"
@@ -131,3 +131,18 @@ def test_clear_from_deletes_this_and_later_manifests(tmp_path: Path):
     assert [s for s in STAGES if read(s, tmp_path) is not None] == list(STAGES[:3])
     with pytest.raises(ValueError):
         clear_from("deploy", tmp_path)
+
+
+def test_planned_worst_case_refresh_fits_the_spend_limit(tmp_path):
+    """Four scorings, 150 judge retries, every categoriser call and a long golden-health, at the charged prices
+    (measured 26 Dec 2026, at Google's January 2027 price). A price change that breaks this needs a new decision."""
+    from corpus.stages import build, evaluate, golden_health
+    from evaluations import run_agent, run_rag
+
+    cfg = _cfg(tmp_path)
+    answers = cfg.golden_total * cfg.rag_asks
+    scoring = answers * (run_rag.USD_PER_ANSWER + 4 * run_rag.USD_PER_JUDGE_CALL)
+    scoring += len(evaluate.load_agent_tasks()) * run_agent.USD_PER_AGENT_TASK
+    rest = 483 * build.USD_PER_CATEGORISER_CALL + 1_000_000 * golden_health.USD_PER_CHAR
+    worst = 4 * scoring + 150 * run_rag.USD_PER_JUDGE_CALL + rest
+    assert 0.9 * cfg.max_spend_usd < worst < cfg.max_spend_usd

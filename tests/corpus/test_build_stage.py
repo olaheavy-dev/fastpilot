@@ -213,6 +213,7 @@ def test_the_build_charges_each_call_once(cfg):
     gemini = Gemini("routing")
     manifest = build(cfg, call=gemini, budget=budget)
     assert manifest.counts["model_calls"] == len(gemini.prompts) == budget.spent()["model_calls"]
+    assert budget.spent()["usd"] == pytest.approx(len(gemini.prompts) * build_stage.USD_PER_CATEGORISER_CALL)
 
 
 def test_saved_answers_with_a_bad_line_or_unknown_category_are_skipped(tmp_path):

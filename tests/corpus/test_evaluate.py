@@ -344,7 +344,7 @@ class Backend:
 
     def __call__(self, url: str, payload: dict) -> dict:
         self.asked.append(payload["query"])
-        meta = {"collection": self.collection, "cost_usd": 0.001, "cache_hit": False}
+        meta = {"collection": self.collection, "cache_hit": False}
         contexts = [{"content": f"context of {self.collection}"}]
         flags = self.bad.get(payload["query"])
         if flags is not None:
@@ -938,7 +938,33 @@ def test_each_judge_attempt_is_charged_retries_included(cfg, monkeypatch):
     run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
     assert len(sent) == 8  # four judge operations, each answered on its second attempt
     assert budget.spent()["model_calls"] == run_rag.ANSWER_CALLS + 8
-    assert budget.spent()["usd"] == pytest.approx(0.001 + 8 * run_rag.USD_PER_JUDGE_CALL)
+    assert budget.spent()["usd"] == pytest.approx(run_rag.USD_PER_ANSWER + 8 * run_rag.USD_PER_JUDGE_CALL)
+
+
+def test_an_answer_that_fails_is_charged_too(cfg):
+    """The request may have been billed, so its dollars are charged before it is sent."""
+
+    def down(url: str, payload: dict) -> dict:
+        raise run_rag.requests.ConnectionError("dropped")
+
+    budget = Budget(cfg)
+    kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "post"}
+    with pytest.raises(run_rag.EvaluationContaminated):
+        run_rag.run(
+            golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, post=down, **kwargs
+        )
+    assert budget.spent()["usd"] == pytest.approx(2 * run_rag.USD_PER_ANSWER)
+
+
+def test_an_agent_task_asked_twice_is_charged_twice(cfg):
+    replies = iter([{"rate_limited": True}, {"success": True, "attempts": 1}])
+
+    def stream(url: str, payload: dict) -> list[str]:
+        return ["event: done", f"data: {json.dumps(next(replies))}"]
+
+    budget = Budget(cfg)
+    run_agent.run([{"id": "t", "task": "x"}], base_url="http://new", budget=budget, post_stream=stream)
+    assert budget.spent()["usd"] == pytest.approx(2 * run_agent.USD_PER_AGENT_TASK)
 
 
 def test_judge_retries_that_cross_the_limit_stop_before_the_next_attempt(tmp_path, monkeypatch):

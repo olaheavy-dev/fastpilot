@@ -183,4 +183,4 @@ Part 4 publishes May's corpus as the first version and then makes the first real
 
 1. **Nothing left to prove about the token or the network** (done 24 Dec 2026 on a GitHub runner, from a throwaway branch with no repository secrets): the workflow's own token read `fastapi/fastapi` issues and discussions; its limit showed as 5,000 requests an hour, and a run uses about 640 to 690. The `prepare` script started Qdrant, a container reached it over HTTP and gRPC, the key was masked in the log, and a later step ran after a step timeout.
 2. **Create the `corpus-refresh` label** (done 24 Dec 2026, before the first run). Issues are found by that label, so without it a repeated failure could open a new issue each time.
-3. Check that about $3.90 is free in the `fastpilot-refresh` credit and monthly cap.
+3. Check that about $3.90 (from January 2027: about $15.30) is free in the `fastpilot-refresh` credit and monthly cap.
