@@ -83,7 +83,8 @@ def check_secrets(name: str, expected: dict[str, set[str]]) -> None:
 def check_common(name: str) -> None:
     """What the corpus workflows share: permissions, the environment, pinned actions, no input in a script."""
     workflow = load(name)
-    assert workflow["permissions"] == PERMISSIONS and "permissions" not in job(workflow)
+    extra = {"actions": "read"} if name == STATUS else {}  # to see whether the monthly refresh started (#157)
+    assert workflow["permissions"] == PERMISSIONS | extra and "permissions" not in job(workflow)
     assert job(workflow)["environment"] == "corpus-refresh"
     assert job(workflow)["runs-on"] == "ubuntu-latest"
     assert workflow["concurrency"] == {"group": name.removesuffix(".yml"), "cancel-in-progress": False}
@@ -254,3 +255,11 @@ def test_corpus_status_workflow_shape():
     assert [s.get("id") for s in steps(workflow)] == [None, None, "install", "check"]
     check_secrets(STATUS, {"check": READ_KEYS | {"GITHUB_TOKEN"}})  # it never holds a write key
     assert commands(step(workflow, "check"))[1:] == ["uv run --frozen python -m corpus.status_check"]
+
+
+def test_the_daily_check_knows_when_the_refresh_is_due():
+    from corpus import status_check as check
+
+    assert check.REFRESH_WORKFLOW == REFRESH
+    due = f"{check.REFRESH_MINUTE} {check.REFRESH_HOUR} {check.REFRESH_DAY} * *"
+    assert load(REFRESH)["on"]["schedule"] == [{"cron": due}]

@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from typing import Any
 
 import requests
@@ -146,6 +147,17 @@ class GitHubIssues:
         )
         done.raise_for_status()
         return True
+
+    def run_started_since(self, workflow: str, since: datetime) -> bool:
+        """Whether ``workflow`` has a run on ``main`` created at or after ``since`` (needs ``actions: read``)."""
+        response = self._session.get(
+            f"{API}/repos/{self.repo}/actions/workflows/{workflow}/runs",
+            params={"branch": "main", "created": f">={since:%Y-%m-%dT%H:%M:%SZ}", "per_page": 1},
+            headers=self._headers,
+            timeout=_TIMEOUT,
+        )
+        response.raise_for_status()
+        return int(response.json()["total_count"]) > 0
 
 
 # --- fixed templates ---------------------------------------------------------------------------------------------
@@ -403,3 +415,17 @@ def status_body(state: str, *, live: Mapping[str, Any] | None, newest: Any) -> s
         "The daily check closes this issue when the live index is right again.",
     ]
     return "\n".join(line for line in lines if line is not None)
+
+
+def missing_refresh_body(due: datetime) -> str:
+    return "\n".join(
+        [
+            f'"Corpus refresh" was due on {due:%d %B %Y at %H:%M} UTC, and no run has started since. GitHub can drop a '
+            "scheduled run without telling anyone.",
+            "",
+            "Check the Gemini credit, then start it by hand: Actions, Corpus refresh, Run workflow. If it shows as "
+            "disabled there, switch it on first: GitHub turns schedules off after 60 days without activity.",
+            "",
+            "Runbook: `wiki/corpus-refresh.md`. The daily check closes this issue when a run has started.",
+        ]
+    )

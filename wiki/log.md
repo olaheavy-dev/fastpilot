@@ -5,12 +5,27 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-26 — Deployed; the live site answers again
+
+- **Deployed** `sha-db8c8d3` at 18:58 UTC (founder: "Deploy now (Recommended)"): #160's message, #143. All containers healthy; one real question answered with sources in 13.9 s.
+- **The outage is over:** the refresh key, refused with 402 earlier that evening, passes every preflight check (the first full pass against the real services). The Gemini balance itself is not visible to the agent.
+- **Decided:** an alarm for "the site cannot answer": "A. Real question, daily (Recommended)" (#160). Not built yet.
+- **Read:** backend memory 238,260 kB before the deploy, 217,244 kB just after it (#133).
+- **Pages:** the status file.
+
+## 2026-12-26 — The daily check notices a refresh that never started (#157)
+
+- **Added** to `corpus/status_check.py`: if no "Corpus refresh" run has started since the 2nd at 04:17 UTC and a day has passed, it opens an issue, and closes it once one has started. `corpus-status.yml` gets `actions: read`.
+- **Changed from the issue:** "since it was last due", not "33 days ago", so a run dropped on 2 January is reported on 3 January and a refresh started by hand mid-month cannot hide a later miss. Its own issue, so it cannot be mixed up with a fault of the live index.
+- **Checked:** the failed-answer message (#160) in a real browser against a fake backend that fails: empty answer, half-written code, Agent.
+- **Pages:** [[corpus-refresh]], [[component-architecture]], the status file.
+
 ## 2026-12-26 — A failed answer says so (#160)
 
 - **Fixed** in Chat and Agent: when the model or the backend fails, visitors read "FastPilot can't answer right now…". Before, the empty answer replaced the message, so they saw sources and nothing else. An empty or cut-off answer counts as a failure too, and a failed answer has no feedback buttons.
 - **Backend:** an empty model reply is a failure (503, or `error` then `done`) and is no longer stored in the conversation; the stream never sends the provider's error text unless `debug` is on, and it always ends with `done`.
 - **Also:** the Chat and Agent boxes stop at 2,000 characters, the backend's own limit; a longer question used to look like an outage.
-- **Not done:** nothing notices by itself that answers fail (#160 stays open). Not deployed yet. Opened: #162, #164.
+- **Not done:** nothing notices by itself that answers fail (#160 stays open). Opened: #162, #164.
 - **Pages:** [[endpoint-summary]], the status file.
 
 ## 2026-12-26 — A refresh tries its keys before it spends (#143)

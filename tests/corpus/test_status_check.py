@@ -272,6 +272,7 @@ def test_issue_body_shows_only_checked_values():
 @pytest.fixture
 def wired(monkeypatch):
     store, session = FakeStore(), FakeSession()
+    session.runs = ["2026-12-24T20:02:30Z"]
     store.put(INDEX_KEY, index().to_json(), modified=NOW - timedelta(hours=49))
     monkeypatch.setattr(status_check, "open_store", lambda: store)
     monkeypatch.setattr(status_check.GitHubIssues, "from_env", classmethod(lambda cls: github(session)))
@@ -282,7 +283,18 @@ def wired(monkeypatch):
 
 def test_command_uses_the_time_the_index_last_changed(wired, capsys):
     assert status_check.main() == 0  # the issue is the alarm; a red run as well would be a second one
-    assert capsys.readouterr().out == "corpus status: lagging\n"
+    assert capsys.readouterr().out == "corpus status: lagging\nmonthly refresh: ok\n"
+    assert len(wired[1].issues) == 1
+
+
+def test_command_reports_a_live_problem_before_it_looks_at_the_refresh(wired, monkeypatch, capsys):
+    def broken(self, workflow, since):
+        raise requests.HTTPError("403 for https://api.github.com/secret")
+
+    monkeypatch.setattr(status_check.GitHubIssues, "run_started_since", broken)
+    assert status_check.main() == 1  # the check could not be made, so GitHub sends its email
+    out = capsys.readouterr()
+    assert out.out == "corpus status: lagging\n" and "secret" not in out.err
     assert len(wired[1].issues) == 1
 
 
@@ -301,3 +313,50 @@ def test_command_fails_when_the_index_is_missing(wired, capsys):
     wired[0]._modified.clear()
     assert status_check.main() == 1
     assert wired[1].issues == []
+
+
+# --- the monthly refresh started (#157) ---
+
+
+def at(text: str) -> datetime:
+    return datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(
+    ("now", "due"),
+    [
+        ("2027-01-02 08:40", "2026-12-02 04:17"),  # due this morning: still inside its day of grace
+        ("2027-01-03 04:16", "2026-12-02 04:17"),
+        ("2027-01-03 04:17", "2027-01-02 04:17"),
+        ("2027-01-03 08:40", "2027-01-02 04:17"),
+        ("2027-02-01 08:40", "2027-01-02 04:17"),
+        ("2027-03-01 08:40", "2027-02-02 04:17"),  # the day before is 28 February
+        ("2027-03-31 08:40", "2027-03-02 04:17"),
+    ],
+)
+def test_when_the_refresh_was_last_due(now: str, due: str):
+    assert status_check.last_due(at(now)) == at(due)
+
+
+def test_a_dropped_refresh_is_reported_the_next_day_and_closed_once_one_runs():
+    session = FakeSession()
+    session.runs = ["2026-12-24T20:02:30Z"]
+    assert status_check.check_refresh(now=at("2027-01-02 08:40"), gh=github(session)) == "ok"
+    assert session.issues == []
+    for day in ("2027-01-03 08:40", "2027-01-04 08:40"):
+        assert status_check.check_refresh(now=at(day), gh=github(session)) == "missing"
+    (issue,) = open_issues(session)  # one issue, not one a day
+    assert "02 January 2027 at 04:17 UTC" in issue["body"]
+    session.runs.append("2027-01-04T10:00:00Z")  # started by hand
+    assert status_check.check_refresh(now=at("2027-01-05 08:40"), gh=github(session)) == "ok"
+    assert open_issues(session) == []
+
+
+def test_the_two_issues_do_not_touch_each_other():
+    session = FakeSession()
+    check(session, live(points=17))
+    status_check.check_refresh(now=at("2027-01-03 08:40"), gh=github(session))
+    assert len(open_issues(session)) == 2
+    assert check(session, live()) == "ok"
+    (left,) = open_issues(session)
+    assert "did not start" in left["title"]
