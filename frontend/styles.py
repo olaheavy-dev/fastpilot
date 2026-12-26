@@ -246,6 +246,9 @@ def source_label(metadata: dict) -> str:
     return str(metadata.get("source") or metadata.get("category") or "unknown")
 
 
+# Shown in place of (or after) an answer that failed, whatever the reason; the reason is in the backend's log.
+ANSWER_FAILED = "FastPilot can't answer right now. The problem is on our side. Please try again later."
+
 _STEP_GLYPH = {"done": "✓", "error": "✗", "running": "●", "pending": "○"}
 _STEP_LABEL = {"plan": "Plan", "retrieve": "Retrieve", "write": "Write code", "fix": "Fix & rerun", "run": "Run"}
 

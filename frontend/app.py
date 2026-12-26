@@ -179,7 +179,7 @@ def _render_assistant(msg: dict, idx: int) -> None:
         cap.append(f"{len(msg['contexts'])} sources")
     if cap:
         st.caption(" · ".join(cap))
-    if not meta.get("rate_limited"):  # a limit notice isn't an answer to rate
+    if not (meta.get("rate_limited") or meta.get("failed")):  # neither notice is an answer to rate
         _render_feedback(idx, msg)
 
 
@@ -199,7 +199,7 @@ def _stream_answer(prompt: str) -> dict:
     lowconf_ph = st.empty()
     answer_ph = st.empty()
     buffer, contexts, meta = "", [], {}
-    rewritten = cache_hit = False
+    rewritten = cache_hit = failed = False
     standalone_text = ""
     qtype = None
     try:
@@ -228,16 +228,14 @@ def _stream_answer(prompt: str) -> dict:
                 )
                 answer_ph.markdown(styles.render_answer(buffer) + " ▌", unsafe_allow_html=True)
             elif event == "error":
-                answer_ph.error(data.get("error", "Something went wrong."))
+                failed = True
             elif event == "done":
                 meta = data
     except requests.RequestException:
-        answer_ph.error(
-            "FastPilot's backend isn't reachable right now. Your conversation is safe. "
-            "Check that the API server is running, then try again."
-        )
-        buffer = buffer or "_(backend unavailable)_"
+        failed = True
 
+    if failed:  # it is part of the message, so it survives the rerun that draws the history
+        buffer = f"{buffer}\n\n{styles.ANSWER_FAILED}".strip()
     answer_ph.markdown(styles.render_answer(buffer), unsafe_allow_html=True)
     if meta.get("low_confidence"):
         lowconf_ph.markdown(styles.low_confidence_note_html(), unsafe_allow_html=True)
@@ -258,6 +256,7 @@ def _stream_answer(prompt: str) -> dict:
             "cache_hit": cache_hit,
             "standalone_query": standalone_query,
             "query_type": qtype or meta.get("query_type"),
+            "failed": failed,
         },
     }
 

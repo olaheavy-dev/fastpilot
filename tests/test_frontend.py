@@ -148,6 +148,71 @@ def test_low_confidence_caution_renders(monkeypatch):
     assert any("Low retrieval confidence" in str(m.value) for m in at.markdown)
 
 
+def _fails(*before, error="402 RESOURCE_EXHAUSTED"):
+    """A stream that shows ``before``, then ends as the backend ends a failed answer."""
+
+    def stream(prompt, session_id, use_cache=True):
+        yield "session", {"session_id": "s"}
+        yield "context", {"rank": 1, "content": "...", "metadata": {"file_path": "docs/x.md"}}
+        yield from before
+        yield "error", {"error": error}
+        yield "done", {"error": True, "session_id": "s"}
+
+    return stream
+
+
+def _unreachable(*args, **kwargs):
+    import requests
+
+    raise requests.HTTPError("503 Server Error")
+
+
+@pytest.mark.parametrize(
+    ("streaming", "name", "answer", "partial"),
+    [
+        (True, "stream_query", _fails(), ""),
+        (True, "stream_query", _fails(("token", {"token": "Use a "})), "Use a"),
+        (True, "stream_query", _unreachable, ""),
+        (False, "send_query", _unreachable, ""),
+    ],
+)
+def test_a_failed_answer_says_so(monkeypatch, streaming, name, answer, partial):
+    """#160: the message was overwritten by the empty answer, so visitors saw sources and nothing else."""
+    import api_client
+    import styles
+
+    monkeypatch.setattr(api_client, name, answer)
+    at = AppTest.from_file(_APP, default_timeout=30)
+    at.session_state["use_streaming"] = streaming
+    at.run()
+    at.chat_input[0].set_value("How do I return a 304?").run()
+    assert not at.exception
+    content = at.session_state["messages"][1]["content"]
+    assert content.startswith(partial) and content.endswith(styles.ANSWER_FAILED)
+    shown = " ".join(str(m.value) for m in at.markdown)
+    assert "answer right now" in shown and "RESOURCE_EXHAUSTED" not in shown
+    assert not at.get("feedback") and not [w for w in at.get("button_group")]  # nothing to rate
+
+
+def test_a_failed_agent_run_says_so(monkeypatch):
+    import api_client
+
+    def stream(task, session_id=None):
+        yield "session", {"session_id": "s"}
+        yield "agent_step", {"name": "plan", "status": "running"}
+        yield "error", {"error": "402 RESOURCE_EXHAUSTED"}
+        yield "done", {"success": False, "error": True}
+
+    monkeypatch.setattr(api_client, "stream_agent", stream)
+    at = AppTest.from_file(_APP, default_timeout=30)
+    at.session_state["mode"] = "▶ Agent"
+    at.session_state["agent_pending"] = "Write and run an endpoint"
+    at.run()
+    assert not at.exception
+    shown = " ".join(str(m.value) for m in at.markdown)
+    assert "answer right now" in shown and "RESOURCE_EXHAUSTED" not in shown
+
+
 def test_toggles_in_session_state(at):
     at.run()
     assert at.session_state["use_cache"] is True

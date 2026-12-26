@@ -634,7 +634,7 @@ def create_app() -> FastAPI:
                 stream_error = getattr(queue, "stream_error", None)
                 fallback_used = getattr(queue, "fallback_used", False)
                 if stream_error:
-                    yield _sse("error", {"error": str(stream_error)})
+                    yield _sse("error", {"error": str(stream_error) if settings.debug else "Stream failed"})
                     yield _sse("done", {"error": True, "session_id": session_id})
                     logger.warning("stream generation failed session=%s: %s", session_id[:14], str(stream_error)[:120])
                     return

@@ -131,6 +131,7 @@ async def test_stream_error_terminates_with_done():
     names = [e for e, _ in events]
     assert "error" in names
     assert names[-1] == "done"
+    assert "gemini exploded" not in str(events)  # the provider's text stays in the log
 
 
 # --- Guard / feedback / conversation / metrics ----------------------------

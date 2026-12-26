@@ -130,14 +130,11 @@ def _stream_run(task: str) -> None:
                 answer += data.get("token", "")
                 answer_ph.markdown(styles.render_answer(answer) + " ▌", unsafe_allow_html=True)
             elif event == "error":
-                answer_ph.error(data.get("error", "Agent run failed."))
+                answer = f"{answer}\n\n{styles.ANSWER_FAILED}".strip()  # stored with the run: the page reruns below
             elif event == "done":
                 final = data
     except requests.RequestException:
-        answer_ph.error(
-            "FastPilot's backend isn't reachable right now. Your conversation is safe. "
-            "Check that the API server is running, then try again."
-        )
+        answer_ph.error(styles.ANSWER_FAILED)
         return
 
     st.session_state.agent_run = {
