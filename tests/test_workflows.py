@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 COMPOSE = ROOT / "deploy" / "docker-compose.prod.yml"
 REFRESH = "corpus-refresh.yml"
+STATUS = "corpus-status.yml"
 
 READ_KEYS = {"R2_ENDPOINT", "R2_READ_ACCESS_KEY_ID", "R2_READ_SECRET_ACCESS_KEY"}
 WRITE_KEYS = {"R2_ENDPOINT", "R2_WRITE_ACCESS_KEY_ID", "R2_WRITE_SECRET_ACCESS_KEY"}
@@ -80,7 +81,7 @@ def check_secrets(name: str, expected: dict[str, set[str]]) -> None:
 
 
 def check_common(name: str) -> None:
-    """What both corpus workflows share: permissions, the environment, pinned actions, no input in a script."""
+    """What the corpus workflows share: permissions, the environment, pinned actions, no input in a script."""
     workflow = load(name)
     assert workflow["permissions"] == PERMISSIONS and "permissions" not in job(workflow)
     assert job(workflow)["environment"] == "corpus-refresh"
@@ -239,3 +240,19 @@ def test_a_bad_rollback_tag_is_refused(bad: str):
     with pytest.raises(SystemExit) as stopped:
         parse_args([f"--rollback={bad}"])
     assert stopped.value.code == 2
+
+
+# --- corpus-status.yml -----------------------------------------------------------------------------------------
+
+
+def test_corpus_status_workflow_shape():
+    check_common(STATUS)
+    workflow = load(STATUS)
+    on = workflow["on"]
+    assert set(on) <= {"workflow_dispatch", "schedule"} and not on["workflow_dispatch"]
+    if "schedule" in on:  # the founder adds it; after the server's own check (04:30 to 05:00 London time)
+        assert on["schedule"] == [{"cron": "40 8 * * *"}]
+    assert job(workflow)["timeout-minutes"] == 10
+    assert [s.get("id") for s in steps(workflow)] == [None, None, "install", "check"]
+    check_secrets(STATUS, {"check": READ_KEYS | {"GITHUB_TOKEN"}})  # it never holds a write key
+    assert commands(step(workflow, "check"))[1:] == ["uv run --frozen python -m corpus.status_check"]

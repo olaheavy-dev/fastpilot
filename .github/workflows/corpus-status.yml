@@ -1,0 +1,52 @@
+# The daily check that the live server runs the newest published corpus. It reads the server's public status file and
+# the private bucket's index.json, and keeps one GitHub issue: opened on a problem, closed when all is well.
+# It changes nothing on the server or in the bucket. Runbook: wiki/corpus-refresh.md. Pinned by tests/test_workflows.py.
+#
+# Not scheduled yet: the founder adds `schedule` with `cron: "40 8 * * *"` (after the server's own check, 04:30 to
+# 05:00 London time). GitHub's failure emails go to the account that last changed the cron line.
+name: Corpus status
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: corpus-status
+  cancel-in-progress: false
+
+jobs:
+  status:
+    name: Check the live corpus
+    runs-on: ubuntu-latest
+    environment: corpus-refresh  # its secrets are released to main only
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv and the locked dependencies
+        id: install
+        run: |
+          set -euo pipefail
+          pip install uv==0.13.7
+          uv sync --locked --all-extras --python 3.12
+
+      # Read keys only. A problem opens an issue and the step stays green; it fails only when it could not check.
+      - name: Check the live corpus
+        id: check
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}
+          R2_READ_SECRET_ACCESS_KEY: ${{ secrets.R2_READ_SECRET_ACCESS_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m corpus.status_check

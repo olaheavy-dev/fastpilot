@@ -20,6 +20,8 @@ from typing import Any
 
 import requests
 
+from corpus.schema import TAG_RE
+
 LABEL = "corpus-refresh"
 API = "https://api.github.com"
 ROLLBACK_WORKFLOW = "corpus-rollback.yml"
@@ -86,7 +88,7 @@ class GitHubIssues:
             raise ValueError("an issue kind is lowercase letters and '-', a key is letters, digits, '.', '_' or '-'")
         return f"<!-- {LABEL}:{kind}:{key} -->"
 
-    def _find(self, marker: str) -> int | None:
+    def _find(self, marker: str) -> dict[str, Any] | None:
         page = 1
         while True:
             response = self._session.get(
@@ -99,23 +101,31 @@ class GitHubIssues:
             found = response.json()
             for issue in found:
                 if marker in (issue.get("body") or ""):
-                    return int(issue["number"])
+                    return issue
             if len(found) < _PAGE:
                 return None
             page += 1
 
     def upsert(self, kind: str, key: str, title: str, body: str) -> int:
-        """Update the open issue with this marker, or open one (labelled ``corpus-refresh``); its number."""
+        """Update the open issue with this marker, or open one (labelled ``corpus-refresh``); its number.
+
+        GitHub sends no notice for an edit, so a changed title is also posted as a comment."""
         marker = self.marker(kind, key)
         full = f"{body.rstrip()}\n\n{marker}\n"
-        number = self._find(marker)
+        found = self._find(marker)
         base = f"{API}/repos/{self.repo}/issues"
-        if number is None:
+        if found is None:
             created = self._session.post(
                 base, json={"title": title, "body": full, "labels": [LABEL]}, headers=self._headers, timeout=_TIMEOUT
             )
             created.raise_for_status()
             return int(created.json()["number"])
+        number = int(found["number"])
+        if found.get("title") != title:
+            told = self._session.post(
+                f"{base}/{number}/comments", json={"body": f"Now: {title}"}, headers=self._headers, timeout=_TIMEOUT
+            )
+            told.raise_for_status()
         updated = self._session.patch(
             f"{base}/{number}", json={"title": title, "body": full}, headers=self._headers, timeout=_TIMEOUT
         )
@@ -124,11 +134,11 @@ class GitHubIssues:
 
     def close(self, kind: str, key: str) -> bool:
         """Close the open issue with this marker; ``False`` when there is none."""
-        number = self._find(self.marker(kind, key))
-        if number is None:
+        found = self._find(self.marker(kind, key))
+        if found is None:
             return False
         done = self._session.patch(
-            f"{API}/repos/{self.repo}/issues/{number}",
+            f"{API}/repos/{self.repo}/issues/{found['number']}",
             json={"state": "closed"},
             headers=self._headers,
             timeout=_TIMEOUT,
@@ -315,3 +325,80 @@ def notice_body(
     if extra:
         lines += ["", "Warnings (the version is published all the same):", *extra]
     return "\n".join(lines)
+
+
+# What the daily status check found (corpus/status_check.py): the title, what it means, what to do.
+_STATUS_TEXT = {
+    "unreachable": (
+        "status file cannot be read",
+        "The live site's public status file could not be read twice in a row, or did not hold what the updater writes.",
+        "Check that the site is up, then the `corpus-status` folder on the server. After a restore by hand the file is "
+        "missing until the updater runs again.",
+    ),
+    "failed": (
+        "the last index update failed",
+        "The server's last update run failed.",
+        "Look up the result on the page named below. After `failed: rolled back` the older index is still live.",
+    ),
+    "blocked": (
+        "the backend does not match the newest version",
+        "The backend's settings differ from the newest published version's. If that version is already live, search is "
+        "wrong now; if not, the server cannot install it.",
+        "Deploy the backend that matches the version.",
+    ),
+    "skipped": (
+        "the last update run was skipped",
+        "The server skipped its last run, so it did not check everything. The live index is as it was before.",
+        "One skip can pass by itself: this issue closes after the next good run. If it is open for two days, read the "
+        "updater's journal on the server.",
+    ),
+    "cut-off": (
+        "an index install was cut off",
+        "An install started and did not finish, so the live index may be half replaced.",
+        "Start `fastpilot-index-updater.service` on the server: it puts the saved copy back first.",
+    ),
+    "stale": (
+        "the server has stopped checking",
+        "The server has not looked for a new version for more than two days.",
+        "Check that the timer `fastpilot-index-updater.timer` is on, then read its journal.",
+    ),
+    "wrong-count": (
+        "the live index has the wrong size",
+        "The live index has the newest version's name, but not its number of points.",
+        "The next daily run installs it again. If this issue is still open tomorrow, read the journal.",
+    ),
+    "lagging": (
+        "the server is behind",
+        "The newest published version has been out for more than two days, and the server still runs another one.",
+        "Read the result below, then the updater's journal on the server.",
+    ),
+}
+_STATUS_RESULT_RE = re.compile(r"^[a-z][a-z: -]{0,80}\Z")
+_STATUS_TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+
+
+def status_title(state: str) -> str:
+    return f"Live corpus: {_STATUS_TEXT[state][0]}"
+
+
+def status_body(state: str, *, live: Mapping[str, Any] | None, newest: Any) -> str:
+    """``live`` is the public status file (or ``None``), ``newest`` the newest published version (or ``None``)."""
+    _, meaning, action = _STATUS_TEXT[state]
+    lines = [meaning, "", action]
+    if live is not None:
+        tag, result, checked = (str(live.get(k)) for k in ("tag", "result", "checked_at"))
+        shown = f"`{tag}`" if TAG_RE.match(tag) else "none recorded"
+        lines += [
+            "",
+            f"- Live version: {shown}, {_int(live.get('points'))} points",
+            f"- Last result: {f'`{result}`' if _STATUS_RESULT_RE.match(result) else 'unknown'}",
+            f"- Last checked: {checked if _STATUS_TIME_RE.match(checked) else 'unknown'}",
+        ]
+    if newest is not None:
+        lines += ["" if live is None else None, f"- Newest published: `{newest.tag}`, {_int(newest.chunks)} points"]
+    lines += [
+        "",
+        'What each result means: `wiki/fastpilot-production.md` in the infra repository, "The index updater".',
+        "The daily check closes this issue when the live index is right again.",
+    ]
+    return "\n".join(line for line in lines if line is not None)

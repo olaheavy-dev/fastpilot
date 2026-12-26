@@ -184,6 +184,7 @@ class FakeSession:
     def __init__(self) -> None:
         self.issues: list[dict[str, Any]] = []
         self.calls: list[tuple[str, str]] = []
+        self.comments: list[tuple[int, str]] = []
 
     def get(self, url: str, params: dict | None = None, headers: dict | None = None, timeout: float = 0) -> Response:
         params = params or {}
@@ -196,6 +197,9 @@ class FakeSession:
 
     def post(self, url: str, json: dict | None = None, headers: dict | None = None, timeout: float = 0) -> Response:
         self.calls.append(("POST", url))
+        if url.endswith("/comments"):
+            self.comments.append((int(url.split("/")[-2]), (json or {})["body"]))
+            return Response({"id": 1}, 201)
         issue = {"number": len(self.issues) + 1, "state": "open", **(json or {})}
         self.issues.append(issue)
         return Response({"number": issue["number"]}, 201)
