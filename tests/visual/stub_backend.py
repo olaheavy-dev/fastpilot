@@ -77,9 +77,21 @@ def query(body: dict):
 async def query_stream(body: dict, req: Request):
     async def gen():
         yield _sse("session", {"session_id": body.get("session_id") or "sess_demo"})
+        # The special questions of the answer check's tests.
+        if body["query"] == "fail" or (body["query"] == "needs the cache off" and body["use_cache"]):
+            yield _sse("context", _CONTEXTS[0])
+            yield _sse("error", {"error": "Stream failed"})
+            yield _sse("done", {"error": True})
+            return
+        if body["query"] == "limit":
+            yield _sse("token", {"token": "You've used today's 15 questions. They reset at midnight UTC, in 3 hours."})
+            yield _sse("done", {"rate_limited": True})
+            return
+        if body["query"] == "hang":
+            await asyncio.sleep(8)
         yield _sse("cache_status", {"cache_hit": False})
         yield _sse("classification", {"category": "HOW_TO", "confidence": 0.97})
-        for ctx in _CONTEXTS:
+        for ctx in _CONTEXTS if body["query"] != "no sources" else []:
             yield _sse("context", ctx)
         for word in _ANSWER.split(" "):
             yield _sse("token", {"token": word + " "})

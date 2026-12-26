@@ -263,3 +263,22 @@ def test_the_daily_check_knows_when_the_refresh_is_due():
     assert check.REFRESH_WORKFLOW == REFRESH
     due = f"{check.REFRESH_MINUTE} {check.REFRESH_HOUR} {check.REFRESH_DAY} * *"
     assert load(REFRESH)["on"]["schedule"] == [{"cron": due}]
+
+
+# --- answer-check.yml ------------------------------------------------------------------------------------------
+
+
+def test_answer_check_workflow_shape():
+    name = "answer-check.yml"
+    workflow = load(name)
+    assert set(workflow["on"]) == {"workflow_dispatch"} and not workflow["on"]["workflow_dispatch"]
+    assert workflow["permissions"] == PERMISSIONS
+    assert "permissions" not in job(workflow) and "environment" not in job(workflow)  # no repository secret
+    assert workflow["concurrency"] == {"group": "answer-check", "cancel-in-progress": False}
+    used = [s["uses"] for s in steps(workflow) if "uses" in s]
+    assert [u.split("@")[0] for u in used] == ["actions/checkout", "actions/setup-python"]
+    assert all(re.search(r"@[0-9a-f]{40}$", u) for u in used)
+    assert steps(workflow)[0]["with"]["persist-credentials"] is False
+    check_secrets(name, {"ask": {"GITHUB_TOKEN"}})
+    assert commands(step(workflow, "ask")) == ["set -euo pipefail", "uv run --frozen python -m tools.answer_check"]
+    assert all("continue-on-error" not in s and "${{" not in s.get("run", "") for s in steps(workflow))

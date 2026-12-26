@@ -384,3 +384,40 @@ def test_toggle_off_track_is_visible(ui_server, browser, theme):
     knob_ratio = _contrast(knob, track)
     assert knob_ratio >= 3, f"knob {knob} on off track {track}: {knob_ratio:.2f}:1 < 3:1"
     page.close()
+
+
+def _ask(site: str, question: str = "x") -> str:
+    """``ask`` starts its own Playwright, which one thread cannot do twice (the ``browser`` fixture holds this one's)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from tools import answer_check
+
+    with ThreadPoolExecutor(1) as pool:
+        return pool.submit(answer_check.ask, site, question).result()
+
+
+@pytest.mark.parametrize(
+    ("question", "state"),
+    [
+        ("How do I add JWT auth?", "ok"),
+        ("needs the cache off", "ok"),
+        ("fail", "failed"),
+        ("limit", "limited"),
+        ("no sources", "no-sources"),
+        ("hang", "no-answer"),
+    ],
+)
+def test_the_daily_question_reads_the_page(ui_server, monkeypatch, question, state):
+    """``tools.answer_check.ask`` against the real page: what a visitor sees decides the state (#160)."""
+    from tools import answer_check
+
+    monkeypatch.setattr(answer_check, "_ANSWER_MS", 5_000)
+    assert _ask(ui_server, question) == state
+
+
+def test_the_daily_question_without_a_page(ui_server, monkeypatch):
+    from tools import answer_check
+
+    monkeypatch.setattr(answer_check, "_OPEN_MS", 3_000)
+    assert _ask(f"http://127.0.0.1:{_free_port()}") == "page"  # nothing listens
+    assert _ask(f"{ui_server}/_stcore/health") == "page"  # no question box
