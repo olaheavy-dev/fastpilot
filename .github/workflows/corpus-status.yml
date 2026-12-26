@@ -2,12 +2,14 @@
 # the private bucket's index.json, and keeps one GitHub issue: opened on a problem, closed when all is well.
 # It changes nothing on the server or in the bucket. Runbook: wiki/corpus-refresh.md. Pinned by tests/test_workflows.py.
 #
-# Not scheduled yet: the founder adds `schedule` with `cron: "40 8 * * *"` (after the server's own check, 04:30 to
-# 05:00 London time). GitHub's failure emails go to the account that last changed the cron line.
+# Daily at 08:40 UTC, after the server's own check (04:30 to 05:00 London time). GitHub's failure emails go to the
+# account that last changed the cron line: keep that the founder's.
 name: Corpus status
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "40 8 * * *"
 
 permissions:
   contents: read
