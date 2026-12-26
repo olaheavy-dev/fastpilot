@@ -3,11 +3,14 @@
 # would and keeps one GitHub issue while answers fail. It holds no secret besides the workflow's own token.
 # Runbook: wiki/uptime-check.md. Pinned by tests/test_workflows.py.
 #
-# Started by hand until one run has shown that Cloudflare lets GitHub's machines through; then a daily cron line.
+# Daily at 09:10 UTC, after "Corpus status" (08:40). One run by hand from GitHub answered "ok" first (26 Dec 2026).
+# GitHub's failure emails go to the account that last changed the cron line: keep that the founder's.
 name: Answer check
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "10 9 * * *"
 
 permissions:
   contents: read
