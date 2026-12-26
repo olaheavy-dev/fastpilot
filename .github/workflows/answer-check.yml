@@ -1,0 +1,50 @@
+# The daily question to the live site (#160; founder, 26 Dec 2026: "A. Real question, daily (Recommended)", then "From
+# GitHub, in a browser (Recommended)"). uptime.yml sees only that the page opens; this asks a question as a visitor
+# would and keeps one GitHub issue while answers fail. It holds no secret besides the workflow's own token.
+# Runbook: wiki/uptime-check.md. Pinned by tests/test_workflows.py.
+#
+# Started by hand until one run has shown that Cloudflare lets GitHub's machines through; then a daily cron line.
+name: Answer check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: answer-check
+  cancel-in-progress: false
+
+jobs:
+  ask:
+    name: Ask the live site a question
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - name: Install uv, the locked dependencies and the browser
+        id: install
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          pip install uv==0.13.7
+          uv sync --locked --extra visual --python 3.12
+          uv run --frozen playwright install --with-deps --only-shell chromium
+
+      # A problem opens an issue and the step stays green; it fails only when it could not check.
+      - name: Ask the question
+        id: ask
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          uv run --frozen python -m tools.answer_check

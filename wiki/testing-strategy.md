@@ -11,7 +11,7 @@
   `test_agent`, `test_agent_endpoints`, `test_executor`, `test_security`, `test_components`,
   `test_observability`, `test_registry`, `test_prompts`, `test_sse_parser`, `test_frontend`, `test_units`,
   `test_golden` and `test_instruments` (for `evaluations/`), `tests/corpus/` (for `corpus/`, on synthetic fixtures),
-  `test_integration`, `test_visual`, `test_smoke`, `test_ssl_unpatched`, `test_workflows` (the corpus workflows' shape, and which step holds which secret), `test_compose` (the public status folder's mounts), plus `test_runner`, `test_runner_client` and
+  `test_integration`, `test_visual`, `test_smoke`, `test_ssl_unpatched`, `test_workflows` (the shape of the corpus and answer-check workflows, and which step holds which secret), `test_answer_check` (what the daily question does with its answer), `test_compose` (the public status folder's mounts), plus `test_runner`, `test_runner_client` and
   `test_runner_integration` for the runner sidecar.
 
 ## Test tiers (markers)

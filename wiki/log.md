@@ -5,6 +5,13 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-26 — A daily question to the live site (#160)
+
+- **Added** `tools/answer_check.py` and `answer-check.yml` (by hand for now): a browser asks the live site one question with the cache off and keeps one issue while answers fail. Tried from the Mac: `ok`.
+- **Changed from the first plan** (the server asks its own backend): the browser also tests the page and Cloudflare, and nothing changes on the server. Founder: "From GitHub, in a browser (Recommended)".
+- **Next:** one run by hand from GitHub, then the daily `cron` line.
+- **Pages:** [[uptime-check]], [[index]], the decision register, the status file.
+
 ## 2026-12-26 — Deployed; the live site answers again
 
 - **Deployed** `sha-db8c8d3` at 18:58 UTC (founder: "Deploy now (Recommended)"): #160's message, #143. All containers healthy; one real question answered with sources in 13.9 s.
