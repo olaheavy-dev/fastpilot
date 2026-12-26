@@ -2,11 +2,11 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 26 Dec 2026. **The December corpus is live** (`corpus-2026-12-24`, 3,121 points) on `sha-e5559b9`; the server looks for a new version every day, and a daily GitHub check opens an issue if that goes wrong. Next: you set the `fastpilot-refresh` monthly cap to $25 in AI Studio, then add the monthly `cron` line. Dated: the Gemini price doubles on 1 Jan; read the backend's memory for #133 on 30 Dec.
+**Updated:** 26 Dec 2026. **The December corpus is live** (`corpus-2026-12-24`, 3,121 points) on `sha-e5559b9`; the server looks for a new version every day, and a daily GitHub check opens an issue if that goes wrong. Next: the monthly `cron` line. Dated: the Gemini price doubles on 1 Jan; read the backend's memory for #133 on 30 Dec.
 
 ## Start of the next session
 
-0. **Next: you set the `fastpilot-refresh` monthly cap to $25** (AI Studio, Spend page; the price item below), then you add the monthly `cron` line, `0 4 2 * *` in `corpus-refresh.yml`. Done 26 Dec: the updater's first scheduled run (04:53 UTC, `ok: up to date`); the daily status check merged (#154), its first run by hand said `corpus status: ok`, and its daily schedule (08:40 UTC) comes with this file's pull request. After the first scheduled run (27 Dec, may start late), check that it ran, from your account: `gh api 'repos/olaheavy-dev/fastpilot/actions/workflows/corpus-status.yml/runs?event=schedule&per_page=1' --jq '.workflow_runs[0] | [.actor.login, .created_at, .conclusion]'`.
+0. **Next: the monthly `cron` line,** `0 4 2 * *` in `corpus-refresh.yml` (a small pull request; first run 2 Jan 2027, 04:00 UTC). You set the `fastpilot-refresh` monthly cap to $25 on 26 Dec. Done 26 Dec: the updater's first scheduled run (04:53 UTC, `ok: up to date`); the daily status check merged (#154), its first run by hand said `corpus status: ok`, and it runs daily at 08:40 UTC (#155). After the first scheduled run (27 Dec, may start late), check that it ran, from your account: `gh api 'repos/olaheavy-dev/fastpilot/actions/workflows/corpus-status.yml/runs?event=schedule&per_page=1' --jq '.workflow_runs[0] | [.actor.login, .created_at, .conclusion]'`.
    - **Part 5, Task 5.1 is live (25 Dec):** infra #229 and #233 and FastPilot #152 merged; `sha-e5559b9` deployed 16:45 UTC; `corpus-2026-12-24` installed 17:31 UTC (three search checks passed, a second run said `ok: up to date`, two live answers cited the new pages); the daily timer is on. A published version now goes live by itself within a day if its checks pass. To stop that, or to go back: infra's `wiki/fastpilot-production.md`, "The index updater".
    - **The first run was refused and rolled back (16:46 UTC):** Qdrant replaces a live collection only by one with the same dense vector settings, and May's has `on_disk: false` written out. infra #233 fixes both directions. No visitor saw the wrong index.
    - **After Part 5, to propose:** restore into a second collection and switch an alias, instead of replacing the live one in place (it fits in memory).
@@ -27,10 +27,9 @@ The current state, the planned work and the open to-dos. Keep this file current:
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-The daily status check's schedule (branch `ci/schedule-corpus-status`): founder merges (26 Dec 2026).
-The measured Gemini prices and the $16 limit (branch `fix/refresh-real-prices`): waits for the schedule pull request, #155 (26 Dec 2026).
+The measured Gemini prices and the $16 limit (branch `fix/refresh-real-prices`): #156 (26 Dec 2026).
 
-Merged on 25 Dec: #150 (Part 5 decided and measured), #152 (the two status mounts), #153 (the go-live recorded; merged 26 Dec, UTC). Merged on 26 Dec: #154 (the daily status check).
+Merged on 25 Dec: #150 (Part 5 decided and measured), #152 (the two status mounts), #153 (the go-live recorded; merged 26 Dec, UTC). Merged on 26 Dec: #154 (the daily status check), #155 (its daily schedule).
 
 Merged on 24 Dec: #148 (first published refresh and the lock recorded); #140 (`--bootstrap`), #144 (first refresh failure) and #145 (golden-question check); #137 (corpus refresh Part 3; squash `be2d487`; Codex clean); #138 (status); #129 (Dependabot, `ruff` 0.17.6 to 0.17.7; squash `a1a4a23`; Codex clean). Dependabot ignored two rebase requests on #129, so it got an update merge, which worked because no other `uv` pull request was open.
 
@@ -88,8 +87,8 @@ flowchart LR
 
 ## Founder to-dos
 
-- [ ] AI Studio, Spend page: set the `fastpilot-refresh` monthly cap to $25 (26 Dec 2026).
-- [ ] Then add the monthly `cron` line, `0 4 2 * *`, to `corpus-refresh.yml`.
+- [x] AI Studio, Spend page: set the `fastpilot-refresh` monthly cap to $25 (26 Dec 2026).
+- [ ] Add the monthly `cron` line, `0 4 2 * *`, to `corpus-refresh.yml`.
 - [x] (25 Dec) After the updater's installer has run, before its first run: put the server's read-only R2 token, from your password manager, in `/home/apps/fastpilot-prod/r2-read.env` on the server (mode 600; the command is in infra's `wiki/fastpilot-production.md`, "The index updater", step 2).
 - [x] Merge the `orjson` fix and approve a deploy (both 23 Dec).
 - [ ] By 31 May 2027: check that `langsmith` no longer needs `meteorjson` (its maintenance ends then).
