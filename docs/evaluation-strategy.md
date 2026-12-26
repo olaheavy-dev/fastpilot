@@ -142,7 +142,7 @@ chunks relevant, all 6 tasks cite), and 3/3 broken snippets fixed clean
 **Evals have thresholds, but run by hand.** The scripts (for example
 `scripts/05_run_rag_eval.py`) **exit non-zero when a metric falls below
 threshold** (e.g. the production-parity gate of 0.9). They are run by hand and
-the monthly refresh runs the same evaluation code (`evaluations/run_rag.py`, `run_agent.py`) through the published images (built in Part 2 of the corpus refresh, 7 Dec 2026; run by the "Corpus refresh" workflow from Part 3, not scheduled yet; see `wiki/corpus-refresh.md`).
+the monthly refresh runs the same evaluation code (`evaluations/run_rag.py`, `run_agent.py`) through the published images (built in Part 2 of the corpus refresh, 7 Dec 2026; run by the "Corpus refresh" workflow from Part 3, monthly from January 2027; see `wiki/corpus-refresh.md`).
 CI (`.github/workflows/ci.yml`) runs only ruff, the constraints check and the
 hermetic pytest suite; it runs no evaluation, so a drop in faithfulness, coverage
 or agent self-correction does not fail the build.
