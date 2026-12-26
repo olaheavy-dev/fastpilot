@@ -9,7 +9,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 - **Added** `corpus/status_check.py`, `corpus-status.yml` (by hand until the founder adds the `cron` line) and their tests: reads the server's public status file and `index.json`, and keeps one issue when the server fails, falls behind, stops checking or cannot be read.
 - **More than the plan asked:** any last result but `ok:` is reported at once (failed, blocked, skipped, cut off), a change of problem adds a comment, and a server that stopped checking is found by the file's age.
-- **Merged** (#154); the first run by hand said `corpus status: ok`. **Scheduled** daily at 08:40 UTC in the next pull request.
+- **Merged** (#154); the first run by hand said `corpus status: ok`. **Scheduled** daily at 08:40 UTC (#155); the refresh itself monthly, on the 2nd at 04:17 UTC (planned as 04:00; moved off the busy hour), first on 2 Jan 2027.
 - **Read:** the updater's first scheduled run (04:53 UTC, `ok: up to date`); backend memory 228 MB, up 5.5 MB in 21 hours (#133).
 - **Found:** a refresh's recorded dollars were estimates, not measured cost, and left out the categoriser. **Measured** ($0.23): from January a normal refresh costs about $6.40, the worst case about $15.30. **Changed:** the code charges the measured prices (answers now before they are asked), `max_spend_usd` 5 to 16, and `_estimate_cost` in the backend (it shows at the next deploy).
 - **Pages:** [[corpus-refresh]], [[component-architecture]], [[uptime-check]] (its command now names its own workflow), the plan, the status file.

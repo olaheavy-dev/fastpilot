@@ -107,11 +107,10 @@ def check_common(name: str) -> None:
 
 def test_refresh_triggers():
     on = load(REFRESH)["on"]
-    assert set(on) <= {"workflow_dispatch", "schedule"}
+    assert set(on) == {"workflow_dispatch", "schedule"}
     ((name, force),) = on["workflow_dispatch"]["inputs"].items()
     assert (name, force["type"], force["default"]) == ("force", "boolean", False)
-    if "schedule" in on:  # the founder adds it last
-        assert on["schedule"] == [{"cron": "0 4 2 * *"}]
+    assert on["schedule"] == [{"cron": "17 4 2 * *"}]  # monthly (runs cost money), off the busy hour
 
 
 def test_refresh_job_settings():

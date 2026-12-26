@@ -2,8 +2,9 @@
 # R2 bucket only if every gate passes. Runbook: wiki/corpus-refresh.md. Shape and secrets are pinned by
 # tests/test_workflows.py.
 #
-# Not scheduled yet: the founder adds `schedule` with cron "0 4 2 * *" from their own account (GitHub
-# mails failures to whoever last changed the cron). The fastpilot-refresh monthly cap in AI Studio is 25 USD.
+# Runs on the 2nd of each month at 04:17 UTC (GitHub may drop scheduled runs at busy times, such as minute 0).
+# GitHub mails failures to whoever last changed the cron line: keep that the founder's account.
+# The fastpilot-refresh monthly cap in AI Studio is 25 USD.
 # This log is public: nothing here may print corpus text, a key or raw error text.
 name: Corpus refresh
 
@@ -14,6 +15,8 @@ on:
         description: Refresh even when nothing meaningful changed.
         type: boolean
         default: false
+  schedule:
+    - cron: "17 4 2 * *"
 
 permissions:
   contents: read

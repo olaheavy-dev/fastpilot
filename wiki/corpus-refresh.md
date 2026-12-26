@@ -100,10 +100,16 @@ Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing
 
 ## The workflows (Part 3, 24 Dec 2026)
 
-Three files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**).
-`corpus-status.yml` also runs daily (`40 8 * * *`, UTC). The monthly line, `0 4 2 * *` in `corpus-refresh.yml`, is not
-added yet: it is the last step. `tests/test_workflows.py` requires the
-daily line and allows only this monthly one.
+Three files under `.github/workflows/`. Two run by themselves: `corpus-status.yml` daily (`40 8 * * *`, UTC) and
+`corpus-refresh.yml` monthly (`17 4 2 * *`: the 2nd at 04:17 UTC, first on 2 Jan 2027). `tests/test_workflows.py` requires
+exactly these two lines. All three can be started by hand from the repository's **Actions** page (**Run workflow**).
+
+**Around the 2nd:** beforehand, check that the `fastpilot-refresh` prepaid credit covers a refresh ("What a refresh costs",
+below). In the evening, check that the run happened: GitHub can delay or drop a scheduled run without telling anyone
+([docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule), #157).
+If it did not, start it by hand. If it published a version, the server installs that by itself within a day, with no
+approval step; "Corpus rollback" undoes it.
+
 The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026,
 and its folder has a permanent lock in R2 (nothing in it can be deleted or overwritten; infra's Terraform).
 
@@ -230,6 +236,7 @@ re-baselines the shares.
   - `bootstrap-decision`: publish found a golden-health or decide manifest made with `--bootstrap-baseline` (local only, never published).
   - `docs-unavailable`: fetch could not load some docs pages: an answer other than 200, 404 or 410 (server errors, rate limits and network errors after three tries). The manifest counts them in `docs_pages_unavailable`. Run again later.
   - `evaluation contaminated`: an answer or Agent task hit a rate limit, used the fallback model, had no contexts, came from the wrong collection, or its request failed (a 5xx or a dropped connection; the Agent from 8 Dec 2026, #114), and a second ask did the same.
+  - `error` in build, golden-health or evaluate, or `evaluation-contaminated`: first check the `fastpilot-refresh` prepaid credit and monthly cap in AI Studio. When either runs out, the run stops with one of these and does not name the cause.
 - **Create-only version files, conditional index writes.** publish claims `corpus/<tag>/`, writes each file create-only, and reads each back to compare its SHA-256. A file that exists fails the run and nothing is deleted. `index.json` is written last, conditional on the ETag read before (`If-Match`); a conflict fails the run and nothing is retried. After the index write nothing can fail the run: errors become warning codes.
 - **No corpus text in public places.** Issues, the console and the run summary get ids, counts and reason codes from fixed templates. An exception shows only its type. A test runs every stage on fixtures carrying a marker string and checks it never appears.
 - **Secrets by allowlist.** The backend containers get an explicit list of variables (Gemini, Voyage, Qdrant, fixed evaluation switches), never a copy of this process. The code runner container has no network and no secret. R2 write keys are read only by publish (`--bootstrap --publish` too), rollback and failure report.
