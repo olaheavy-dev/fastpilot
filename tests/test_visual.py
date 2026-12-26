@@ -387,7 +387,7 @@ def test_toggle_off_track_is_visible(ui_server, browser, theme):
 
 
 def _ask(site: str, question: str = "x") -> str:
-    """``ask`` starts its own Playwright, which one thread cannot do twice (the ``browser`` fixture holds this one's)."""
+    """``ask`` starts its own Playwright, which a thread cannot do twice (see the ``browser`` fixture)."""
     from concurrent.futures import ThreadPoolExecutor
 
     from tools import answer_check

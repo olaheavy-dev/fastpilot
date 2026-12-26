@@ -13,7 +13,7 @@ Founder, 25 Nov 2026: "Move it to fastpilot (Recommended)".
 ## What it proves, and what it doesn't
 
 - **It proves** that DNS, Cloudflare, TLS, Caddy and the Streamlit frontend answer from the public internet. GitHub's runners count as outside visitors.
-- **It doesn't prove** that Chat, Agent or Playground work. The home page is a static Streamlit shell, so a broken backend, Qdrant, Redis or runner still returns 200. "The daily question" below tests an answer. Those are watched on the server (infra [Health and Alerting](https://github.com/olaheavy-dev/infra/blob/main/wiki/health-and-alerting.md)).
+- **It doesn't prove** that Chat, Agent or Playground work. The home page is a static Streamlit shell, so a broken backend, Qdrant, Redis or runner still returns 200. Those are watched on the server (infra [Health and Alerting](https://github.com/olaheavy-dev/infra/blob/main/wiki/health-and-alerting.md)). "The daily question" below tests a real answer.
 
 ## Who gets the failure emails
 
@@ -55,12 +55,14 @@ The page opens even when every answer fails. That happened on 26 Dec 2026: the G
 | `ok` | An answer with sources | closed |
 | `failed` | "FastPilot can't answer right now" | opened or updated |
 | `no-answer` | No finished answer within two minutes | opened or updated |
-| `no-sources` | An answer without text or sources | opened or updated |
+| `no-sources` | An answer without sources | opened or updated |
 | `page` | No page, no question box or no cache switch | opened or updated |
 | `limited` | The visitor limit is used up: other people on the same GitHub address asked 15 questions that day | left as it is |
 
 - **Status, 26 Dec 2026:** started by hand only. The daily `cron` line is added after one run from GitHub has shown that Cloudflare lets its machines through. After that line, "Who gets the failure emails" above counts for this file too.
+- **The label must exist** (`live-site`, created by hand on 26 Dec 2026). The check finds its issue by it, so do not delete or rename it.
+- **`limited` on several days in a row needs a look:** if the visitor addresses stop arriving (`FRONTEND_PROXY_KEY`), everybody shares one limit, and this check would say only `limited`.
 - **A finding leaves the run green**, because the issue is the alarm. The run fails only when it could not check.
 - **Cost:** one answer a day, about $0.022 each from January 2027, so about $0.70 a month from the live site's $10 cap; a second question only on a bad day. The question is recorded in Opik like any other.
-- **When the page changes:** the script finds things by their text and by Streamlit's test ids. `tests/test_answer_check.py` fails when a text changes; a changed test id shows only in the browser tests (`-m visual`) or as a `page` or `no-answer` issue.
+- **When the page changes:** the script finds things by their text and by Streamlit's test ids. `tests/test_answer_check.py` fails when a text changes; a changed test id, or a fault in the script's own reading of the page, shows only in the browser tests (`-m visual`; CI does not run them) or as a `page` or `no-answer` issue.
 - **Why from GitHub:** founder, 26 Dec 2026: "A. Real question, daily (Recommended)", then "From GitHub, in a browser (Recommended)" over asking on the server, because it also tests the page and Cloudflare and changes nothing on the server.

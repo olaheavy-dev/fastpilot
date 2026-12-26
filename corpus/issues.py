@@ -1,8 +1,8 @@
 """GitHub issues for the corpus refresh: a small REST client and the fixed templates behind every body.
 
-``GitHubIssues`` finds its own issues by the label ``corpus-refresh`` and a hidden marker
+``GitHubIssues`` finds its own issues by their label (``corpus-refresh`` unless told otherwise) and a hidden marker
 ``<!-- corpus-refresh:<kind>:<key> -->`` at the end of the body, so a repeated report updates one issue instead
-of opening a second (Global Constraints). An issue body is only ever built by a template in this module from
+of opening a second (Global Constraints). A corpus issue body is only ever built by a template in this module from
 ids, counts, scores, reason codes and links. Nothing free-form goes in: a reason that is not in ``KNOWN_REASONS``
 is shown as ``unknown``, a stale reason not in ``STALE_REASONS`` as ``other``, and a name that does not look
 like an id is dropped. Thread text, titles and raw exception text therefore cannot reach GitHub even when a
@@ -63,7 +63,7 @@ WARNING_CODES = frozenset(
 
 
 class GitHubIssues:
-    """Open, update and close the refresh's own issues. ``session`` is a ``requests.Session`` (a fake in tests)."""
+    """Open, update and close the issues of one label. ``session`` is a ``requests.Session`` (a fake in tests)."""
 
     def __init__(self, repo: str, token: str, *, session: Any = None, label: str = LABEL):
         self.repo = repo

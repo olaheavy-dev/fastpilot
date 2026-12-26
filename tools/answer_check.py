@@ -44,7 +44,7 @@ _TEXT = {
     ),
     "no-sources": (
         "answers come without sources",
-        "An answer came, but with no text or no sources, so the search may be empty or broken.",
+        "An answer came, but without sources, so the search may be empty or broken.",
         "Look at the search index on the server, and at any open corpus issue.",
     ),
     "page": (
