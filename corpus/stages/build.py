@@ -1,5 +1,7 @@
 """Stage 4, ``build``: turn the validated fetch into the documents that get indexed.
 
+``stage`` first tries the keys and files that later stages need (``corpus.preflight``); ``run`` then does this:
+
 1. **Process** ``<work_dir>/fetched/`` into ``<work_dir>/processed/`` (the folder layout ``corpus.build``
    reads): docs pages to Markdown, template files cleaned plus the one repository overview, threads rendered.
 2. **Redact** emails and key-like strings in the threads (the patterns of ``OutputValidator``: ``EMAIL``,
@@ -34,6 +36,7 @@ import io
 import json
 import re
 import shutil
+import sys
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -368,12 +371,18 @@ def run(
 
 
 def stage(ctx: StageContext) -> Manifest:
-    """The runner's entry: the baseline check-changes pinned; Gemini files what no rule places."""
+    """The runner's entry: the baseline check-changes pinned; Gemini files what no rule places. This is the first
+    stage that pays for anything, so it first tries the keys and files every later stage needs."""
+    from corpus import preflight
     from corpus.categorise import gemini_call
     from corpus.previous import load_baseline
     from corpus.stages.check_changes import open_store
 
     previous = load_baseline(open_store(), ctx.cfg.work_dir, ctx.cfg.run_id)  # the version check-changes pinned
+    if problems := preflight.problems(ctx.budget):
+        print(f"stage={STAGE} preflight: {', '.join(problems)}", file=sys.stderr)
+        details = {"reason": "preflight", "reasons": problems}
+        return Manifest(stage=STAGE, run_id=ctx.cfg.run_id, status="failed", details=details)
     call = gemini_call(get_settings().categoriser_model)
     return run(ctx.cfg, previous, call=call, budget=ctx.budget)
 
