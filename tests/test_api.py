@@ -239,7 +239,19 @@ async def test_stream_outer_exception_emits_error_event():
         events = await _events(client, {"query": "How do I paginate results?"})
     names = [e for e, _ in events]
     assert names[0] == "session"
-    assert "error" in names  # setup failure surfaces as an error event, never a hung stream
+    assert names[-2:] == ["error", "done"]  # setup failure surfaces as an error event, never a hung stream
+    assert "qdrant unreachable" not in str(events)
+
+
+async def test_an_empty_model_reply_is_a_failure_and_is_not_remembered():
+    """A blocked reply comes back with no text. Stored, it would make the next question a "follow-up" (#160)."""
+    async with build_client(rag=FakePipeline(answer="")) as client:
+        body = {"query": "How do I add CORS?", "session_id": "sess_empty"}
+        events = await _events(client, body)
+        assert (await client.post("/query", json=body)).status_code == 503
+        history = (await client.get("/conversation/sess_empty")).json()
+    assert [e for e, _ in events][-2:] == ["error", "done"] and events[-1][1]["error"] is True
+    assert history["messages"] == []
 
 
 async def test_metrics_get_stats_failure_hits_global_handler():

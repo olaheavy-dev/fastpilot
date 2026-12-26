@@ -75,6 +75,8 @@ def _render_run(run: dict) -> None:
 
     if run.get("answer"):
         st.markdown(styles.render_answer(run["answer"]), unsafe_allow_html=True)
+    if run.get("failed"):
+        st.error(styles.ANSWER_FAILED)
 
     if run.get("contexts"):
         with st.expander(f"Sources ({len(run['contexts'])})"):
@@ -99,6 +101,7 @@ def _stream_run(task: str) -> None:
     contexts: list[dict] = []
     answer = ""
     final: dict = {}
+    failed = False
 
     timeline_ph = st.empty()
     term_ph = st.empty()
@@ -130,12 +133,18 @@ def _stream_run(task: str) -> None:
                 answer += data.get("token", "")
                 answer_ph.markdown(styles.render_answer(answer) + " ▌", unsafe_allow_html=True)
             elif event == "error":
-                answer = f"{answer}\n\n{styles.ANSWER_FAILED}".strip()  # stored with the run: the page reruns below
+                failed = True
             elif event == "done":
                 final = data
     except requests.RequestException:
-        answer_ph.error(styles.ANSWER_FAILED)
-        return
+        failed = True
+
+    # `done` can report an error without an `error` event, and a stream that ends without `done` was cut off.
+    failed = failed or not final or bool(final.get("error"))
+    if failed:
+        for step in steps:
+            if step["status"] == "running":
+                step["status"] = "error"
 
     st.session_state.agent_run = {
         "task": task,
@@ -145,6 +154,7 @@ def _stream_run(task: str) -> None:
         "contexts": contexts,
         "answer": answer,
         "final": final,
+        "failed": failed,
     }
     st.rerun()
 
@@ -157,7 +167,9 @@ def render() -> None:
         st.markdown(f"**Task:** {st.session_state.agent_run['task']}")
         _render_run(st.session_state.agent_run)
 
-    task = st.session_state.pop("agent_pending", None) or st.chat_input("Describe an endpoint to build & run…")
+    task = st.session_state.pop("agent_pending", None) or st.chat_input(
+        "Describe an endpoint to build & run…", max_chars=api_client.MAX_INPUT_CHARS
+    )
     if task:
         st.session_state.agent_run = None
         st.markdown(f"**Task:** {task}")

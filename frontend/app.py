@@ -166,6 +166,8 @@ def _render_assistant(msg: dict, idx: int) -> None:
     if meta.get("low_confidence"):
         st.markdown(styles.low_confidence_note_html(), unsafe_allow_html=True)
     st.markdown(styles.render_answer(msg["content"]), unsafe_allow_html=True)
+    if meta.get("failed"):  # its own element: added to the text it could land inside an open code block
+        st.error(styles.ANSWER_FAILED)
     # The rewritten ("searched as") query sits just above the sources so the user can
     # see exactly what was retrieved against.
     note = styles.rewrite_note_html(meta.get("standalone_query"))
@@ -234,9 +236,11 @@ def _stream_answer(prompt: str) -> dict:
     except requests.RequestException:
         failed = True
 
-    if failed:  # it is part of the message, so it survives the rerun that draws the history
-        buffer = f"{buffer}\n\n{styles.ANSWER_FAILED}".strip()
+    # No text, or no closing `done`, is a failure too: a visitor must never see an empty or cut-off answer unmarked.
+    failed = failed or not buffer.strip() or not meta
     answer_ph.markdown(styles.render_answer(buffer), unsafe_allow_html=True)
+    if failed:
+        st.error(styles.ANSWER_FAILED)
     if meta.get("low_confidence"):
         lowconf_ph.markdown(styles.low_confidence_note_html(), unsafe_allow_html=True)
     # Show the rewritten ("searched as") query just above the sources it was retrieved against.
@@ -336,7 +340,7 @@ def main() -> None:
     _render_history()
 
     placeholder = "Ask a follow-up…" if st.session_state.messages else "Ask about FastAPI…"
-    prompt = st.session_state.pending or st.chat_input(placeholder)
+    prompt = st.session_state.pending or st.chat_input(placeholder, max_chars=api_client.MAX_INPUT_CHARS)
     st.session_state.pending = None
     if prompt:
         _handle_prompt(prompt)
