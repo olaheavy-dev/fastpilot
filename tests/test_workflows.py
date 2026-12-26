@@ -271,7 +271,9 @@ def test_the_daily_check_knows_when_the_refresh_is_due():
 def test_answer_check_workflow_shape():
     name = "answer-check.yml"
     workflow = load(name)
-    assert set(workflow["on"]) == {"workflow_dispatch"} and not workflow["on"]["workflow_dispatch"]
+    on = workflow["on"]
+    assert set(on) == {"workflow_dispatch", "schedule"} and not on["workflow_dispatch"]
+    assert on["schedule"] == [{"cron": "10 9 * * *"}]  # each run costs a real answer: once a day, no more
     assert workflow["permissions"] == PERMISSIONS
     assert "permissions" not in job(workflow) and "environment" not in job(workflow)  # no repository secret
     assert workflow["concurrency"] == {"group": "answer-check", "cancel-in-progress": False}
