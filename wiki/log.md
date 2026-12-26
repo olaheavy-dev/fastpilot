@@ -5,6 +5,12 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-26 — Daily check of the live corpus (Task 5.2)
+
+- **Added** `corpus/status_check.py`, `corpus-status.yml` (by hand until the founder adds the `cron` line) and their tests: reads the server's public status file and `index.json`, and keeps one issue when the server fails, falls behind, stops checking or cannot be read.
+- **More than the plan asked:** any last result but `ok:` is reported at once (failed, blocked, skipped, cut off), a change of problem adds a comment, and a server that stopped checking is found by the file's age.
+- **Pages:** [[corpus-refresh]], [[component-architecture]], the plan, the status file.
+
 ## 2026-12-25 — The December corpus is live; daily updates on
 
 - **Deployed** `sha-e5559b9` at 16:45 UTC (#152, and #145's safety-filter change). **Installed** `corpus-2026-12-24` (3,121 points) at 17:31 UTC over May's 4,241: three search checks passed, a second run said `ok: up to date`, two live answers cited the new pages. The daily timer is on.

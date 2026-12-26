@@ -97,7 +97,8 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 | `golden_file.py` | Downloads the private golden file for the workflow and checks it against the public one. |
 | `store.py`, `previous.py`, `manifest.py`, `schema.py`, `config.py`, `budget.py` | The private R2 store (create-only and conditional writes), the previous version, stage manifests, the `index.json` schema, every limit in one record, and the spend budget. |
 | `backends.py` | Starts the published backend and runner images for scoring, one backend per collection, with an allowlisted environment. |
-| `issues.py`, `probes.py`, `selection.py`, `sources/` | Notice and failure issues from fixed templates, freshness probes, thread selection, and the source fetchers. |
+| `status_check.py` | The daily look at the live server's public status file; keeps one issue while something is wrong ([[corpus-refresh]]). |
+| `issues.py`, `probes.py`, `selection.py`, `sources/` | Notice, failure and status issues from fixed templates, freshness probes, thread selection, and the source fetchers. |
 
 ### Evaluations — `evaluations/`
 | Module | Role |

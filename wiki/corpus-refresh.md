@@ -100,8 +100,9 @@ Voyage overload no longer fails the evaluate stage (#121, 8 Dec 2026: two timing
 
 ## The workflows (Part 3, 24 Dec 2026)
 
-Two files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**). Neither
-is scheduled: the founder adds the monthly `cron` line after the daily status check (the server updater is live since 25 Dec 2026).
+Three files under `.github/workflows/`, started by hand from the repository's **Actions** page (**Run workflow**). None is
+scheduled yet: the founder adds the `cron` lines last, `40 8 * * *` in `corpus-status.yml` (daily) and `0 4 2 * *` in
+`corpus-refresh.yml` (monthly). `tests/test_workflows.py` allows exactly these two.
 The refresh needs a published version to compare with; version 1, May's corpus, was published on 24 Dec 2026,
 and its folder has a permanent lock in R2 (nothing in it can be deleted or overwritten; infra's Terraform).
 
@@ -131,7 +132,27 @@ backend (`/health` reports it) and in the frontend's `static/corpus`, so it is *
 `/app/static/corpus/status.json`. `tests/test_compose.py` pins both mounts. The deploy script creates
 the folder. How the updater works, and what each `result` means: infra's `wiki/fastpilot-production.md`, "The index updater".
 
-The logs are public. Errors print only their type; both files' shape and secrets are pinned by `tests/test_workflows.py`.
+**Corpus status** (`corpus-status.yml`, plan Task 5.2, 26 Dec 2026): `python -m corpus.status_check` reads the public
+status file and the bucket's `index.json` (read keys only) and keeps **one** issue (label `corpus-refresh`):
+
+| Finding | When | Issue |
+|---|---|---|
+| `ok` | The newest published version is live with the right number of points | closed |
+| `waiting` | The server runs another version, but `index.json` changed less than 48 hours ago; or an install started less than 90 minutes ago | left as it is |
+| `lagging` | The same, after 48 hours (a publish or a rollback restarts the clock) | opened or updated |
+| `failed` | The last result starts with `failed:` | opened or updated, at once |
+| `blocked` | The last result starts with `blocked:`: the backend does not match the newest version | opened or updated, at once |
+| `skipped` | The last result starts with `skipped:`. The file holds only one run, so the first skip counts; the next good run closes the issue | opened or updated, at once |
+| `cut-off` | `installing` for more than 90 minutes | opened or updated, at once |
+| `wrong-count` | The newest version's name with another number of points | opened or updated |
+| `stale` | The server has not checked for 50 hours (timer off, server broken) | opened or updated |
+| `unreachable` | Two reads a minute apart failed, or the file is not what the updater writes | opened or updated |
+
+When the problem changes, the check also adds a comment, because GitHub sends no notice for an edited issue. A finding
+leaves the run green, because the issue is the alarm. The run fails only when it could not check (bucket or
+GitHub down); GitHub then emails the account that last changed the `cron` line.
+
+The logs are public. Errors print only their type; the files' shape and secrets are pinned by `tests/test_workflows.py`.
 
 ## Running it locally
 
@@ -258,10 +279,10 @@ and the live backend could not query the new one. Steps that follow from the cod
 1. **Read the notice issue.** A published run opens "Corpus refresh: `<tag>` published" (label `corpus-refresh`). Check the scores, the stale question ids, the probe results, the per-source counts, the category re-baseline line (first run or migration only), the cost and any warning codes. A failed run opens or updates one "Corpus refresh failed" issue with the stage and reason codes. A quiet month shows `no-change` only in the run summary, with no issue.
 2. **Check scores against the gate.** Faithfulness at least 0.80, answer coverage at least 0.90, Agent success at least 0.80. A score close to a floor is a warning even when it passed. The faithfulness floor was lowered from 0.90 on 7 Dec 2026 (founder: "Floor 0.80, issue for noise (Recommended)"): May's corpus under the same judge scored 0.906, 0.900 and 0.853, so 0.90 sat inside the judge's noise (issue #109). A drop of up to 0.10 now passes the floor, so the side-by-side dip check carries that. The manual evaluation scripts (05 and 06) keep their own 0.90 gate.
 3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
-4. **Check the server picked it up.** `/health` is internal (only the frontend is public), so read it on the server; the updater's status is also public at `/app/static/corpus/status.json`. `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The updater installs a published version within a day, if its checks pass.
+4. **Check the server picked it up.** `/health` is internal (only the frontend is public), so read it on the server; the updater's status is also public at `/app/static/corpus/status.json`. `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The updater installs a published version within a day, if its checks pass; the "Corpus status" workflow opens an issue if it does not.
 5. **Rollback if something looks wrong.** A bad published version: run the "Corpus rollback" workflow with its tag (Actions page). By hand: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set. It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
 6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 5.00 USD of Gemini (founder, 7 Dec 2026: "Worst case + one retry"). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills.
-7. **Check that the schedules are still on.** GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity.
+7. **Check that both schedules are still on** (`corpus-refresh.yml` and `corpus-status.yml`; `uptime.yml` too). GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity.
 
 ## Measured run (Task 2.6 Step 5)
 
