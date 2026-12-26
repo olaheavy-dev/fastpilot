@@ -148,7 +148,7 @@ def last_due(now: datetime) -> datetime:
 
 
 def check_refresh(*, now: datetime, gh: GitHubIssues) -> str:
-    """Whether a refresh started since it was last due, by itself or by hand. How it ended is its own report's work."""
+    """Whether a refresh started since it was last due, by itself or by hand. How it ended is not looked at."""
     due = last_due(now)
     if gh.run_started_since(REFRESH_WORKFLOW, due):
         gh.close(*REFRESH_ISSUE)

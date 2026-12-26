@@ -182,7 +182,7 @@ GitHub down); GitHub then emails the account that last changed the `cron` line.
 **A refresh that never started** (#157): the same daily run asks GitHub whether "Corpus refresh" has a run on `main`
 since it was last due (the 2nd, 04:17 UTC). If a day has passed without one, it opens a second issue, "The monthly corpus
 refresh did not start", and closes it once a run has started, by itself or by hand. How that run ends is not its concern:
-a failed refresh reports itself. This needs `actions: read`. It cannot notice that GitHub has switched off the daily
+a failed refresh opens its own issue, or GitHub only sends its email if the run stopped by the install step or earlier. This needs `actions: read`. It cannot notice that GitHub has switched off the daily
 check itself (step 7 of the monthly checklist).
 
 The logs are public. Errors print only their type; the files' shape and secrets are pinned by `tests/test_workflows.py`.
