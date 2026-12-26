@@ -101,8 +101,12 @@ Event order (consumed by `frontend/api_client.py`):
 session → (rewrite?) → cache_status → classification → context × k → token × N → done
 refusal path:  token × N → done{refused}
 over the limit: session → token → done{rate_limited}   (15 questions a day per visitor address)
-failure path:  error → done{error}
+failure path:  error → done{error}   (an empty model reply is a failure too)
 ```
+
+The `error` text is fixed ("Stream failed") unless `debug` is on; the reason is in the backend's log. The page ignores
+it and shows its own message (`styles.ANSWER_FAILED`) without feedback buttons. It does the same when a stream ends with
+no text or no `done`. A failed turn is stored in neither the conversation memory nor the cache.
 
 Each event is `event: <name>\ndata: <json>\n\n`. Cache hits are **simulated-streamed**
 word-by-word so the UX matches a live generation. If the client disconnects mid-stream the

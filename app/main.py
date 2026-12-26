@@ -334,6 +334,8 @@ async def _run_query(svc: _Services, app: FastAPI, query_text: str, session_id: 
     query_type = classification["category"]
     generation_fell_back.set(False)
     answer = await svc.pipeline.generate(standalone, retrieval.contexts, prep["prompt_messages"])
+    if not (answer or "").strip():  # a blocked or cut-off reply: a failure, never stored as a turn
+        raise RuntimeError("the model returned an empty answer")
     fallback_used = generation_fell_back.get()
     contexts = _format_contexts(retrieval.contexts)
     if use_cache and answer:
@@ -633,8 +635,10 @@ def create_app() -> FastAPI:
                 answer = getattr(queue, "full_answer", "")
                 stream_error = getattr(queue, "stream_error", None)
                 fallback_used = getattr(queue, "fallback_used", False)
+                if stream_error is None and not (answer or "").strip():
+                    stream_error = RuntimeError("the model returned an empty answer")
                 if stream_error:
-                    yield _sse("error", {"error": str(stream_error)})
+                    yield _sse("error", {"error": str(stream_error) if settings.debug else "Stream failed"})
                     yield _sse("done", {"error": True, "session_id": session_id})
                     logger.warning("stream generation failed session=%s: %s", session_id[:14], str(stream_error)[:120])
                     return
@@ -683,6 +687,7 @@ def create_app() -> FastAPI:
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Stream failed")
                 yield _sse("error", {"error": str(exc) if settings.debug else "Stream failed"})
+                yield _sse("done", {"error": True, "session_id": session_id})
             finally:
                 # If the client disconnected mid-stream, stop the background generator
                 # so it doesn't keep calling Gemini into an orphaned queue.
