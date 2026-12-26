@@ -249,9 +249,8 @@ def test_corpus_status_workflow_shape():
     check_common(STATUS)
     workflow = load(STATUS)
     on = workflow["on"]
-    assert set(on) <= {"workflow_dispatch", "schedule"} and not on["workflow_dispatch"]
-    if "schedule" in on:  # the founder adds it; after the server's own check (04:30 to 05:00 London time)
-        assert on["schedule"] == [{"cron": "40 8 * * *"}]
+    assert set(on) == {"workflow_dispatch", "schedule"} and not on["workflow_dispatch"]
+    assert on["schedule"] == [{"cron": "40 8 * * *"}]  # after the server's own check (04:30 to 05:00 London time)
     assert job(workflow)["timeout-minutes"] == 10
     assert [s.get("id") for s in steps(workflow)] == [None, None, "install", "check"]
     check_secrets(STATUS, {"check": READ_KEYS | {"GITHUB_TOKEN"}})  # it never holds a write key

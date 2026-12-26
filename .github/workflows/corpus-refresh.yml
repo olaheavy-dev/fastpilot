@@ -2,8 +2,8 @@
 # R2 bucket only if every gate passes. Runbook: wiki/corpus-refresh.md. Shape and secrets are pinned by
 # tests/test_workflows.py.
 #
-# Not scheduled yet: the founder adds `schedule` with cron "0 4 2 * *" from their own account, after the
-# server updater and the daily status check exist (GitHub mails failures to whoever last changed the cron).
+# Not scheduled yet: the founder adds `schedule` with cron "0 4 2 * *" from their own account, once the
+# spend limits are checked against the January 2027 price (GitHub mails failures to whoever last changed the cron).
 # This log is public: nothing here may print corpus text, a key or raw error text.
 name: Corpus refresh
 

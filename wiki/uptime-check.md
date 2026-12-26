@@ -28,7 +28,7 @@ That person must also have Actions notifications turned on in their own GitHub s
 **Keep that the founder's account:** the founder merges the pull request that adds this file. Don't let a bot or another person's account edit the `cron` line or re-enable the workflow. To check who owns the schedule, look at the `actor` of the latest scheduled run:
 
 ```bash
-gh api 'repos/olaheavy-dev/fastpilot/actions/runs?event=schedule&per_page=1' --jq '.workflow_runs[0].actor.login'
+gh api 'repos/olaheavy-dev/fastpilot/actions/workflows/uptime.yml/runs?event=schedule&per_page=1' --jq '.workflow_runs[0].actor.login'
 ```
 
 ## Running it by hand

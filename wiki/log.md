@@ -9,7 +9,10 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 - **Added** `corpus/status_check.py`, `corpus-status.yml` (by hand until the founder adds the `cron` line) and their tests: reads the server's public status file and `index.json`, and keeps one issue when the server fails, falls behind, stops checking or cannot be read.
 - **More than the plan asked:** any last result but `ok:` is reported at once (failed, blocked, skipped, cut off), a change of problem adds a comment, and a server that stopped checking is found by the file's age.
-- **Pages:** [[corpus-refresh]], [[component-architecture]], the plan, the status file.
+- **Merged** (#154); the first run by hand said `corpus status: ok`. **Scheduled** daily at 08:40 UTC in the next pull request.
+- **Read:** the updater's first scheduled run (04:53 UTC, `ok: up to date`); backend memory 228 MB, up 5.5 MB in 21 hours (#133).
+- **Found:** a refresh's recorded dollars are estimates, not measured cost, and leave out the categoriser. To measure before the January limits are set.
+- **Pages:** [[corpus-refresh]], [[component-architecture]], [[uptime-check]] (its command now names its own workflow), the plan, the status file.
 
 ## 2026-12-25 — The December corpus is live; daily updates on
 
