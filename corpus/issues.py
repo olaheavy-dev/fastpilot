@@ -1,8 +1,8 @@
 """GitHub issues for the corpus refresh: a small REST client and the fixed templates behind every body.
 
-``GitHubIssues`` finds its own issues by the label ``corpus-refresh`` and a hidden marker
+``GitHubIssues`` finds its own issues by their label (``corpus-refresh`` unless told otherwise) and a hidden marker
 ``<!-- corpus-refresh:<kind>:<key> -->`` at the end of the body, so a repeated report updates one issue instead
-of opening a second (Global Constraints). An issue body is only ever built by a template in this module from
+of opening a second (Global Constraints). A corpus issue body is only ever built by a template in this module from
 ids, counts, scores, reason codes and links. Nothing free-form goes in: a reason that is not in ``KNOWN_REASONS``
 is shown as ``unknown``, a stale reason not in ``STALE_REASONS`` as ``other``, and a name that does not look
 like an id is dropped. Thread text, titles and raw exception text therefore cannot reach GitHub even when a
@@ -63,10 +63,11 @@ WARNING_CODES = frozenset(
 
 
 class GitHubIssues:
-    """Open, update and close the refresh's own issues. ``session`` is a ``requests.Session`` (a fake in tests)."""
+    """Open, update and close the issues of one label. ``session`` is a ``requests.Session`` (a fake in tests)."""
 
-    def __init__(self, repo: str, token: str, *, session: Any = None):
+    def __init__(self, repo: str, token: str, *, session: Any = None, label: str = LABEL):
         self.repo = repo
+        self.label = label  # the daily question (tools/answer_check.py) keeps its issue under its own label
         self._headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
@@ -75,12 +76,12 @@ class GitHubIssues:
         self._session = session or requests.Session()
 
     @classmethod
-    def from_env(cls) -> GitHubIssues:
+    def from_env(cls, *, label: str = LABEL) -> GitHubIssues:
         token, repo = os.environ.get("GITHUB_TOKEN", ""), os.environ.get("GITHUB_REPOSITORY", "")
         missing = [name for name, value in (("GITHUB_TOKEN", token), ("GITHUB_REPOSITORY", repo)) if not value]
         if missing:
             raise RuntimeError(f"missing environment: {', '.join(missing)}")
-        return cls(repo, token)
+        return cls(repo, token, label=label)
 
     # --- the REST calls ---------------------------------------------------------------------------------------
 
@@ -95,7 +96,7 @@ class GitHubIssues:
         while True:
             response = self._session.get(
                 f"{API}/repos/{self.repo}/issues",
-                params={"labels": LABEL, "state": "open", "per_page": _PAGE, "page": page},
+                params={"labels": self.label, "state": "open", "per_page": _PAGE, "page": page},
                 headers=self._headers,
                 timeout=_TIMEOUT,
             )
@@ -109,7 +110,7 @@ class GitHubIssues:
             page += 1
 
     def upsert(self, kind: str, key: str, title: str, body: str) -> int:
-        """Update the open issue with this marker, or open one (labelled ``corpus-refresh``); its number.
+        """Update the open issue with this marker, or open one (with this object's label); its number.
 
         GitHub sends no notice for an edit, so a changed title is also posted as a comment."""
         marker = self.marker(kind, key)
@@ -118,7 +119,10 @@ class GitHubIssues:
         base = f"{API}/repos/{self.repo}/issues"
         if found is None:
             created = self._session.post(
-                base, json={"title": title, "body": full, "labels": [LABEL]}, headers=self._headers, timeout=_TIMEOUT
+                base,
+                json={"title": title, "body": full, "labels": [self.label]},
+                headers=self._headers,
+                timeout=_TIMEOUT,
             )
             created.raise_for_status()
             return int(created.json()["number"])
