@@ -5,7 +5,7 @@ bit (chunk boundaries, malformed lines) and is the most-tested function here.
 
 SSE protocol consumed (from app/main.py):
   session → (rewrite?) → cache_status → classification → context×k → token×N → done
-  refusal path: token×N → done{refused}; failure: error → done{error}
+  refusal path: token×N → done{refused}; failure: error → done{error} (Agent can send done{error} alone)
 """
 
 from __future__ import annotations
@@ -50,6 +50,8 @@ def identity_headers() -> dict[str, str]:
 
 
 # Event names the backend emits (for reference / validation in the UI).
+# The backend refuses a longer question or task (app/models.py; tests/test_frontend.py keeps them equal).
+MAX_INPUT_CHARS = 2000
 KNOWN_EVENTS = {"session", "rewrite", "cache_status", "classification", "context", "token", "done", "error"}
 
 

@@ -148,6 +148,115 @@ def test_low_confidence_caution_renders(monkeypatch):
     assert any("Low retrieval confidence" in str(m.value) for m in at.markdown)
 
 
+def _chat(*events):
+    """A chat stream that finds one source, then sends ``events``."""
+
+    def stream(prompt, session_id, use_cache=True):
+        yield "session", {"session_id": "s"}
+        yield "context", {"rank": 1, "content": "...", "metadata": {"file_path": "docs/x.md"}}
+        yield from events
+
+    return stream
+
+
+def _unreachable(*args, **kwargs):
+    import requests
+
+    raise requests.HTTPError("503 Server Error")
+
+
+_ERROR = ("error", {"error": "402 RESOURCE_EXHAUSTED"})
+_DONE_ERROR = ("done", {"error": True, "session_id": "s"})
+_OPEN_CODE = "Try:\n\n```python\nfrom fa"
+
+
+@pytest.mark.parametrize(
+    ("name", "answer", "content"),
+    [
+        ("stream_query", _chat(_ERROR, _DONE_ERROR), ""),
+        ("stream_query", _chat(_ERROR), ""),
+        ("stream_query", _chat(("token", {"token": _OPEN_CODE}), _ERROR, _DONE_ERROR), _OPEN_CODE),
+        ("stream_query", _chat(("done", {"msg_id": "m"})), ""),  # finished, with no text
+        ("stream_query", _chat(("token", {"token": "Use a"})), "Use a"),  # cut off
+        ("stream_query", _chat(), ""),
+        ("stream_query", _unreachable, ""),
+        ("send_query", _unreachable, ""),
+        ("send_query", lambda *a: {"answer": "", "msg_id": "m"}, ""),
+    ],
+)
+def test_a_failed_answer_says_so(monkeypatch, name, answer, content):
+    """#160: the message was overwritten by the empty answer, so visitors saw sources and nothing else."""
+    import api_client
+    import styles
+
+    monkeypatch.setattr(api_client, name, answer)
+    at = AppTest.from_file(_APP, default_timeout=30)
+    at.session_state["use_streaming"] = name == "stream_query"
+    at.run()
+    at.chat_input[0].set_value("How do I return a 304?").run()
+    assert not at.exception
+    assert at.session_state["messages"][1]["content"] == content
+    assert [e.value for e in at.error] == [styles.ANSWER_FAILED]  # its own element, outside any open code block
+    assert "RESOURCE_EXHAUSTED" not in " ".join(str(m.value) for m in at.markdown)
+    assert not at.get("button_group") and not at.get("feedback")  # nothing to rate
+
+
+def test_a_good_answer_shows_no_failure_and_can_be_rated(at):
+    at.run()
+    at.chat_input[0].set_value("How do I add JWT auth?").run()
+    assert not at.error
+    assert at.get("button_group") or at.get("feedback")
+
+
+def _agent(*events):
+    def stream(task, session_id=None):
+        yield "session", {"session_id": "s"}
+        yield "agent_step", {"name": "plan", "status": "running"}
+        yield from events
+
+    return stream
+
+
+@pytest.mark.parametrize(
+    "stream",
+    [
+        _agent(_ERROR, _DONE_ERROR),
+        _agent(("agent_step", {"name": "plan", "status": "error", "detail": "backend not ready"}), _DONE_ERROR),
+        _agent(),  # cut off
+        _unreachable,
+    ],
+)
+def test_a_failed_agent_run_says_so_and_keeps_it(monkeypatch, stream):
+    import api_client
+    import styles
+
+    monkeypatch.setattr(api_client, "stream_agent", stream)
+    at = AppTest.from_file(_APP, default_timeout=30)
+    at.session_state["mode"] = "▶ Agent"
+    at.session_state["agent_pending"] = "Write and run an endpoint"
+    at.run()
+    at.run()  # any later click redraws the page
+    assert not at.exception
+    assert [e.value for e in at.error] == [styles.ANSWER_FAILED]
+    assert "RESOURCE_EXHAUSTED" not in " ".join(str(m.value) for m in at.markdown)
+    assert all(step["status"] != "running" for step in at.session_state["agent_run"]["steps"])
+
+
+def test_a_question_longer_than_the_backend_accepts_cannot_be_sent(at):
+    import api_client
+
+    from app.models import AgentRequest, QueryRequest
+
+    for model, field in ((QueryRequest, "query"), (AgentRequest, "task")):
+        limits = [m.max_length for m in model.model_fields[field].metadata if hasattr(m, "max_length")]
+        assert limits == [api_client.MAX_INPUT_CHARS]
+    at.run()
+    assert at.chat_input[0].max_chars == api_client.MAX_INPUT_CHARS
+    at.session_state["mode"] = "▶ Agent"
+    at.run()
+    assert at.chat_input[0].max_chars == api_client.MAX_INPUT_CHARS
+
+
 def test_toggles_in_session_state(at):
     at.run()
     assert at.session_state["use_cache"] is True

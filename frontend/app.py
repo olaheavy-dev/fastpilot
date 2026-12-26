@@ -166,6 +166,8 @@ def _render_assistant(msg: dict, idx: int) -> None:
     if meta.get("low_confidence"):
         st.markdown(styles.low_confidence_note_html(), unsafe_allow_html=True)
     st.markdown(styles.render_answer(msg["content"]), unsafe_allow_html=True)
+    if meta.get("failed"):  # its own element: added to the text it could land inside an open code block
+        st.error(styles.ANSWER_FAILED)
     # The rewritten ("searched as") query sits just above the sources so the user can
     # see exactly what was retrieved against.
     note = styles.rewrite_note_html(meta.get("standalone_query"))
@@ -179,7 +181,7 @@ def _render_assistant(msg: dict, idx: int) -> None:
         cap.append(f"{len(msg['contexts'])} sources")
     if cap:
         st.caption(" · ".join(cap))
-    if not meta.get("rate_limited"):  # a limit notice isn't an answer to rate
+    if not (meta.get("rate_limited") or meta.get("failed")):  # neither notice is an answer to rate
         _render_feedback(idx, msg)
 
 
@@ -199,7 +201,7 @@ def _stream_answer(prompt: str) -> dict:
     lowconf_ph = st.empty()
     answer_ph = st.empty()
     buffer, contexts, meta = "", [], {}
-    rewritten = cache_hit = False
+    rewritten = cache_hit = failed = False
     standalone_text = ""
     qtype = None
     try:
@@ -228,17 +230,17 @@ def _stream_answer(prompt: str) -> dict:
                 )
                 answer_ph.markdown(styles.render_answer(buffer) + " ▌", unsafe_allow_html=True)
             elif event == "error":
-                answer_ph.error(data.get("error", "Something went wrong."))
+                failed = True
             elif event == "done":
                 meta = data
     except requests.RequestException:
-        answer_ph.error(
-            "FastPilot's backend isn't reachable right now. Your conversation is safe. "
-            "Check that the API server is running, then try again."
-        )
-        buffer = buffer or "_(backend unavailable)_"
+        failed = True
 
+    # No text, or no closing `done`, is a failure too: a visitor must never see an empty or cut-off answer unmarked.
+    failed = failed or not buffer.strip() or not meta
     answer_ph.markdown(styles.render_answer(buffer), unsafe_allow_html=True)
+    if failed:
+        st.error(styles.ANSWER_FAILED)
     if meta.get("low_confidence"):
         lowconf_ph.markdown(styles.low_confidence_note_html(), unsafe_allow_html=True)
     # Show the rewritten ("searched as") query just above the sources it was retrieved against.
@@ -258,6 +260,7 @@ def _stream_answer(prompt: str) -> dict:
             "cache_hit": cache_hit,
             "standalone_query": standalone_query,
             "query_type": qtype or meta.get("query_type"),
+            "failed": failed,
         },
     }
 
@@ -337,7 +340,7 @@ def main() -> None:
     _render_history()
 
     placeholder = "Ask a follow-up…" if st.session_state.messages else "Ask about FastAPI…"
-    prompt = st.session_state.pending or st.chat_input(placeholder)
+    prompt = st.session_state.pending or st.chat_input(placeholder, max_chars=api_client.MAX_INPUT_CHARS)
     st.session_state.pending = None
     if prompt:
         _handle_prompt(prompt)

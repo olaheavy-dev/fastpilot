@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-26 — A failed answer says so (#160)
+
+- **Fixed** in Chat and Agent: when the model or the backend fails, visitors read "FastPilot can't answer right now…". Before, the empty answer replaced the message, so they saw sources and nothing else. An empty or cut-off answer counts as a failure too, and a failed answer has no feedback buttons.
+- **Backend:** an empty model reply is a failure (503, or `error` then `done`) and is no longer stored in the conversation; the stream never sends the provider's error text unless `debug` is on, and it always ends with `done`.
+- **Also:** the Chat and Agent boxes stop at 2,000 characters, the backend's own limit; a longer question used to look like an outage.
+- **Not done:** nothing notices by itself that answers fail (#160 stays open). Not deployed yet. Opened: #162, #164.
+- **Pages:** [[endpoint-summary]], the status file.
+
 ## 2026-12-26 — A refresh tries its keys before it spends (#143)
 
 - **Added** `corpus/preflight.py`, run at the start of `build`: one tiny request to each Gemini model, one Voyage embedding and one rerank, and the BM25 files loaded. A failure stops the run for less than one cent, where a bad Voyage key used to show after about 480 paid Gemini calls.
