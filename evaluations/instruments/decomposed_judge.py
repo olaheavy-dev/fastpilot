@@ -15,7 +15,9 @@ instrument stays visible, with score deltas on the same questions:
                    precision (Average Precision over the top k) and claim-based contextual recall.
 
 Faithfulness and completeness are normalised to [0, 1] in every version, so v1, v2 and v3 are directly
-comparable. Each prompt goes out with a JSON Schema for its reply (``SCHEMAS``). The judge model is the ``judge_model`` setting (``JUDGE_MODEL``); every result records it.
+comparable. Each prompt goes out with a JSON Schema for its reply (``SCHEMAS``), and a verdict counts once per
+numbered claim or criterion (``_ask_each``). The judge model is the ``judge_model`` setting (``JUDGE_MODEL``); every
+result records it.
 """
 
 from __future__ import annotations
@@ -73,6 +75,25 @@ def _as_list(resp: Any, key: str) -> list[Any]:
     if isinstance(resp, list):
         return resp
     return []
+
+
+VERDICT_ASKS = 2
+
+
+def _ask_each(call: CallFn, prompt: str, key: str, number: str, count: int, yes: Callable[[Any], bool]) -> tuple[Any, int]:
+    """The judge's rows for ``count`` numbered items, and how many items got a yes.
+
+    A schema cannot demand exactly one row per item, so a reply that repeats, skips or invents a number is asked for
+    once more. If the second reply is no better, an item counts only when it has a row and all its rows say yes: such a
+    reply can lower a score but never raise it, and no score passes 1.
+    """
+    rows: list[Any] = []
+    for _ in range(VERDICT_ASKS):
+        rows = _as_list(call(prompt, SCHEMAS[key]), key)
+        if sorted(int(row.get(number, 0)) for row in rows) == list(range(1, count + 1)):
+            break
+    said = {i: [yes(row) for row in rows if int(row.get(number, 0)) == i] for i in range(1, count + 1)}
+    return rows, sum(1 for answers in said.values() if answers and all(answers))
 
 
 def _resolve(call: CallFn | None, judge_model: str | None) -> tuple[CallFn, str]:
@@ -234,8 +255,10 @@ def judge_answer(
     claims = _as_list(call(prompt_extract_claims(answer, calibrated), SCHEMAS["claims"]), "claims")
     time.sleep(PAUSE)
     if claims:
-        verifs = _as_list(call(prompt_verify_claims(claims, contexts, calibrated), SCHEMAS["verifications"]), "verifications")
-        supported = sum(1 for v in verifs if str(v.get("verdict", "")).lower() == "supported")
+        verifs, supported = _ask_each(
+            call, prompt_verify_claims(claims, contexts, calibrated), "verifications", "claim_num", len(claims),
+            lambda row: str(row.get("verdict", "")).lower() == "supported",
+        )
         faithfulness = supported / len(claims)
     else:
         verifs, supported, faithfulness = [], 0, 0.0
@@ -244,8 +267,10 @@ def judge_answer(
     criteria = _as_list(call(prompt_extract_criteria(reference), SCHEMAS["criteria"]), "criteria")
     time.sleep(PAUSE)
     if criteria:
-        checks = _as_list(call(prompt_check_criteria(criteria, answer), SCHEMAS["checks"]), "checks")
-        satisfied = sum(1 for c in checks if c.get("satisfied"))
+        checks, satisfied = _ask_each(
+            call, prompt_check_criteria(criteria, answer), "checks", "criterion_num", len(criteria),
+            lambda row: bool(row.get("satisfied")),
+        )
         completeness = satisfied / len(criteria)
     else:
         checks, satisfied, completeness = [], 0, 0.0
@@ -293,8 +318,10 @@ def judge_retrieval(
     ref_claims = _as_list(call(prompt_extract_criteria(reference), SCHEMAS["criteria"]), "criteria")
     time.sleep(PAUSE)
     if ref_claims:
-        attribs = _as_list(call(prompt_retrieval_recall(ref_claims, contexts), SCHEMAS["attributions"]), "attributions")
-        attributed = sum(1 for a in attribs if a.get("attributed"))
+        _, attributed = _ask_each(
+            call, prompt_retrieval_recall(ref_claims, contexts), "attributions", "claim_num", len(ref_claims),
+            lambda row: bool(row.get("attributed")),
+        )
         contextual_recall = attributed / len(ref_claims)
     else:
         attributed, contextual_recall = 0, 0.0

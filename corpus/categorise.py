@@ -341,15 +341,20 @@ def model_call(model: str, *, timeout: float = CALL_TIMEOUT_SECONDS) -> Callable
     Each call is exactly one request: ``make_chat_generator`` switches the SDK's own retries off, and the build and
     golden-health charge the budget once per call, before it is sent, so a hidden retry would be an uncounted request
     (Codex round 3, PR #105). The timeout turns a stalled connection into an error that ``with_retries`` asks again
-    after. An empty or declined answer comes back as ``""``; every caller treats that as no answer.
+    after. A declined, cut-off or empty reply comes back as ``""``, whatever text it held: the categoriser and
+    golden-health ask again, and preflight only needs to know that the model replied.
     """
     from haystack.dataclasses import ChatMessage
 
-    from app.llm import make_chat_generator
+    from app.llm import NoAnswer, make_chat_generator, reply_text
 
     generator = make_chat_generator(model, timeout=timeout)
 
     def call(prompt: str) -> str:
-        return generator.run(messages=[ChatMessage.from_user(prompt)])["replies"][0].text or ""
+        result = generator.run(messages=[ChatMessage.from_user(prompt)])
+        try:
+            return reply_text(result)
+        except NoAnswer:
+            return ""
 
     return call

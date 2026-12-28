@@ -905,8 +905,8 @@ def _judge_that_fails_json_once(monkeypatch) -> list[str]:
 
     sent: list[str] = []
     seen: set[str] = set()
-    reply = json.dumps({"claims": ["c"], "verifications": [{"verdict": "supported"}], "criteria": ["x"],
-                        "checks": [{"satisfied": True}]})
+    reply = json.dumps({"claims": ["c"], "verifications": [{"claim_num": 1, "verdict": "supported"}],
+                        "criteria": ["x"], "checks": [{"criterion_num": 1, "satisfied": True}]})
 
     class Generator:
         def __init__(self, model, **options):

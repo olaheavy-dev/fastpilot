@@ -22,6 +22,10 @@ from corpus.budget import Budget, BudgetExceeded
 # gpt-6-luna and claude-haiku-5-5 (28 Dec 2026). Charged before the request, like every model call.
 USD_PER_CHECK = 0.0005
 PROMPT = "Reply with the single word OK."
+JUDGE_PROMPT = 'Return JSON: {"ok": true}'
+JUDGE_SCHEMA = {
+    "type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False,
+}
 
 
 def _usable(key: str) -> bool:
@@ -66,7 +70,31 @@ def check_openai(budget: Budget) -> str | None:
 def check_claude(budget: Budget) -> str | None:
     """402: billing. 429: the monthly cap or a rate limit. 400: Anthropic answers so when a spend limit the founder
     set is reached, and this request has nothing else to refuse (https://platform.claude.com/docs/en/api/rate-limits)."""
-    return _check_models(budget, "claude", "claude-", (400, 402, 429))
+    return _check_models(budget, "claude", "claude-", (400, 402, 429)) or _check_judge(budget)
+
+
+def _check_judge(budget: Budget) -> str | None:
+    """The judge once more, the way the scoring asks it: with a schema and an effort, which a plain request does not
+    try. A 400 is then about the request itself, because the plain one just went through."""
+    from app.llm import is_claude, status_code
+    from corpus.categorise import with_retries
+    from evaluations.instruments import eval_common
+
+    model = get_settings().judge_model
+    if not is_claude(model):
+        return None  # check_model_names reports it
+
+    def ask(prompt: str) -> str:
+        charge = lambda: budget.charge(model_calls=1, usd=USD_PER_CHECK)  # noqa: E731
+        return str(eval_common.call_judge_json(prompt, model, JUDGE_SCHEMA, max_retries=1, on_attempt=charge))
+
+    try:
+        with_retries(ask)(JUDGE_PROMPT)
+    except BudgetExceeded:
+        raise
+    except Exception as error:  # noqa: BLE001 (only the code: the text may quote a key)
+        return "claude-credit-or-limit" if status_code(error) in (402, 429) else "claude-check-failed"
+    return None
 
 
 def check_model_names(budget: Budget) -> str | None:

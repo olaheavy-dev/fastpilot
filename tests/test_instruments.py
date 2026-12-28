@@ -42,14 +42,14 @@ V3_RESPONSES = [
     {"claims": ["a", "b", "c", "d"]},
     {
         "verifications": [
-            {"verdict": "supported"},
-            {"verdict": "Supported"},
-            {"verdict": "supported"},
-            {"verdict": "unsupported"},
+            {"claim_num": 1, "verdict": "supported"},
+            {"claim_num": 2, "verdict": "Supported"},
+            {"claim_num": 3, "verdict": "supported"},
+            {"claim_num": 4, "verdict": "unsupported"},
         ]
     },
     {"criteria": ["x", "y"]},
-    {"checks": [{"satisfied": True}, {"satisfied": False}]},
+    {"checks": [{"criterion_num": 1, "satisfied": True}, {"criterion_num": 2, "satisfied": False}]},
 ]
 
 
@@ -132,7 +132,7 @@ def test_judge_retrieval_average_precision_and_recall() -> None:
                 ]
             },
             {"criteria": ["p", "q"]},
-            {"attributions": [{"attributed": True}, {"attributed": False}]},
+            {"attributions": [{"claim_num": 1, "attributed": True}, {"claim_num": 2, "attributed": False}]},
         ]
     )
     out = dj.judge_retrieval("q", "r", ["a", "b", "c"], call=call, judge_model="m")
@@ -375,7 +375,8 @@ def test_the_judge_is_asked_with_the_schema_it_was_tested_with(monkeypatch: pyte
 
 def test_every_prompt_goes_out_with_the_schema_of_the_key_it_asks_for() -> None:
     """The prompt's last "Return JSON" line and the schema name the same key, for every judge function."""
-    call = _scripted_call([*V3_RESPONSES, {"contexts": []}, {"criteria": ["x"]}, {"attributions": []}])
+    recall = {"attributions": [{"claim_num": 1, "attributed": True}]}
+    call = _scripted_call([*V3_RESPONSES, {"contexts": []}, {"criteria": ["x"]}, recall])
     dj.judge_answer("v3", "q", "ans", "ref", ["c1"], call=call, judge_model="m")
     dj.judge_retrieval("q", "r", ["c"], call=call, judge_model="m")
     asked = [re.findall(r'Return JSON: \{"(\w+)"', prompt)[-1] for prompt in call.prompts]
@@ -483,3 +484,59 @@ def test_judge_retry_prints_the_type_only(monkeypatch: pytest.MonkeyPatch, capsy
     out = capsys.readouterr()
     assert "error (ConnectionError), retry 1/4" in out.out
     assert "MARKER-LEAK" not in out.out + out.err
+
+
+# --- one verdict per claim -----------------------------------------------------------------------------------
+
+
+def _verdicts(*rows):
+    return {"verifications": [{"claim_num": n, "verdict": v, "quote": ""} for n, v in rows]}
+
+
+def _faithfulness(*replies):
+    call = _scripted_call([{"claims": ["a", "b"]}, *replies, {"criteria": []}])
+    out = dj.judge_answer("v3", "q", "ans", "ref", ["c"], call=call, judge_model="m")
+    return out["faithfulness"], len(call.prompts)
+
+
+GOOD = _verdicts((1, "supported"), (2, "unsupported"))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        _verdicts((1, "supported"), (1, "supported"), (1, "supported"), (1, "supported")),
+        _verdicts((1, "supported")),
+        _verdicts((1, "supported"), (2, "supported"), (3, "supported")),
+        _verdicts((0, "supported"), (1, "supported")),
+    ],
+    ids=["repeated", "missing", "one too many", "counted from 0"],
+)
+def test_verdicts_that_do_not_match_the_claims_are_asked_for_again(bad) -> None:
+    assert _faithfulness(bad, GOOD) == (0.5, 4)
+
+
+def test_verdicts_that_never_match_can_only_lower_the_score() -> None:
+    """A claim counts when it has a verdict and every verdict for it says supported; never more than once."""
+    repeated = _verdicts((1, "supported"), (1, "supported"), (1, "supported"), (5, "supported"))
+    assert _faithfulness(repeated, repeated)[0] == 0.5
+    split = _verdicts((1, "supported"), (1, "unsupported"), (2, "supported"))
+    assert _faithfulness(split, split)[0] == 0.5
+
+
+def test_no_reply_can_score_outside_0_to_1() -> None:
+    import random
+
+    rng = random.Random(1)
+    for _ in range(300):
+        rows = [(rng.randint(-1, 4), rng.choice(["supported", "unsupported"])) for _ in range(rng.randint(0, 6))]
+        assert 0.0 <= _faithfulness(_verdicts(*rows), _verdicts(*rows))[0] <= 1.0
+
+
+def test_criteria_and_recall_count_each_number_once() -> None:
+    checks = {"checks": [{"criterion_num": 1, "satisfied": True}] * 3}
+    call = _scripted_call([{"claims": []}, {"criteria": ["a", "b"]}, checks, checks])
+    assert dj.judge_answer("v3", "q", "ans", "ref", ["c"], call=call, judge_model="m")["completeness"] == 0.5
+    found = {"attributions": [{"claim_num": 1, "attributed": True, "context_rank": 1}] * 3}
+    call = _scripted_call([{"contexts": []}, {"criteria": ["a", "b"]}, found, found])
+    assert dj.judge_retrieval("q", "r", ["c"], call=call, judge_model="m")["contextual_recall"] == 0.5

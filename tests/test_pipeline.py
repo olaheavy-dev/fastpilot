@@ -417,7 +417,7 @@ async def test_an_answer_declined_halfway_is_reported_not_kept():
     assert queue.full_answer == "" and "declined" in str(queue.stream_error)
 
 
-def test_the_real_pair_is_built_from_the_defaults(monkeypatch):
+def test_the_default_backup_is_built_from_its_own_key(monkeypatch):
     """The default backup is Claude, built from its own key."""
     from types import SimpleNamespace
 

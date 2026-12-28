@@ -58,6 +58,8 @@ source changes, golden-health compares those passages with the source's new text
 1. Every passage still stands word for word (spacing aside): valid, no model call.
 2. A passage changed: the judge model (`claude-haiku-5-5`) gets the answer, the changed passages and the whole new page. It says NO only if the
    update contradicts the answer or removes something it relies on. A renamed function, setting or file counts.
+   A reply that is neither YES nor NO (declined, cut off or empty) says nothing about the answer: it is asked again,
+   and after three such replies the stage fails with `error`.
 3. A changed source with no text, or no stored passage: stale, no model call.
 
 A question that was already stale is compared on all its sources, because the one that made it stale may not
@@ -88,7 +90,8 @@ counted too and a limit stops the run before the request that would pass it. The
 golden-health judge send one request per call (SDK retries off; after a 408, 429, 5xx or a dropped connection
 `with_retries` asks again after 5, 20 and 60 seconds, each ask charged; a request
 may take 60 seconds, 180 for the evaluation judge and golden-health's, whose prompts hold whole pages); the evaluation judge charges each attempt of
-its JSON retry loop (SDK retries off there too). The backend's own model calls happen inside its container, so
+its JSON retry loop (SDK retries off there too). The judge must give one verdict per numbered claim or criterion; a
+reply that repeats or skips a number is asked for once more, and after that an item without a clear yes does not count. The backend's own model calls happen inside its container, so
 they are estimates: 2 calls per ask and 5 per Agent task (dollars: "What a refresh costs", below). Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
 process (or a retry) carries the total forward and the budget holds across pieces.

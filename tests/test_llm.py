@@ -139,3 +139,61 @@ def test_a_request_really_leaves_for_each_company(monkeypatch, model):
     with pytest.raises(Exception) as caught:
         llm.make_chat_generator(model).run(messages=messages)
     assert llm.status_code(caught.value) == 503 and len(sent) == 1
+
+
+def test_a_cut_off_reply_is_a_failure():
+    """``max_tokens`` arrives as ``length``: half an answer must not be shown, kept or scored as a whole one."""
+    with pytest.raises(llm.NoAnswer, match="cut off"):
+        llm.reply_text(_result("The first half of", "length"))
+
+
+def _claude_events(text, stop_reason):
+    """One streamed Claude reply, as the API sends it (server-sent events)."""
+    import json
+
+    usage = {"input_tokens": 1, "output_tokens": 1}
+    message = {"id": "m", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "content": [],
+               "stop_reason": None, "stop_sequence": None, "usage": usage}
+    events = [{"type": "message_start", "message": message}]
+    if text:
+        events += [
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}},
+            {"type": "content_block_stop", "index": 0},
+        ]
+    events += [
+        {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None}, "usage": usage},
+        {"type": "message_stop"},
+    ]
+    return "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+
+
+@pytest.mark.parametrize(
+    ("text", "stop_reason", "failure"),
+    [
+        ("an answer", "end_turn", None),
+        ("", "refusal", "declined"),
+        ("I started to", "refusal", "declined"),
+        ("The first half of", "max_tokens", "cut off"),
+    ],
+)
+def test_a_streamed_claude_reply_through_the_real_integration(monkeypatch, text, stop_reason, failure):
+    import httpx2
+    from haystack.dataclasses import ChatMessage
+
+    def handle(self, request):
+        body = _claude_events(text, stop_reason)
+        return httpx2.Response(200, text=body, headers={"content-type": "text/event-stream"}, request=request)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", handle)
+    seen = []
+    result = llm.make_chat_generator("claude-haiku-5-5").run(
+        messages=[ChatMessage.from_user("u")], streaming_callback=lambda chunk: seen.append(chunk.content)
+    )
+    assert "".join(seen) == text
+    if failure is None:
+        assert llm.reply_text(result) == text
+    else:
+        with pytest.raises(llm.NoAnswer, match=failure):
+            llm.reply_text(result)

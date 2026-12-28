@@ -74,7 +74,7 @@ logger = logging.getLogger("app.main")
 # Helpers
 # ---------------------------------------------------------------------------
 # Dollars per model call: the average of a short classify call and a long answer call. Luna measured 28 Dec 2026
-# (nothing cached); every other model gets a high figure (what Gemini 3.8 Flash cost until 28 Dec 2026),
+# (nothing cached); every other model gets a high figure (Gemini 3.8 Flash at its price from 1 Jan 2027),
 # so a model nobody has measured is over-counted, not under-counted.
 _USD_PER_LLM_CALL = {"gpt-6-luna": 0.00064}
 _USD_PER_LLM_CALL_DEFAULT = 0.011

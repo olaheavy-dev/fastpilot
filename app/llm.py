@@ -60,17 +60,24 @@ def make_chat_generator(
     raise ValueError(f"no company is known for the model {model!r}: use a gpt-... or claude-... name")
 
 
-def reply_text(result: dict[str, Any]) -> str:
-    """The reply's text. An empty or declined reply is a failure, not an answer.
+class NoAnswer(RuntimeError):
+    """The model replied, but not with a whole answer: declined, cut off or empty."""
 
-    A refusal is a normal HTTP 200 and may hold the start of an answer. Both integrations report it as
-    ``content_filter`` (https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons).
+
+def reply_text(result: dict[str, Any]) -> str:
+    """The reply's text. A declined, cut-off or empty reply is a failure, not an answer.
+
+    The first two are a normal HTTP 200 and may hold the start of an answer. Both integrations report a refusal
+    as ``content_filter`` and a reached token limit as ``length`` (https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons).
     """
     reply = result["replies"][0]
-    if (getattr(reply, "meta", None) or {}).get("finish_reason") == "content_filter":
-        raise RuntimeError("the model declined to answer")
+    finish_reason = (getattr(reply, "meta", None) or {}).get("finish_reason")
+    if finish_reason == "content_filter":
+        raise NoAnswer("the model declined to answer")
+    if finish_reason == "length":
+        raise NoAnswer("the model's answer was cut off")
     if not (reply.text or "").strip():
-        raise RuntimeError("the model returned an empty answer")
+        raise NoAnswer("the model returned an empty answer")
     return reply.text
 
 

@@ -229,7 +229,7 @@ the corpus in **Qdrant Cloud** — both reached over TLS, both the same instance
 stateful runs in a Railway container.
 
 **Secrets** are set in the Railway dashboard, never in the repo: backend gets `QDRANT_URL/API_KEY`,
-`GOOGLE_API_KEY`, `VOYAGE_API_KEY`, `REDIS_*` (TLS), `OPIK_*`; frontend gets
+`GOOGLE_API_KEY` (until Gemini went, 28 Dec 2026; since then `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`), `VOYAGE_API_KEY`, `REDIS_*` (TLS), `OPIK_*`; frontend gets
 `API_BASE_URL=http://backend.railway.internal:<PORT>`. `.env` and `.streamlit/secrets.toml` are git- and
 gitingest-ignored.
 

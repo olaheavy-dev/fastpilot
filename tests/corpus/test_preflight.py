@@ -27,6 +27,8 @@ class World:
 
     def __init__(self) -> None:
         self.asked: list[str] = []
+        self.judged: list[str] = []
+        self.judge_error: Exception | None = None
         self.voyage: list[tuple] = []
         self.openai_error: Exception | None = None
         self.claude_error: Exception | None = None
@@ -43,6 +45,14 @@ class World:
             return ""  # any answer will do, an empty one too
 
         return call
+
+    def call_judge_json(self, prompt: str, model: str, schema: dict, max_retries: int, on_attempt):
+        assert max_retries == 1 and schema["type"] == "object"
+        on_attempt()
+        self.judged.append(model)
+        if self.judge_error:
+            raise self.judge_error
+        return {"ok": True}
 
     def embed(self, texts, *, model, output_dimension):
         self.voyage.append(("embed", model, output_dimension))
@@ -72,6 +82,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
             w.loaded.append(self.model)
 
     monkeypatch.setattr(categorise, "model_call", w.model_call)
+    monkeypatch.setattr(eval_common, "call_judge_json", w.call_judge_json)
     monkeypatch.setattr(categorise.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(eval_common, "voyage_client", lambda key: w)
     monkeypatch.setattr(fastembed, "FastembedSparseDocumentEmbedder", Bm25)
@@ -99,8 +110,9 @@ def test_every_model_and_file_is_tried_once_and_charged(world: World, budget: Bu
         ("rerank", s.voyage_rerank_model),
     ]
     assert world.loaded == [s.sparse_model]
+    assert world.judged == [s.judge_model]  # and once more the way the scoring asks: with a schema
     spent = budget.spent()
-    assert spent["model_calls"] == len(models) and spent["embed_tokens"] == 3
+    assert spent["model_calls"] == len(models) + 1 and spent["embed_tokens"] == 3
     assert 0 < spent["usd"] <= 0.01
 
 
@@ -128,7 +140,20 @@ def test_model_errors(world: World, budget: Budget, company: str, code: int, rea
     setattr(world, f"{company}_error", api_error(code, company))
     assert preflight.problems(budget) == [f"{company}-{reason}"]
     failed = [m for m in world.asked if m.startswith("claude-") == (company == "claude")]
-    assert len(failed) == asks and budget.spent()["model_calls"] == len(world.asked) == asks + 1
+    assert len(failed) == asks and len(world.asked) == asks + 1
+    assert budget.spent()["model_calls"] == len(world.asked) + len(world.judged)
+    assert len(world.judged) == (company == "openai")  # not asked when Claude already failed
+
+
+@pytest.mark.parametrize(
+    ("code", "reason", "asks"),
+    [(400, "check-failed", 1), (429, "credit-or-limit", 4), (529, "check-failed", 4)],
+)
+def test_a_judge_that_refuses_the_schema_request_stops_the_run(world: World, budget: Budget, code, reason, asks):
+    """400 here is not a spend limit: the plain request just before it went through."""
+    world.judge_error = api_error(code, "claude")
+    assert preflight.problems(budget) == [f"claude-{reason}"]
+    assert len(world.judged) == asks
 
 
 @pytest.mark.parametrize("company", ["openai", "claude"])

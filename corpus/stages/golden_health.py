@@ -63,6 +63,11 @@ JUDGE_TIMEOUT_SECONDS = 180.0  # the prompt holds whole pages: about 200,000 cha
 # claude-haiku-5-5, measured 28 Dec 2026 over 94 calls: $4e-8, thinking included; $7.8e-8 for a prompt of 840,000
 # characters, because a prompt above 100,000 tokens costs five times as much a token.
 USD_PER_CHAR = 1e-7
+# Such a prompt at the most it can cost: $0.50 per million tokens at 3 characters a token, rounded up.
+LONG_PROMPT_CHARS = 300_000
+USD_PER_CHAR_LONG = 2e-7
+VERDICT_ASKS = 3
+_VERDICT = re.compile(r"\W*(YES|NO)\b", re.IGNORECASE)
 
 
 def _problems(pinned: Iterable[dict[str, Any]]) -> dict[str, str]:
@@ -209,13 +214,16 @@ def make_judge(
 
     A passage that still stands word for word (spacing aside) needs no model. For the others it asks
     ``model`` once per question and charges one model call each, before it is sent (so a call that fails is in
-    the spend too). A changed source with no text, or no passage to compare, answers False and asks nothing.
+    the spend too). A reply that is neither YES nor NO (declined, cut off, empty) says nothing about the answer: it is
+    asked again, and after ``VERDICT_ASKS`` such replies the stage fails. A changed source with no text, or no passage
+    to compare, answers False and asks nothing.
     """
     questions = golden_module.by_id(golden)
 
     def charged(prompt: str) -> str:
         # before the call: one that then fails may still have been billed
-        budget.charge(model_calls=1, usd=len(prompt) * USD_PER_CHAR)
+        price = USD_PER_CHAR_LONG if len(prompt) > LONG_PROMPT_CHARS else USD_PER_CHAR
+        budget.charge(model_calls=1, usd=len(prompt) * price)
         return model(prompt)
 
     ask = with_retries(charged)
@@ -235,7 +243,10 @@ def make_judge(
         if not old:
             return True
         prompt = judge_prompt(questions[question_id]["question"], answer, old, new)
-        return ask(prompt).strip().upper().startswith("YES")
+        for _ in range(VERDICT_ASKS):
+            if verdict := _VERDICT.match(ask(prompt)):
+                return verdict[1].upper() == "YES"
+        raise RuntimeError(f"golden question {question_id}: the judge did not answer YES or NO {VERDICT_ASKS} times")
 
     return still_true
 
