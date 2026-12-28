@@ -1,4 +1,4 @@
-"""The ``build`` and ``index`` stages, offline: fakes for Gemini, Voyage and Qdrant, synthetic sources only."""
+"""The ``build`` and ``index`` stages, offline: fakes for the model, Voyage and Qdrant, synthetic sources only."""
 
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def fetch_ok(cfg: RefreshConfig, **write) -> None:
     manifests.write(Manifest(stage="fetch", run_id=cfg.run_id, status="ok", details=details), cfg.work_dir)
 
 
-class Gemini:
+class Model:
     """A fake categoriser: answers one category, counts calls."""
 
     def __init__(self, answer: str = "routing"):
@@ -87,7 +87,7 @@ def previous_corpus(category_counts: dict[str, int] | None = None, **kw) -> Prev
 
 
 def build(cfg, previous=None, call=None, budget=None, **kw) -> Manifest:
-    return build_stage.run(cfg, previous, call=call or Gemini(), budget=budget or Budget(cfg), **kw)
+    return build_stage.run(cfg, previous, call=call or Model(), budget=budget or Budget(cfg), **kw)
 
 
 def read_documents(cfg: RefreshConfig) -> list[dict]:
@@ -99,15 +99,15 @@ def read_documents(cfg: RefreshConfig) -> list[dict]:
 
 def test_every_document_gets_a_category(cfg):
     fetch_ok(cfg)
-    gemini = Gemini("routing")
-    manifest = build(cfg, call=gemini)
+    model = Model("routing")
+    manifest = build(cfg, call=model)
     assert manifest.status == "ok", manifest.details
     documents = read_documents(cfg)
     assert len(documents) == manifest.counts["documents"] > 20
     assert all(d["category"] in CATEGORIES for d in documents)
     assert sum(manifest.details["category_counts"].values()) == len(documents)
     # the adapter gave the model each thread's text and its labels (not a bare Haystack document)
-    assert any("Invented description" in p for p in gemini.prompts)
+    assert any("Invented description" in p for p in model.prompts)
 
 
 def test_general_share_cap():
@@ -119,7 +119,7 @@ def test_general_share_cap():
 
 def test_a_run_with_too_many_general_documents_fails(cfg):
     fetch_ok(cfg)
-    manifest = build(cfg, call=Gemini("general"))
+    manifest = build(cfg, call=Model("general"))
     assert manifest.status == "failed" and manifest.details["reason"] == "invalid-build"
     assert [f["check"] for f in manifest.details["failures"]] == ["general-share"]
     assert not build_stage.documents_path(cfg).exists()
@@ -127,7 +127,7 @@ def test_a_run_with_too_many_general_documents_fails(cfg):
 
 def test_a_failed_build_keeps_its_output_and_names_the_general_files(cfg):
     fetch_ok(cfg)
-    manifest = build(cfg, call=Gemini("general"))
+    manifest = build(cfg, call=Model("general"))
     failure = manifest.details["failures"][0]
     assert failure["check"] == "general-share"
     failed_file = build_stage.documents_path(cfg).with_name("documents.failed.jsonl")
@@ -146,7 +146,7 @@ def test_a_failed_build_keeps_its_output_and_names_the_general_files(cfg):
 def test_the_manifest_counts_documents_asked_again_after_general(cfg):
     fetch_ok(cfg)
 
-    class Flip(Gemini):
+    class Flip(Model):
         def __call__(self, prompt: str) -> str:
             self.prompts.append(prompt)
             return "routing" if "most specific category" in prompt else "general"
@@ -162,15 +162,15 @@ def test_a_build_stopped_by_budget_keeps_its_answers_for_the_retry(cfg):
     fetch_ok(cfg)
     small = replace(cfg, max_model_calls=3)
     with pytest.raises(BudgetExceeded):
-        build(small, budget=Budget(small), call=Gemini("routing"))
+        build(small, budget=Budget(small), call=Model("routing"))
     saved = build_stage.cache_path(cfg)
     assert len(saved.read_text(encoding="utf-8").splitlines()) == 3
     first_line = json.loads(saved.read_text(encoding="utf-8").splitlines()[0])
     assert first_line.keys() == {"content_sha256", "category", "fingerprint"}
-    retry = Gemini("routing")
+    retry = Model("routing")
     manifest = build(cfg, call=retry)
     assert manifest.status == "ok", manifest.details
-    first = Gemini("routing")
+    first = Model("routing")
     fresh_cfg = replace(cfg, work_dir=cfg.work_dir / "fresh")
     fetch_ok(fresh_cfg)
     build(fresh_cfg, call=first)
@@ -179,18 +179,18 @@ def test_a_build_stopped_by_budget_keeps_its_answers_for_the_retry(cfg):
 
 
 def test_a_model_error_keeps_the_calls_already_made_in_the_spend(cfg, monkeypatch):
-    """Codex round 2, PR #105: two answers, then Gemini raises. All three calls were sent (the third may have
+    """Codex round 2, PR #105: two answers, then the model raises. All three calls were sent (the third may have
     been billed), so the failed manifest's spend counts 3 and the retry starts from 3 (R8)."""
     fetch_ok(cfg)
     manifests.write(Manifest(stage="check-changes", run_id=cfg.run_id, status="ok"), cfg.work_dir)
     manifests.write(Manifest(stage="validate", run_id=cfg.run_id, status="ok"), cfg.work_dir)
     attempts: list[float] = []
 
-    class Breaks(Gemini):
+    class Breaks(Model):
         def __call__(self, prompt: str) -> str:
             if len(self.prompts) == 2:
                 self.prompts.append(prompt)
-                raise RuntimeError("gemini down")
+                raise RuntimeError("model down")
             return super().__call__(prompt)
 
     def stage(ctx):
@@ -210,10 +210,10 @@ def test_a_model_error_keeps_the_calls_already_made_in_the_spend(cfg, monkeypatc
 def test_the_build_charges_each_call_once(cfg):
     fetch_ok(cfg)
     budget = Budget(cfg)
-    gemini = Gemini("routing")
-    manifest = build(cfg, call=gemini, budget=budget)
-    assert manifest.counts["model_calls"] == len(gemini.prompts) == budget.spent()["model_calls"]
-    assert budget.spent()["usd"] == pytest.approx(len(gemini.prompts) * build_stage.USD_PER_CATEGORISER_CALL)
+    model = Model("routing")
+    manifest = build(cfg, call=model, budget=budget)
+    assert manifest.counts["model_calls"] == len(model.prompts) == budget.spent()["model_calls"]
+    assert budget.spent()["usd"] == pytest.approx(len(model.prompts) * build_stage.USD_PER_CATEGORISER_CALL)
 
 
 def test_saved_answers_with_a_bad_line_or_unknown_category_are_skipped(tmp_path):
@@ -233,17 +233,17 @@ def test_a_changed_model_or_prompt_does_not_use_saved_answers(cfg, monkeypatch):
     from corpus import categorise
 
     fetch_ok(cfg)
-    first = Gemini("routing")
+    first = Model("routing")
     build(cfg, call=first)
-    same = Gemini("routing")
+    same = Model("routing")
     build(cfg, call=same)
     assert same.prompts == []
     monkeypatch.setitem(categorise.CATEGORY_DESCRIPTIONS, "routing", "a changed description")
-    changed_prompt = Gemini("routing")
+    changed_prompt = Model("routing")
     build(cfg, call=changed_prompt)
     assert len(changed_prompt.prompts) == len(first.prompts)
     monkeypatch.setattr(get_settings(), "categoriser_model", "another-model")
-    changed_model = Gemini("routing")
+    changed_model = Model("routing")
     build(cfg, call=changed_model)
     assert len(changed_model.prompts) == len(first.prompts)
 
@@ -292,12 +292,12 @@ def test_the_first_refresh_after_the_bootstrap_rebaselines_the_category_shares(c
     """Spec, "The categoriser": the first refresh re-baselines the shares (the model will not copy May's calls)."""
     fetch_ok(cfg)
     boot = previous_corpus({"core_concepts": 50, "database": 50})  # bootstrap: true, chunker "1"
-    manifest = build(cfg, boot, call=Gemini("routing"))  # every share moves: routing 0% -> 100%
+    manifest = build(cfg, boot, call=Model("routing"))  # every share moves: routing 0% -> 100%
     assert manifest.status == "ok", manifest.details
     assert manifest.details["category_rebaseline"] is True
     # the general cap still applies on a re-baseline run
     build_stage.cache_path(cfg).unlink()  # the saved answers would otherwise stand in for the model
-    general = build(cfg, boot, call=Gemini("general"))
+    general = build(cfg, boot, call=Model("general"))
     assert [f["check"] for f in general.details["failures"]] == ["general-share"]
 
 
@@ -305,13 +305,13 @@ def test_a_settings_migration_rebaselines_the_category_shares(cfg):
     fetch_ok(cfg)
     previous = settled_previous({"core_concepts": 50, "database": 50})
     migrated = replace(previous, index_settings={**previous.index_settings, "chunker_version": "1"})
-    manifest = build(cfg, migrated, call=Gemini("routing"))
+    manifest = build(cfg, migrated, call=Model("routing"))
     assert manifest.status == "ok" and manifest.details["category_rebaseline"] is True
 
 
 def test_a_settled_previous_still_checks_the_share_shift(cfg):
     fetch_ok(cfg)
-    manifest = build(cfg, settled_previous({"core_concepts": 50, "database": 50}), call=Gemini("routing"))
+    manifest = build(cfg, settled_previous({"core_concepts": 50, "database": 50}), call=Model("routing"))
     assert manifest.status == "failed" and manifest.details["category_rebaseline"] is False
     assert {f["check"] for f in manifest.details["failures"]} == {"category-shift"}
 
@@ -400,10 +400,10 @@ def test_manifest_carries_what_publish_needs_and_no_text(cfg):
 def test_categoriser_calls_are_charged_to_the_budget(cfg):
     fetch_ok(cfg)
     budget = Budget(cfg)
-    gemini = Gemini()
-    manifest = build(cfg, call=gemini, budget=budget)
-    assert len(gemini.prompts) > 0
-    assert manifest.counts["model_calls"] == len(gemini.prompts) == budget.spent()["model_calls"]
+    model = Model()
+    manifest = build(cfg, call=model, budget=budget)
+    assert len(model.prompts) > 0
+    assert manifest.counts["model_calls"] == len(model.prompts) == budget.spent()["model_calls"]
 
 
 def test_a_spent_model_budget_stops_the_build(cfg):
@@ -757,12 +757,12 @@ def test_unchanged_documents_cost_no_model_call_on_the_next_run(cfg):
     from corpus.previous import _categories
 
     fetch_ok(cfg)
-    first = Gemini()
+    first = Model()
     build(cfg, call=first)
     assert first.prompts  # the first run asks the model about what no rule places
     cached = _categories(build_stage.documents_path(cfg).read_text(encoding="utf-8"))
     previous = previous_corpus(categories=cached)
-    second = Gemini()
+    second = Model()
     build(cfg, previous, call=second)
     assert second.prompts == []
     # one thread changes: exactly one new question
@@ -770,7 +770,7 @@ def test_unchanged_documents_cost_no_model_call_on_the_next_run(cfg):
     record = json.loads(path.read_text())
     record["issue"]["body"] = "Invented text that is new this month, long enough to keep."
     path.write_text(json.dumps(record))
-    third = Gemini()
+    third = Model()
     build(cfg, previous, call=third)
     assert len(third.prompts) == 1
 
@@ -793,7 +793,7 @@ def test_a_failed_build_leaves_no_documents_file(cfg):
     assert build(cfg).status == "ok"
     assert build_stage.documents_path(cfg).exists()
     build_stage.cache_path(cfg).unlink()  # the saved answers would otherwise stand in for the model
-    assert build(cfg, call=Gemini("general")).status == "failed"
+    assert build(cfg, call=Model("general")).status == "failed"
     assert not build_stage.documents_path(cfg).exists()  # the earlier run's file is gone, not left to be indexed
 
 

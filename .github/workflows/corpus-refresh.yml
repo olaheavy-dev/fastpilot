@@ -4,7 +4,7 @@
 #
 # Runs on the 2nd of each month at 04:17 UTC (GitHub may drop scheduled runs at busy times, such as minute 0).
 # GitHub mails failures to whoever last changed the cron line: keep that the founder's account.
-# The fastpilot-refresh monthly cap in AI Studio is 25 USD.
+# Its spend limits: RefreshConfig in corpus/config.py, and the monthly limits set at OpenAI and Anthropic.
 # This log is public: nothing here may print corpus text, a key or raw error text.
 name: Corpus refresh
 
@@ -97,7 +97,8 @@ jobs:
           FORCE: ${{ inputs.force }}
           FASTPILOT_GOLDEN_FULL: ${{ runner.temp }}/golden_full.json
           OPIK_API_KEY: ""
-          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           VOYAGE_API_KEY: ${{ secrets.VOYAGE_API_KEY }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_READ_ACCESS_KEY_ID: ${{ secrets.R2_READ_ACCESS_KEY_ID }}

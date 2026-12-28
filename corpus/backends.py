@@ -6,7 +6,7 @@ container with ``--network none`` that both backends use over a shared socket vo
 
 Secrets (Global Constraints). Model-written code only ever runs in the runner, which gets **no** secret: its
 environment holds the sandbox limits and nothing else. A backend container's environment is built from an
-explicit allowlist (``ALLOWED_ENV``), never copied from this process: the Gemini, Voyage, Qdrant and Redis
+explicit allowlist (``ALLOWED_ENV``), never copied from this process: the OpenAI, Anthropic, Voyage, Qdrant and Redis
 keys it needs, the fixed evaluation switches, and nothing else, so no GitHub or R2 value can reach a
 container. Secret values are passed as ``-e NAME`` and travel in the docker client's own environment, never on
 the command line (where ``ps`` would show them).
@@ -61,7 +61,7 @@ BACKEND_FIXED_ENV = {
 }
 # No Redis settings reach a backend: both would share one cache. Without Redis the semantic cache is a no-op and the
 # conversation memory is in-process (both degrade, never crash), and run_rag sends use_cache false anyway.
-SECRET_FROM_PROCESS = ("GOOGLE_API_KEY", "VOYAGE_API_KEY")
+SECRET_FROM_PROCESS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "VOYAGE_API_KEY")
 MODEL_ENV = ("LLM_MODEL", "LLM_FALLBACK_MODEL", "VOYAGE_RERANK_MODEL")
 
 Docker = Callable[[list[str], dict[str, str]], str]

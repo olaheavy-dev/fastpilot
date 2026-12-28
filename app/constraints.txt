@@ -2,7 +2,6 @@ aiohappyeyeballs==2.6.2
     # via aiohttp
 aiohttp==3.14.5
     # via
-    #   google-genai
     #   litellm
     #   voyageai
 aiolimiter==1.2.1
@@ -17,9 +16,15 @@ annotated-doc==0.0.4
     #   typer
 annotated-types==0.7.0
     # via pydantic
+anthropic==1.17.0
+    # via
+    #   anthropic-haystack
+    #   fastpilot
+anthropic-haystack==5.17.0
+    # via fastpilot
 anyio==4.14.2
     # via
-    #   google-genai
+    #   anthropic
     #   httpx
     #   httpx2
     #   langsmith
@@ -58,8 +63,6 @@ certifi==2026.11.20
     #   litellm
     #   requests
     #   sentry-sdk
-cffi==2.0.0 ; platform_python_implementation != 'PyPy'
-    # via cryptography
 charset-normalizer==3.4.7
     # via requests
 click==8.4.1
@@ -78,16 +81,15 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   pytest
     #   tqdm
     #   uvicorn
-cryptography==50.0.2
-    # via google-auth
 distro==1.9.0
     # via
-    #   google-genai
     #   langsmith
     #   openai
     #   posthog
 docstring-parser==0.18.0
-    # via haystack-ai
+    # via
+    #   anthropic
+    #   haystack-ai
 fastapi==0.138.0
     # via fastpilot
 fastembed==0.9.1
@@ -112,14 +114,6 @@ fsspec==2026.6.0
     # via huggingface-hub
 gitingest==0.3.1
     # via fastpilot
-google-auth==2.55.0
-    # via google-genai
-google-genai==2.9.0
-    # via
-    #   fastpilot
-    #   google-genai-haystack
-google-genai-haystack==4.4.1
-    # via fastpilot
 grpcio==1.81.1
     # via qdrant-client
 h11==0.16.0
@@ -131,9 +125,9 @@ h2==4.4.1
     # via httpx
 haystack-ai==2.30.2
     # via
+    #   anthropic-haystack
     #   fastembed-haystack
     #   fastpilot
-    #   google-genai-haystack
     #   haystack-experimental
     #   qdrant-haystack
     #   voyage-embedders-haystack
@@ -155,7 +149,6 @@ httpx==0.28.1
     # via
     #   fastpilot
     #   gitingest
-    #   google-genai
     #   haystack-ai
     #   huggingface-hub
     #   litellm
@@ -163,7 +156,9 @@ httpx==0.28.1
     #   opik
     #   qdrant-client
 httpx2==2.18.1
-    # via langsmith
+    # via
+    #   anthropic
+    #   langsmith
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
     # via httpx2
 huggingface-hub==1.20.1
@@ -194,7 +189,9 @@ jinja2==3.1.6
     #   opik
     #   pydeck
 jiter==0.15.0
-    # via openai
+    # via
+    #   anthropic
+    #   openai
 jmespath==1.1.0
     # via
     #   boto3
@@ -203,8 +200,6 @@ jsonpatch==1.33
     # via langchain-core
 jsonpointer==3.1.1
     # via jsonpatch
-jsonref==1.1.0
-    # via google-genai-haystack
 jsonschema==4.26.0
     # via
     #   altair
@@ -274,6 +269,8 @@ openai==2.43.0
     #   haystack-ai
     #   litellm
     #   opik
+opentelemetry-api==1.46.2
+    # via anthropic
 opik==2.0.73
     # via fastpilot
 packaging==26.2
@@ -314,18 +311,12 @@ py-rust-stemmers==0.1.8
     # via fastembed
 pyarrow==24.0.0
     # via streamlit
-pyasn1==0.6.5
-    # via pyasn1-modules
-pyasn1-modules==0.4.2
-    # via google-auth
-pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
-    # via cffi
 pydantic==2.13.4
     # via
+    #   anthropic
     #   fastapi
     #   fastpilot
     #   gitingest
-    #   google-genai
     #   haystack-ai
     #   langchain-core
     #   langsmith
@@ -393,8 +384,6 @@ requests==2.34.2
     # via
     #   fastembed
     #   fastpilot
-    #   google-auth
-    #   google-genai
     #   langsmith
     #   posthog
     #   requests-toolbelt
@@ -421,7 +410,7 @@ six==1.17.0
     # via python-dateutil
 sniffio==1.3.1
     # via
-    #   google-genai
+    #   anthropic
     #   langsmith
     #   openai
 soupsieve==4.1.4
@@ -439,7 +428,6 @@ streamlit-monaco==0.1.3
     # via fastpilot
 tenacity==9.1.4
     # via
-    #   google-genai
     #   haystack-ai
     #   langchain-core
     #   opik
@@ -489,11 +477,11 @@ typing-extensions==4.15.0
     #   aiohttp
     #   aiosignal
     #   altair
+    #   anthropic
     #   anyio
     #   beautifulsoup4
     #   boto3-stubs
     #   fastapi
-    #   google-genai
     #   grpcio
     #   haystack-ai
     #   httpx2
@@ -504,6 +492,7 @@ typing-extensions==4.15.0
     #   litellm
     #   mypy-boto3-bedrock-runtime
     #   openai
+    #   opentelemetry-api
     #   posthog
     #   pydantic
     #   pydantic-core
@@ -551,7 +540,6 @@ watchfiles==1.2.0
     #   uvicorn
 websockets==16.0
     # via
-    #   google-genai
     #   langsmith
     #   streamlit
     #   uvicorn

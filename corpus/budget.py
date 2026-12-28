@@ -1,4 +1,4 @@
-"""Spend limits for one refresh run: Gemini calls and dollars, Voyage embedding tokens.
+"""Spend limits for one refresh run: model calls and dollars, Voyage embedding tokens.
 
 Each stage charges what it spent through one ``Budget``; crossing any limit raises ``BudgetExceeded`` and the
 runner writes a failed manifest with reason ``budget``. Model calls are charged before they are sent, so a

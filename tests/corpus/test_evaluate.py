@@ -51,7 +51,7 @@ def golden(sha: str = "g" * 64) -> Golden:
     return Golden(questions, sha, {q: f"reference {q}" for q in IDS})
 
 
-def scores_for(ids=IDS, *, judge="gemini-3.8-flash", sha="g" * 64, faith=0.95, cov=0.95, agent_ok=10) -> Scores:
+def scores_for(ids=IDS, *, judge="claude-haiku-5-5", sha="g" * 64, faith=0.95, cov=0.95, agent_ok=10) -> Scores:
     per = {q: {"faithfulness": faith, "coverage": cov, "completeness": 0.5} for q in ids}
     for n, task in enumerate(TASKS):
         per[f"agent:{task['id']}"] = {"success": 1.0 if n < agent_ok else 0.0, "first_attempt": 1.0}
@@ -498,7 +498,8 @@ def test_backend_containers_get_no_github_or_r2_secrets():
     secrets = {
         "GITHUB_TOKEN": "ghs-secret", "R2_ENDPOINT": "https://r2-secret", "R2_WRITE_SECRET_ACCESS_KEY": "r2-secret",
         "R2_READ_SECRET_ACCESS_KEY": "r2-read-secret", "AWS_SECRET_ACCESS_KEY": "aws-secret",
-        "GOOGLE_API_KEY": "google-key", "VOYAGE_API_KEY": "voyage-key", "SOMETHING_ELSE": "other",
+        "OPENAI_API_KEY": "openai-key", "ANTHROPIC_API_KEY": "claude-key",
+        "VOYAGE_API_KEY": "voyage-key", "SOMETHING_ELSE": "other",
     }
     docker = FakeDocker()
     with pair(docker, environ=secrets) as backends:
@@ -518,10 +519,10 @@ def test_backend_containers_get_no_github_or_r2_secrets():
         assert names <= set(BackendPair.ALLOWED_ENV)
         assert not names & {"GITHUB_TOKEN", "AWS_SECRET_ACCESS_KEY", "SOMETHING_ELSE"}
         assert not any(name.startswith("R2_") for name in names)
-        assert {"GOOGLE_API_KEY", "VOYAGE_API_KEY", "QDRANT_API_KEY"} <= names
+        assert {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "QDRANT_API_KEY"} <= names
         joined = " ".join(args)
-        assert "google-key" not in joined and "voyage-key" not in joined and "qdrant-secret" not in joined
-        assert env["GOOGLE_API_KEY"] == "google-key"  # the value travels in the docker client's own environment
+        assert not any(v in joined for v in ("openai-key", "claude-key", "voyage-key", "qdrant-secret"))
+        assert env["OPENAI_API_KEY"] == "openai-key"  # the value travels in the docker client's own environment
         assert "GITHUB_TOKEN" not in env
         assert "EXECUTOR_MODE=runner" in args and "ALLOW_LOCAL_EXECUTOR=false" in args
         for fixed in ("CHAT_RATE_PER_DAY=0", "AGENT_RATE_PER_MIN=0", "AGENT_RATE_PER_DAY=0", "DOGFOOD_ENABLED=false",
@@ -754,7 +755,7 @@ def test_bad_agent_results_are_asked_once_more_then_contaminate(cfg, bad):
 
 def test_backends_get_no_redis_and_the_runner_gets_the_queue_wait():
     docker = FakeDocker()
-    environ = {"REDIS_HOST": "r", "REDIS_PASSWORD": "redis-secret", "GOOGLE_API_KEY": "g"}
+    environ = {"REDIS_HOST": "r", "REDIS_PASSWORD": "redis-secret", "OPENAI_API_KEY": "o"}
     with pair(docker, environ=environ) as backends:
         backends.url("new")
     (runner_args, _), = docker.runs("/runner:")
@@ -894,12 +895,11 @@ def test_a_judge_or_backend_error_keeps_the_calls_already_made_in_the_spend(cfg)
 # --- the judge is charged per API attempt, retries included (Codex round 3, PR #105) ---
 
 
-def _gemini_that_fails_json_once(monkeypatch) -> list[str]:
-    """A fake Gemini behind ``call_gemini_json``: every prompt's first reply is not JSON, the second is."""
-    import sys
-    import types as pytypes
+def _judge_that_fails_json_once(monkeypatch) -> list[str]:
+    """A fake Claude behind ``call_judge_json``: every prompt's first reply is not JSON, the second is."""
     from types import SimpleNamespace
 
+    from app import llm
     from evaluations.instruments import decomposed_judge
     from evaluations.instruments import eval_common as ec
 
@@ -909,7 +909,7 @@ def _gemini_that_fails_json_once(monkeypatch) -> list[str]:
                         "checks": [{"satisfied": True}]})
 
     class Generator:
-        def __init__(self, model, generation_kwargs, **kwargs):
+        def __init__(self, model, **options):
             pass
 
         def run(self, messages):
@@ -920,9 +920,7 @@ def _gemini_that_fails_json_once(monkeypatch) -> list[str]:
                 return {"replies": [SimpleNamespace(text="not json at all {")]}
             return {"replies": [SimpleNamespace(text=reply)]}
 
-    module = pytypes.ModuleType("haystack_integrations.components.generators.google_genai")
-    module.GoogleGenAIChatGenerator = Generator
-    monkeypatch.setitem(sys.modules, "haystack_integrations.components.generators.google_genai", module)
+    monkeypatch.setattr(llm, "make_chat_generator", Generator)
     monkeypatch.setattr(ec.time, "sleep", lambda s: None)
     monkeypatch.setattr(decomposed_judge.time, "sleep", lambda s: None)
     monkeypatch.setattr(ec, "repair_json", lambda text: text)  # keep the bad reply bad
@@ -930,12 +928,12 @@ def _gemini_that_fails_json_once(monkeypatch) -> list[str]:
 
 
 def test_each_judge_attempt_is_charged_retries_included(cfg, monkeypatch):
-    sent = _gemini_that_fails_json_once(monkeypatch)
+    sent = _judge_that_fails_json_once(monkeypatch)
     backends.clear()
     backends["http://new/query"] = Backend("c")
     budget = Budget(cfg)
-    kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "judge"}  # the real judge, a fake Gemini
-    run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
+    kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "judge"}  # the real judge, a fake Claude
+    run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="claude-m", budget=budget, **kwargs)
     assert len(sent) == 8  # four judge operations, each answered on its second attempt
     assert budget.spent()["model_calls"] == run_rag.ANSWER_CALLS + 8
     assert budget.spent()["usd"] == pytest.approx(run_rag.USD_PER_ANSWER + 8 * run_rag.USD_PER_JUDGE_CALL)
@@ -968,44 +966,40 @@ def test_an_agent_task_asked_twice_is_charged_twice(cfg):
 
 
 def test_judge_retries_that_cross_the_limit_stop_before_the_next_attempt(tmp_path, monkeypatch):
-    sent = _gemini_that_fails_json_once(monkeypatch)
+    sent = _judge_that_fails_json_once(monkeypatch)
     backends.clear()
     backends["http://new/query"] = Backend("c")
     small = RefreshConfig(work_dir=tmp_path, run_id="run-1", max_model_calls=run_rag.ANSWER_CALLS + 5)
     budget = Budget(small)
     kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "judge"}
     with pytest.raises(BudgetExceeded):
-        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
+        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="claude-m", budget=budget, **kwargs)
     assert len(sent) == 5  # the sixth attempt, which would pass the limit, was never sent
 
 
 def test_a_judge_request_that_keeps_failing_is_charged_for_every_attempt(cfg, monkeypatch):
-    """The real judge, Gemini down: each of ``call_gemini_json``'s four attempts was sent, so each is charged."""
-    import sys
-    import types as pytypes
-
+    """The real judge, Claude down: each of ``call_judge_json``'s four attempts was sent, so each is charged."""
+    from app import llm
     from evaluations.instruments import eval_common as ec
 
     sent: list[int] = []
 
     class Down:
-        def __init__(self, model, generation_kwargs, **kwargs):
+        def __init__(self, model, **options):
             pass
 
         def run(self, messages):
             sent.append(1)
-            raise RuntimeError("gemini down")
+            raise RuntimeError("claude down")
 
-    module = pytypes.ModuleType("haystack_integrations.components.generators.google_genai")
-    module.GoogleGenAIChatGenerator = Down
-    monkeypatch.setitem(sys.modules, "haystack_integrations.components.generators.google_genai", module)
+    monkeypatch.setattr(llm, "make_chat_generator", Down)
     monkeypatch.setattr(ec.time, "sleep", lambda s: None)
     backends.clear()
     backends["http://new/query"] = Backend("c")
     budget = Budget(cfg)
     kwargs = {k: v for k, v in rag_kwargs(None, []).items() if k != "judge"}
-    with pytest.raises(RuntimeError, match="gemini down"):
-        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="m", budget=budget, **kwargs)
+    with pytest.raises(RuntimeError, match="claude down"):
+        run_rag.run(golden(), valid_ids=IDS[:1], base_url="http://new", judge_model="claude-m", budget=budget, **kwargs)
     assert len(sent) == 4 and budget.spent()["model_calls"] == run_rag.ANSWER_CALLS + 4
 
 

@@ -451,22 +451,21 @@ def test_a_judge_call_that_raises_is_still_charged(cfg):
     """Codex round 2, PR #105: the request was sent and may have been billed, so it is in the spend."""
 
     def broken(prompt: str) -> str:
-        raise RuntimeError("gemini down")
+        raise RuntimeError("model down")
 
     budget = Budget(cfg)
     judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "text", broken, budget)
-    with pytest.raises(RuntimeError, match="gemini down"):
+    with pytest.raises(RuntimeError, match="model down"):
         judge("Q1", [THREAD])
     assert budget.spent()["model_calls"] == 1
 
 
 def test_the_judge_asks_again_after_a_short_provider_error_and_charges_both(cfg, monkeypatch):
-    from google.genai import errors
-
     from corpus import categorise
+    from tests.conftest import api_error
 
     monkeypatch.setattr(categorise.time, "sleep", lambda seconds: None)
-    replies: list = [errors.APIError(503, {"error": {}}), "YES"]
+    replies: list = [api_error(503), "YES"]
 
     def model(prompt):
         reply = replies.pop(0)
@@ -484,13 +483,13 @@ def test_a_long_prompt_is_charged_in_dollars(cfg):
     budget = Budget(cfg)
     judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "x " * 100_000, lambda p: "YES", budget)
     judge("Q1", [THREAD])
-    assert 0.09 < budget.spent()["usd"] < 0.12  # 200,000 characters, about 67,000 tokens, at the 2027 price
+    assert 0.015 < budget.spent()["usd"] < 0.025  # 200,000 characters, about 67,000 tokens
 
 
 def test_the_live_judge_gives_a_long_prompt_time(cfg, monkeypatch):
     from corpus import categorise
 
     seen = {}
-    monkeypatch.setattr(categorise, "gemini_call", lambda model, **kw: seen.update(kw) or (lambda p: "YES"))
+    monkeypatch.setattr(categorise, "model_call", lambda model, **kw: seen.update(kw) or (lambda p: "YES"))
     golden_health.live_judge(cfg, make_golden(1), Budget(cfg))
-    assert seen["timeout_ms"] == 180_000
+    assert seen["timeout"] == 180.0

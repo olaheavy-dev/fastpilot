@@ -12,7 +12,7 @@ scenes are drawn in Remotion (part B), so here they get only a mark in the log.
 
 Writes `out/video/walkthrough-<date>-<time>.webm` and `.log`: the URL, then one line per event,
 seconds since the recording started, then `scene <name>` (the scene starts) or `done <name>` (the
-page shows it is done). Every live take makes real Gemini and Voyage calls (a few
+page shows it is done). Every live take makes real model and Voyage calls (a few
 cents) and Opik traces; the question starts with "Demo:" so the traces are easy to spot.
 Run it in the demo environment (tools/demo/requirements.txt).
 """

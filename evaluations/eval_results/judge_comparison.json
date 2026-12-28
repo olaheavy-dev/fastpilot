@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-28",
+  "corpus": "corpus-2026-12-24",
+  "question": "Can claude-haiku-5-5 replace gemini-3.8-flash as judge, as the live backup and in golden-health, and gpt-6-luna replace gemini-3.5-flash-lite as categoriser?",
+  "judge": {
+    "method": "36 saved gpt-6-luna answers (12 golden questions, 3 asks) scored by the v3 decomposed judge; 12 answers judged twice; 12 answers with 2 planted errors each; 12 answers cut to 35% of their length",
+    "limits": "12 questions. Compared with Gemini only: the claude-sonnet-5-6 run stopped at its spend limit and was lost. The 0.80 faithfulness floor was set on Gemini's scores. Largest disagreement on one question: Q3, 0.78 against 1.0.",
+    "runs": [
+      {
+        "model": "claude-haiku-5-5",
+        "output": "JSON schema (used)",
+        "faithfulness": 0.914,
+        "completeness": 0.495,
+        "judged_twice_mean_difference": {
+          "faithfulness": 0.028,
+          "completeness": 0.132
+        },
+        "judged_twice_max_difference_faithfulness": 0.12,
+        "planted_errors_flagged": "22 of 24",
+        "planted_errors_note": "the other 2 (both Q6) were never extracted as claims; none was passed as supported",
+        "faithfulness_change_with_planted_errors": -0.112,
+        "answers_scored_lower_with_planted_errors": "12 of 12",
+        "completeness_change_when_cut": -0.226,
+        "answers_scored_lower_when_cut": "11 of 12",
+        "bad_json": "0 of 288",
+        "usd": 0.23,
+        "seconds": 64
+      },
+      {
+        "model": "claude-haiku-5-5",
+        "output": "plain text",
+        "faithfulness": 0.913,
+        "completeness": 0.514,
+        "judged_twice_mean_difference": {
+          "faithfulness": 0.083,
+          "completeness": 0.079
+        },
+        "judged_twice_max_difference_faithfulness": 0.5,
+        "planted_errors_flagged": "22 of 22 (one answer failed)",
+        "faithfulness_change_with_planted_errors": -0.089,
+        "answers_scored_lower_with_planted_errors": "10 of 11",
+        "completeness_change_when_cut": -0.254,
+        "answers_scored_lower_when_cut": "11 of 11",
+        "bad_json": "8 of 290",
+        "usd": 0.27,
+        "seconds": 134
+      },
+      {
+        "model": "gemini-3.8-flash",
+        "output": "JSON mode",
+        "faithfulness": 0.9,
+        "completeness": 0.615,
+        "judged_twice_mean_difference": {
+          "faithfulness": 0.062,
+          "completeness": 0.068
+        },
+        "judged_twice_max_difference_faithfulness": 0.25,
+        "planted_errors_flagged": "24 of 24",
+        "faithfulness_change_with_planted_errors": -0.13,
+        "answers_scored_lower_with_planted_errors": "11 of 12",
+        "completeness_change_when_cut": -0.33,
+        "answers_scored_lower_when_cut": "10 of 12",
+        "bad_json": "0",
+        "usd": null,
+        "seconds": 181
+      }
+    ]
+  },
+  "live_backup": {
+    "method": "claude-haiku-5-5 answered the 12 golden questions once from the saved contexts, streamed, with the live prompt; scored by claude-haiku-5-5",
+    "limits": "The judge is the same model. One ask per question.",
+    "faithfulness": 0.955,
+    "completeness": 0.583,
+    "median_seconds": 7.5,
+    "max_seconds": 11.9,
+    "median_seconds_to_first_word": 3.1,
+    "usd_per_1000_answers": 1.8,
+    "failures": 0
+  },
+  "categoriser": {
+    "method": "the 454 December documents the rules do not place, filed again with the refresh's own prompt and re-ask",
+    "compared_with": "the published December categories (gemini-3.5-flash-lite)",
+    "limits": "Agreement with December is not accuracy: nobody has checked either by hand.",
+    "runs": [
+      {
+        "model": "gpt-6-luna",
+        "agree": "365 of 454",
+        "general_share_of_corpus": 0.0612,
+        "december_general_share": 0.0402,
+        "core_concepts": "39 to 19",
+        "usd": 0.09,
+        "usd_per_call": 0.00018
+      },
+      {
+        "model": "claude-haiku-5-5",
+        "agree": "344 of 454",
+        "general_share_of_corpus": 0.0459,
+        "december_general_share": 0.0402,
+        "core_concepts": "39 to 19",
+        "usd": 0.121,
+        "usd_per_call": 0.00024
+      }
+    ]
+  },
+  "golden_health": {
+    "method": "claude-haiku-5-5 on the 12 golden questions, two rounds: the same page (must say YES), another docs page (must say NO), one code name of the answer renamed on the page (must say NO; 10 questions, one call of 20 not made)",
+    "limits": "The renamed names were picked by a script; some hardly matter to the answer. Gemini's trial was a separate one, on 24 Dec.",
+    "same_page_yes": "21 of 24",
+    "other_page_no": "24 of 24",
+    "renamed_no": "11 of 19",
+    "gemini_trial": {
+      "same_page_yes": "12 of 12",
+      "other_page_no": "12 of 12",
+      "renamed_no": "9 of 10"
+    },
+    "usd_per_character": 4e-08
+  }
+}

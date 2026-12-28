@@ -1,4 +1,4 @@
-"""The decomposed LLM judge (Gemini), in three versions of the same rubric.
+"""The decomposed LLM judge, in three versions of the same rubric.
 
 The same answer and retrieval quality question is asked three ways so the evolution of the measurement
 instrument stays visible, with score deltas on the same questions:
@@ -15,7 +15,7 @@ instrument stays visible, with score deltas on the same questions:
                    precision (Average Precision over the top k) and claim-based contextual recall.
 
 Faithfulness and completeness are normalised to [0, 1] in every version, so v1, v2 and v3 are directly
-comparable. The judge model is the ``judge_model`` setting (``JUDGE_MODEL``); every result records it.
+comparable. Each prompt goes out with a JSON Schema for its reply (``SCHEMAS``). The judge model is the ``judge_model`` setting (``JUDGE_MODEL``); every result records it.
 """
 
 from __future__ import annotations
@@ -31,15 +31,41 @@ from . import eval_common as ec
 
 PAUSE = 2.0
 
-# The model call is threaded through every judge function, so tests drive the same rubric with a fake.
-CallFn = Callable[[str], Any]
+# The model call is threaded through every judge function, so tests drive the same rubric with a fake. It gets the
+# prompt and the JSON Schema its reply must follow.
+CallFn = Callable[[str, dict[str, Any]], Any]
+
+
+def _object(**properties: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "object", "properties": properties, "required": list(properties), "additionalProperties": False,
+    }
+
+
+def _array(items: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "array", "items": items}
+
+
+_TEXT, _INT, _BOOL = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
+_VERDICT = {"type": "string", "enum": ["supported", "unsupported"]}
+# The reply shapes the prompts ask for, by prompt. claims, verifications, criteria and checks are the ones the judge
+# was tested with on 28 Dec 2026 (evaluations/eval_results/judge_comparison.json).
+SCHEMAS: dict[str, dict[str, Any]] = {
+    "holistic": _object(faithfulness=_INT, completeness=_INT, overall=_INT, reasoning=_TEXT),
+    "claims": _object(claims=_array(_TEXT)),
+    "verifications": _object(verifications=_array(_object(claim_num=_INT, verdict=_VERDICT, quote=_TEXT))),
+    "criteria": _object(criteria=_array(_TEXT)),
+    "checks": _object(checks=_array(_object(criterion_num=_INT, satisfied=_BOOL))),
+    "contexts": _object(contexts=_array(_object(rank=_INT, relevant=_BOOL, context_quote=_TEXT, answer_quote=_TEXT))),
+    "attributions": _object(attributions=_array(_object(claim_num=_INT, attributed=_BOOL, context_rank=_INT))),
+}
 
 
 def _as_list(resp: Any, key: str) -> list[Any]:
     """Extract a list from a judge response that may be ``{key: [...]}`` or a bare ``[...]``.
 
-    Gemini's JSON mode occasionally returns a top-level array instead of the requested object; tolerate both
-    so one stray response does not abort a run.
+    A judge without a schema can return a top-level array instead of the requested object; tolerate both so one
+    stray response does not abort a run.
     """
     if isinstance(resp, dict):
         val = resp.get(key, [])
@@ -52,7 +78,7 @@ def _as_list(resp: Any, key: str) -> list[Any]:
 def _resolve(call: CallFn | None, judge_model: str | None) -> tuple[CallFn, str]:
     """The judge model (the setting unless given) and the call that asks it."""
     model = judge_model or get_settings().judge_model
-    return call or (lambda prompt: ec.call_gemini_json(prompt, model)), model
+    return call or (lambda prompt, schema: ec.call_judge_json(prompt, model, schema)), model
 
 
 # -- Prompt builders ---------------------------------------------------------
@@ -193,7 +219,7 @@ def judge_answer(
 ) -> dict[str, Any]:
     call, model = _resolve(call, judge_model)
     if version == "v1":
-        out = call(prompt_holistic(question, answer, reference, contexts))
+        out = call(prompt_holistic(question, answer, reference, contexts), SCHEMAS["holistic"])
         f = float(out.get("faithfulness", 0)) / 5.0
         c = float(out.get("completeness", 0)) / 5.0
         return {
@@ -205,20 +231,20 @@ def judge_answer(
 
     calibrated = version == "v3"
     # faithfulness via claim extraction + verification
-    claims = _as_list(call(prompt_extract_claims(answer, calibrated)), "claims")
+    claims = _as_list(call(prompt_extract_claims(answer, calibrated), SCHEMAS["claims"]), "claims")
     time.sleep(PAUSE)
     if claims:
-        verifs = _as_list(call(prompt_verify_claims(claims, contexts, calibrated)), "verifications")
+        verifs = _as_list(call(prompt_verify_claims(claims, contexts, calibrated), SCHEMAS["verifications"]), "verifications")
         supported = sum(1 for v in verifs if str(v.get("verdict", "")).lower() == "supported")
         faithfulness = supported / len(claims)
     else:
         verifs, supported, faithfulness = [], 0, 0.0
     time.sleep(PAUSE)
     # completeness via reference criteria
-    criteria = _as_list(call(prompt_extract_criteria(reference)), "criteria")
+    criteria = _as_list(call(prompt_extract_criteria(reference), SCHEMAS["criteria"]), "criteria")
     time.sleep(PAUSE)
     if criteria:
-        checks = _as_list(call(prompt_check_criteria(criteria, answer)), "checks")
+        checks = _as_list(call(prompt_check_criteria(criteria, answer), SCHEMAS["checks"]), "checks")
         satisfied = sum(1 for c in checks if c.get("satisfied"))
         completeness = satisfied / len(criteria)
     else:
@@ -250,7 +276,7 @@ def judge_retrieval(
 ) -> dict[str, Any]:
     """Contextual precision (Average Precision) + claim-based recall (v3 only)."""
     call, model = _resolve(call, judge_model)
-    prec = _as_list(call(prompt_retrieval_precision(question, reference, contexts)), "contexts")
+    prec = _as_list(call(prompt_retrieval_precision(question, reference, contexts), SCHEMAS["contexts"]), "contexts")
     time.sleep(PAUSE)
     # Average Precision over the ranked list
     flags = []
@@ -264,10 +290,10 @@ def judge_retrieval(
             ap += hits / (i + 1)
     contextual_precision_ap = ap / hits if hits else 0.0
 
-    ref_claims = _as_list(call(prompt_extract_criteria(reference)), "criteria")
+    ref_claims = _as_list(call(prompt_extract_criteria(reference), SCHEMAS["criteria"]), "criteria")
     time.sleep(PAUSE)
     if ref_claims:
-        attribs = _as_list(call(prompt_retrieval_recall(ref_claims, contexts)), "attributions")
+        attribs = _as_list(call(prompt_retrieval_recall(ref_claims, contexts), SCHEMAS["attributions"]), "attributions")
         attributed = sum(1 for a in attribs if a.get("attributed"))
         contextual_recall = attributed / len(ref_claims)
     else:

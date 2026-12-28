@@ -14,13 +14,12 @@ import sys
 import _bootstrap  # noqa: F401  (sys.path side effect)
 
 from app.config import get_settings
-from app.llm import is_openai
+from app.llm import key_for, key_name
 
 # (field, human label) — required for the app to actually run.
 REQUIRED = [
     ("qdrant_url", "Qdrant Cloud URL"),
     ("qdrant_api_key", "Qdrant API key"),
-    ("google_api_key", "Google Gemini API key"),
     ("voyage_api_key", "Voyage API key"),
     ("redis_host", "Redis Cloud host"),
     ("redis_password", "Redis Cloud password"),
@@ -31,7 +30,7 @@ REQUIRED = [
 def _looks_unset(value: object) -> bool:
     """True for empty values and .env.example placeholders.
 
-    Placeholders come in several shapes — "your_google_api_key_here",
+    Placeholders come in several shapes — "your_openai_api_key_here",
     "your-db.cloud.redislabs.com", "https://your-cluster-url..." — so match
     "your" anywhere in the value rather than guessing per-format prefixes.
     Real cluster hosts/keys are random identifiers and never contain it.
@@ -48,10 +47,11 @@ def main() -> int:
     settings = get_settings()
     ok = True
 
-    # The Google key stays required: the backup model uses it.
-    openai = [("openai_api_key", "OpenAI API key")] if is_openai(settings.llm_model) else []
-    for field, label in REQUIRED + openai:
-        value = getattr(settings, field)
+    checks = [(field, label, getattr(settings, field)) for field, label in REQUIRED]
+    # The main model and its backup each need their own company's key.
+    models = dict.fromkeys((settings.llm_model, settings.llm_fallback_model))
+    checks += [("model_key", key_name(model), key_for(model, settings)) for model in models]
+    for field, label, value in checks:
         # redis_host defaulting to "localhost" is fine for the local redis-test
         # container, but for the real run we want a cloud host — warn, don't fail.
         if field == "redis_host" and str(value).strip().lower() == "localhost":

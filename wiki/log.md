@@ -5,6 +5,16 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-28 — Gemini removed; Claude is the backup and the judge (branch `feat/drop-gemini`)
+
+- **Founder:** "i think we should phase out gemini and move to open ai we still have four days befroe the first job runs"; "Claude as the backup"; "use claude as judge"; "Yes, if a rehearsal passes (Recommended)".
+- **Code:** `app/llm.py` knows OpenAI and Claude only; new defaults; the categoriser is `gpt-6-luna`; the judge and golden-health use `claude-haiku-5-5`, the judge with a JSON schema; preflight has reason codes per company; the Google packages and `GOOGLE_API_KEY` are gone.
+- **Found by a real call, not by the tests:** `anthropic-haystack` 5.17.0 fails on every request with the `anthropic` SDK 2.x, so `anthropic` is held below 2, and a test now sends a request as far as the network.
+- **Measured** (`evaluations/eval_results/judge_comparison.json`): the judge test, the backup, the categoriser against December, golden-health, and all prices. A normal refresh costs about $0.50 (Gemini: $6.40 from January).
+- **Changed pages** (rule 8): [[corpus-refresh]] (preflight codes, secrets, costs), [[component-architecture]], [[overview]], [[onboarding]], [[testing-strategy]], [[uptime-check]], [[feature-coverage]], [[dependency-updates]].
+
+---
+
 ## 2026-12-28 — Docs caught up with the live site
 
 - **Founder:** "do we need to update docs we have done a lot in to elevate this fastpilot".

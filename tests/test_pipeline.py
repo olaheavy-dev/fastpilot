@@ -139,7 +139,7 @@ def test_build_degrades_without_credentials():
 
     p = ProductionRAGPipeline.__new__(ProductionRAGPipeline)
     p._settings = SimpleNamespace(
-        qdrant_url="", qdrant_api_key="", voyage_api_key="", google_api_key="", llm_model="gemini-3.8-flash"
+        qdrant_url="", qdrant_api_key="", voyage_api_key="", openai_api_key="", llm_model="gpt-6-luna"
     )
     p.ready = True
     p._build()  # missing creds → logs which are absent, marks not-ready, no exception
@@ -310,21 +310,21 @@ def test_build_names_the_key_of_the_chosen_model(caplog):
 
     p = ProductionRAGPipeline.__new__(ProductionRAGPipeline)
     p._settings = SimpleNamespace(
-        qdrant_url="u", qdrant_api_key="k", voyage_api_key="k", google_api_key="k", openai_api_key="",
+        qdrant_url="u", qdrant_api_key="k", voyage_api_key="k", anthropic_api_key="k", openai_api_key="",
         llm_model="gpt-6-luna",
     )
     p._build()
     assert p.ready is False
-    assert "OPENAI_API_KEY" in caplog.text and "GOOGLE_API_KEY" not in caplog.text
+    assert "OPENAI_API_KEY" in caplog.text and "ANTHROPIC_API_KEY" not in caplog.text
 
 
 def test_a_backup_without_its_key_is_left_out(caplog):
     from types import SimpleNamespace
 
     p = ProductionRAGPipeline.__new__(ProductionRAGPipeline)
-    p._settings = SimpleNamespace(google_api_key="", openai_api_key="k", llm_fallback_model="gemini-3.5-flash-lite")
+    p._settings = SimpleNamespace(anthropic_api_key="", openai_api_key="k", llm_fallback_model="claude-haiku-5-5")
     assert p._build_fallback() is None
-    assert "GOOGLE_API_KEY" in caplog.text
+    assert "ANTHROPIC_API_KEY" in caplog.text
 
 
 # --- any failure of the main model goes to the backup, which is another company's (28 Dec 2026, #161) ---
@@ -380,3 +380,52 @@ async def test_generate_stream_reports_the_error_when_the_backup_fails_too():
     await queue.task
     assert "backup down" in str(queue.stream_error)
     assert await queue.get() is None  # one sentinel, so the reader never hangs
+
+
+# --- a model that declines (Claude's stop reason "refusal"; 28 Dec 2026) ---
+def _declined(text):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(text=text, meta={"finish_reason": "content_filter"})
+
+
+class _Declines:
+    """Answers with a refusal, after streaming ``said`` first."""
+
+    def __init__(self, said=""):
+        self.said = said
+
+    def run(self, messages=None, **_kw):
+        return {"replies": [_declined(self.said)]}
+
+    async def run_async(self, messages=None, streaming_callback=None, **_kw):
+        if self.said:
+            await streaming_callback(_Chunk(self.said))
+        return {"replies": [_declined(self.said)]}
+
+
+async def test_a_declined_answer_goes_to_the_backup():
+    assert await _pipeline(_Declines("I started")).generate("q", [], []) == "fallback answer"
+    queue = await _pipeline(_Declines()).generate_stream("q", [], [])
+    await queue.task
+    assert (queue.full_answer, queue.fallback_used) == ("fallback answer", True)
+
+
+async def test_an_answer_declined_halfway_is_reported_not_kept():
+    queue = await _pipeline(_Declines("I started")).generate_stream("q", [], [])
+    await queue.task
+    assert queue.full_answer == "" and "declined" in str(queue.stream_error)
+
+
+def test_the_real_pair_is_built_from_the_defaults(monkeypatch):
+    """The default backup is Claude, built from its own key."""
+    from types import SimpleNamespace
+
+    from app.config import Settings
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
+    defaults = Settings.model_fields
+    assert defaults["llm_model"].default.startswith("gpt-")
+    p = ProductionRAGPipeline.__new__(ProductionRAGPipeline)
+    p._settings = SimpleNamespace(anthropic_api_key="a-key", llm_fallback_model=defaults["llm_fallback_model"].default)
+    assert type(p._build_fallback()).__name__ == "AnthropicChatGenerator"

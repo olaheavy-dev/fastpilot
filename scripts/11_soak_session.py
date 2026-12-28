@@ -2,7 +2,7 @@
 
 Mixed traffic — distinct queries, follow-ups (rewrite), repeat queries in fresh
 sessions (cache hits), an injection (guard refusal), and 2 agent runs — driven
-in-process against the REAL pipeline (live Gemini/Qdrant/Voyage/Redis). Asserts:
+in-process against the REAL pipeline (live model/Qdrant/Voyage/Redis). Asserts:
   - zero 5xx across every call (guard refusals and backend hiccups degrade, never 500),
   - /metrics reconciles: request_count == the number of *scored* /query calls
     (refusals don't count — they never reach _finalize_turn), latency + cache stats sane.

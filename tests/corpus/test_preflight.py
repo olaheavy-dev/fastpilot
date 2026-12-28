@@ -5,12 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-import httpx
 import pytest
-from google.genai import errors
 from voyageai.error import AuthenticationError, RateLimitError
 
-from app.config import get_settings
+from app.config import Settings, get_settings
 from corpus import categorise, manifest, preflight, refresh
 from corpus.budget import Budget, BudgetExceeded
 from corpus.config import RefreshConfig
@@ -19,27 +17,29 @@ from corpus.manifest import STAGES, Manifest
 from corpus.stages import build as build_stage
 from corpus.stages import check_changes
 from evaluations.instruments import eval_common
+from tests.conftest import api_error
 
 SECRET = "SECRET-IN-AN-ERROR"
 
 
 class World:
-    """Fakes for Gemini, Voyage and FastEmbed; set an ``*_error`` to make one fail."""
+    """Fakes for OpenAI, Claude, Voyage and FastEmbed; set an ``*_error`` to make one fail."""
 
     def __init__(self) -> None:
         self.asked: list[str] = []
         self.voyage: list[tuple] = []
-        self.gemini_error: Exception | None = None
+        self.openai_error: Exception | None = None
+        self.claude_error: Exception | None = None
         self.embed_error: Exception | None = None
         self.rerank_error: Exception | None = None
         self.bm25_error: Exception | None = None
         self.loaded: list[str] = []
 
-    def gemini_call(self, model: str):
+    def model_call(self, model: str):
         def call(prompt: str) -> str:
             self.asked.append(model)
-            if self.gemini_error:
-                raise self.gemini_error
+            if error := self.claude_error if model.startswith("claude-") else self.openai_error:
+                raise error
             return ""  # any answer will do, an empty one too
 
         return call
@@ -71,11 +71,15 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
                 raise w.bm25_error
             w.loaded.append(self.model)
 
-    monkeypatch.setattr(categorise, "gemini_call", w.gemini_call)
+    monkeypatch.setattr(categorise, "model_call", w.model_call)
     monkeypatch.setattr(categorise.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(eval_common, "voyage_client", lambda key: w)
     monkeypatch.setattr(fastembed, "FastembedSparseDocumentEmbedder", Bm25)
-    settings = get_settings().model_copy(update={"google_api_key": "g-key", "voyage_api_key": "v-key"})
+    keys = {"openai_api_key": "o-key", "anthropic_api_key": "a-key", "voyage_api_key": "v-key"}
+    # The code's own model names: a developer's .env may still name another one.
+    names = ("llm_model", "llm_fallback_model", "categoriser_model", "judge_model")
+    defaults = {name: Settings.model_fields[name].default for name in names}
+    settings = get_settings().model_copy(update=keys | defaults)
     monkeypatch.setattr(preflight, "get_settings", lambda: settings)
     return w
 
@@ -85,19 +89,8 @@ def budget(tmp_path: Path) -> Budget:
     return Budget(RefreshConfig(work_dir=tmp_path, run_id="run-1"))
 
 
-def _gemini(code: int, reason: str = "OTHER") -> errors.APIError:
-    details = [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": reason}]
-    return errors.APIError(code, {"error": {"code": code, "message": SECRET, "status": "X", "details": details}})
-
-
-def test_an_invalid_gemini_key(world: World, budget: Budget):
-    """The shape Google really sends for a made-up key (tried 26 Dec 2026)."""
-    world.gemini_error = _gemini(400, "API_KEY_INVALID")
-    assert preflight.problems(budget) == ["gemini-key-bad"]
-
-
 def test_every_model_and_file_is_tried_once_and_charged(world: World, budget: Budget):
-    s = get_settings()
+    s = preflight.get_settings()
     assert preflight.problems(budget) == []
     models = {s.categoriser_model, s.llm_model, s.llm_fallback_model, s.judge_model}
     assert sorted(world.asked) == sorted(models)
@@ -108,30 +101,50 @@ def test_every_model_and_file_is_tried_once_and_charged(world: World, budget: Bu
     assert world.loaded == [s.sparse_model]
     spent = budget.spent()
     assert spent["model_calls"] == len(models) and spent["embed_tokens"] == 3
-    assert 0 < spent["usd"] <= 0.02
+    assert 0 < spent["usd"] <= 0.01
+
+
+COMMON = [
+    (401, "key-bad", 1),
+    (403, "key-bad", 1),
+    (402, "credit-or-limit", 1),
+    (429, "credit-or-limit", 4),  # asked again first: it may be a per-minute limit
+    (404, "check-failed", 1),
+    (503, "check-failed", 4),
+]
 
 
 @pytest.mark.parametrize(
-    ("code", "reason", "asks"),
+    ("company", "code", "reason", "asks"),
     [
-        (400, "gemini-check-failed", 1),  # a refused request, not a refused key
-        (401, "gemini-key-bad", 1),
-        (403, "gemini-key-bad", 1),
-        (402, "gemini-credit-or-limit", 1),
-        (429, "gemini-credit-or-limit", 4),  # asked again first: it may be a per-minute limit
-        (404, "gemini-check-failed", 1),
-        (503, "gemini-check-failed", 4),
+        *[(company, *case) for company in ("openai", "claude") for case in COMMON],
+        ("openai", 400, "check-failed", 1),
+        # Anthropic answers 400 when a spend limit the founder set is reached; nothing else is wrong with "Reply OK".
+        ("claude", 400, "credit-or-limit", 1),
+        ("claude", 529, "check-failed", 4),
     ],
 )
-def test_gemini_errors(world: World, budget: Budget, code: int, reason: str, asks: int):
-    world.gemini_error = _gemini(code)
-    assert preflight.problems(budget) == [reason]
-    assert len(world.asked) == asks and budget.spent()["model_calls"] == asks
+def test_model_errors(world: World, budget: Budget, company: str, code: int, reason: str, asks: int):
+    setattr(world, f"{company}_error", api_error(code, company))
+    assert preflight.problems(budget) == [f"{company}-{reason}"]
+    failed = [m for m in world.asked if m.startswith("claude-") == (company == "claude")]
+    assert len(failed) == asks and budget.spent()["model_calls"] == len(world.asked) == asks + 1
 
 
-def test_a_gemini_network_error_has_its_own_code(world: World, budget: Budget):
-    world.gemini_error = httpx.ConnectError(SECRET)
-    assert preflight.problems(budget) == ["gemini-check-failed"]
+@pytest.mark.parametrize("company", ["openai", "claude"])
+def test_any_other_error_has_its_companys_own_code(world: World, budget: Budget, company: str):
+    setattr(world, f"{company}_error", OSError(SECRET))
+    assert preflight.problems(budget) == [f"{company}-check-failed"]
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [{"llm_model": "gemini-3.8-flash"}, {"llm_fallback_model": "typo"}, {"judge_model": "gpt-6-luna"}],
+)
+def test_a_model_the_refresh_cannot_use_stops_it_before_any_spend(world: World, budget: Budget, monkeypatch, changed):
+    settings = preflight.get_settings().model_copy(update=changed)
+    monkeypatch.setattr(preflight, "get_settings", lambda: settings)
+    assert "model-name-unknown" in preflight.problems(budget)
 
 
 @pytest.mark.parametrize("step", ["embed_error", "rerank_error"])
@@ -150,16 +163,20 @@ def test_voyage_errors(world: World, budget: Budget, step: str, error: Exception
 
 @pytest.mark.parametrize("key", ["", " ", "key\n", " key", "k ey", "k\u2011ey"])
 def test_a_badly_pasted_key_is_refused_without_a_request(world: World, budget: Budget, monkeypatch, key: str):
-    settings = get_settings().model_copy(update={"google_api_key": key, "voyage_api_key": key})
+    names = ("openai_api_key", "anthropic_api_key", "voyage_api_key")
+    settings = preflight.get_settings().model_copy(update=dict.fromkeys(names, key))
     monkeypatch.setattr(preflight, "get_settings", lambda: settings)
-    assert preflight.problems(budget) == ["gemini-key-bad", "voyage-key-bad"]
+    assert preflight.problems(budget) == ["openai-key-bad", "claude-key-bad", "voyage-key-bad"]
     assert world.asked == [] and world.voyage == []
 
 
 def test_one_run_names_every_problem(world: World, budget: Budget):
-    world.gemini_error, world.embed_error = _gemini(402), AuthenticationError(SECRET)
+    world.openai_error, world.embed_error = api_error(402), AuthenticationError(SECRET)
+    world.claude_error = api_error(401, "claude")
     world.bm25_error = OSError(SECRET)
-    assert preflight.problems(budget) == ["gemini-credit-or-limit", "voyage-key-bad", "bm25-files-failed"]
+    assert preflight.problems(budget) == [
+        "openai-credit-or-limit", "claude-key-bad", "voyage-key-bad", "bm25-files-failed",
+    ]
 
 
 def test_a_crossed_spend_limit_is_still_a_budget_failure(world: World, tmp_path: Path):
@@ -177,26 +194,26 @@ def test_the_build_stage_stops_before_the_categoriser(world: World, tmp_path: Pa
     cfg = RefreshConfig(work_dir=tmp_path, run_id="run-1")
     for name in STAGES[: STAGES.index("build")]:
         manifest.write(Manifest(name, cfg.run_id, "ok"), tmp_path)
-    world.gemini_error, world.bm25_error = _gemini(402), OSError(SECRET)
+    world.claude_error, world.bm25_error = api_error(402, "claude"), OSError(SECRET)
 
     found = refresh._run_stage("build", refresh.StageContext(cfg=cfg, budget=Budget(cfg)))
 
     assert found.status == "failed" and found.details["reason"] == "preflight"
-    assert found.details["reasons"] == ["gemini-credit-or-limit", "bm25-files-failed"]
-    assert found.details["spent"]["model_calls"] == 1
+    assert found.details["reasons"] == ["claude-credit-or-limit", "bm25-files-failed"]
+    assert found.details["spent"]["model_calls"] == 2
     body = failure_body(
         stage="build", reasons=["preflight", *found.details["reasons"]], error_type=None, run_id="1-1", repo="o/r",
         stages=STAGES,
     )
-    assert "- gemini-credit-or-limit\n- bm25-files-failed" in body and "unknown" not in body
+    assert "- claude-credit-or-limit\n- bm25-files-failed" in body and "unknown" not in body
     out = capsys.readouterr()
-    assert "preflight: gemini-credit-or-limit, bm25-files-failed" in out.err
+    assert "preflight: claude-credit-or-limit, bm25-files-failed" in out.err
     assert SECRET not in out.out + out.err + str(found.details)
 
 
 def test_every_code_is_known_to_the_failure_issue():
     codes = {
-        "preflight", "gemini-key-bad", "gemini-credit-or-limit", "gemini-check-failed", "voyage-key-bad",
-        "voyage-limit", "voyage-check-failed", "bm25-files-failed",
+        "preflight", "model-name-unknown", "voyage-key-bad", "voyage-limit", "voyage-check-failed", "bm25-files-failed",
+        *(f"{c}-{r}" for c in ("openai", "claude") for r in ("key-bad", "credit-or-limit", "check-failed")),
     }
     assert codes <= KNOWN_REASONS

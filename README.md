@@ -74,8 +74,8 @@ can still use the runner's CPU and memory, within its limits. Chat, Agent and Pl
 rate limits per visitor address (see [`DEPLOY.md`](DEPLOY.md)). Every production service is an explicit **add / skip decision**,
 documented in [`docs/production-decisions.md`](docs/production-decisions.md).
 
-**Tech:** FastAPI · Streamlit · Qdrant · Voyage AI (voyage-4-lite + rerank-2.5) · OpenAI or Gemini
-for answers (one setting; Gemini as backup) · Redis 8 (search) · Opik/Comet · Docker (self-hosted VPS) · `uv`.
+**Tech:** FastAPI · Streamlit · Qdrant · Voyage AI (voyage-4-lite + rerank-2.5) · OpenAI
+for answers, Claude as backup and judge · Redis 8 (search) · Opik/Comet · Docker (self-hosted VPS) · `uv`.
 
 ---
 
@@ -99,7 +99,7 @@ flowchart LR
   corpus and compares it with the last version on the same questions. Only a version that passes is published, and the server installs it within a day. The
   first refreshed corpus went live on 25 December 2026; the first scheduled run is on 2 January 2027.
   → [`wiki/corpus-refresh.md`](wiki/corpus-refresh.md)
-- **A backup model from another company.** OpenAI answers. If it fails before the first word, Gemini answers
+- **A backup model from another company.** OpenAI answers. If it fails before the first word, Claude answers
   instead. This came from a real failure: on 26 December 2026 the main and the backup model shared one
   account, its credit ran out, and both stopped.
 - **Checks that ask, not only ping.** On that day the site was up while every new answer failed. A browser now
@@ -193,8 +193,8 @@ cd frontend && uv run streamlit run app.py
 |---|---|---|
 | Qdrant | `QDRANT_URL`, `QDRANT_API_KEY` | self-hosted (production: `deploy/`), or https://cloud.qdrant.io |
 | Voyage AI | `VOYAGE_API_KEY` | https://dash.voyageai.com |
-| Google Gemini (the default model) | `GOOGLE_API_KEY` | https://aistudio.google.com/apikey |
-| OpenAI (optional: only with `LLM_MODEL=gpt-6-luna`) | `OPENAI_API_KEY` | https://platform.openai.com/api-keys |
+| OpenAI (writes the answers) | `OPENAI_API_KEY` | https://platform.openai.com/api-keys |
+| Anthropic Claude (backup model and judge) | `ANTHROPIC_API_KEY` | https://platform.claude.com/settings/keys |
 | Redis (with search) | `REDIS_HOST/PORT/PASSWORD/SSL` | Redis 8 self-hosted (production: `deploy/`), or https://redis.io/cloud with "Search & Query" |
 | Opik | `OPIK_API_KEY`, `OPIK_WORKSPACE` | https://www.comet.com → Opik |
 

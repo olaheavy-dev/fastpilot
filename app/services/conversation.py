@@ -6,8 +6,8 @@ skipping the call entirely on the first turn (no history = no rewrite).
 
 Graceful degradation (D4 / AC1.5): if Redis is unreachable the service keeps
 working from a per-process in-memory dict — memory survives within the process,
-``is_healthy`` reports False, and nothing 5xxes. The rewriter is built only when a
-Google key is present; without it, follow-ups pass through unrewritten.
+``is_healthy`` reports False, and nothing 5xxes. The rewriter is built only when
+the main model's key is present; without it, follow-ups pass through unrewritten.
 """
 
 from __future__ import annotations

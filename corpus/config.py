@@ -54,14 +54,16 @@ class RefreshConfig:
     # calls + about 12 x 4 judge calls; about 50 Agent). With 3 asks (#109, 8 Dec 2026) a scoring is about
     # 3 x 72 + 50 = 266, so the worst case is 483 + 4 x 266 = 1,547; the limit leaves about 150 calls for judge
     # retries and golden-health's judge (about 1 call per judged question). Re-measure on the first Part 3 run.
-    max_model_calls: int = 1700  # Gemini calls (categoriser, answers, judge)
-    # Planned worst case at the charged prices (measured 26 Dec 2026, at the January 2027 price). One 3-ask scoring:
-    # 36 answers x $0.022 + 144 judge calls x $0.012 + 10 Agent tasks x $0.066 = $3.18. Four scorings $12.72, 150 judge
-    # retries $1.80, 483 categoriser calls $0.19 and golden-health about $0.55 (1,000,000 characters) = $15.26.
-    # Not in it: answers or Agent tasks asked twice, and golden-health or categoriser retries. This limit and
-    # max_model_calls stop a run that goes beyond it.
-    # A normal refresh (two scorings) really costs about $6.40. Founder, 26 Dec 2026: "$16 (Recommended)".
-    max_spend_usd: float = 16.00  # Gemini
+    max_model_calls: int = 1700  # model calls (categoriser, answers, judge)
+    # Planned worst case at the charged prices (measured 28 Dec 2026: gpt-6-luna answers, claude-haiku-5-5 judges).
+    # One 3-ask scoring: 36 answers x $0.0013 + 144 judge calls x $0.001 + 10 Agent tasks x $0.0035 = $0.23.
+    # Four scorings $0.90, 150 judge retries $0.15, 483 categoriser calls $0.10, golden-health $0.10 (1,000,000
+    # characters) = $1.25. Not in it: answers or Agent tasks asked twice, and golden-health or categoriser retries.
+    # A normal refresh (two scorings) costs about $0.50.
+    # The limit is still the founder's choice from the Gemini prices (26 Dec 2026: "$16 (Recommended)", worst case
+    # $15.26 then). It is now far above the need; max_model_calls stops a runaway run first. Lowering it is the
+    # founder's decision.
+    max_spend_usd: float = 16.00  # all model calls
     # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so
     # two passes are about 3.85M.
     max_embed_tokens: int = 4_500_000  # Voyage

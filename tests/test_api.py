@@ -121,7 +121,7 @@ async def test_stream_error_terminates_with_done():
         async def generate_stream(self, query, contexts, prompt_messages):
             q: asyncio.Queue = asyncio.Queue()
             q.full_answer = ""
-            q.stream_error = RuntimeError("gemini exploded")
+            q.stream_error = RuntimeError("model exploded")
             q.fallback_used = False
             q.put_nowait(None)
             return q
@@ -131,7 +131,7 @@ async def test_stream_error_terminates_with_done():
     names = [e for e, _ in events]
     assert "error" in names
     assert names[-1] == "done"
-    assert "gemini exploded" not in str(events)  # the provider's text stays in the log
+    assert "model exploded" not in str(events)  # the provider's text stays in the log
 
 
 # --- Guard / feedback / conversation / metrics ----------------------------
@@ -223,7 +223,7 @@ async def test_stream_cache_hit_replays_cached_answer(api_client):
 async def test_query_returns_503_on_generation_failure():
     class _GenBoom(FakePipeline):
         async def generate(self, query, contexts, prompt_messages):
-            raise RuntimeError("gemini upstream 500")
+            raise RuntimeError("model upstream 500")
 
     async with build_client(rag=_GenBoom()) as client:
         resp = await client.post("/query", json={"query": "How do I add a background task?"})
@@ -301,10 +301,10 @@ def test_confidence_meta_flags_weak_retrieval():
     assert _confidence_meta([])["low_confidence"] is True  # nothing retrieved at all
 
 
-def test_cost_estimate_uses_the_measured_price_per_gemini_call():
+def test_cost_estimate_of_a_claude_model_uses_the_higher_price():
     from app.main import _estimate_cost
 
-    assert _estimate_cost(2, "gemini-3.8-flash") == 0.0226  # two calls at $0.011 (26 Dec 2026), one embed, one rerank
+    assert _estimate_cost(2, "claude-haiku-5-5") == 0.0226  # two calls at $0.011, one embed, one rerank
 
 
 def test_cost_estimate_uses_lunas_measured_price():

@@ -39,7 +39,7 @@ Every sped-up part has a "Sped up" label on screen. The three explainer scenes a
 ## What has changed since the recording
 
 The video shows 28 November 2026. The live site now has a newer corpus (524 documents, 3,121 chunks, since 25 December) and
-answers with OpenAI's `gpt-6-luna`, with Gemini as the backup (since 28 December).
+answers with OpenAI's `gpt-6-luna`, with Claude as the backup (since 28 December; first Gemini).
 
 ## What is AI-generated
 

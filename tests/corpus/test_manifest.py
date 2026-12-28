@@ -135,7 +135,7 @@ def test_clear_from_deletes_this_and_later_manifests(tmp_path: Path):
 
 def test_planned_worst_case_refresh_fits_the_spend_limit(tmp_path):
     """Four scorings, 150 judge retries, every categoriser call and a long golden-health, at the charged prices
-    (measured 26 Dec 2026, at Google's January 2027 price). A price change that breaks this needs a new decision."""
+    (measured 28 Dec 2026). A price change that breaks this needs a new decision."""
     from corpus.stages import build, evaluate, golden_health
     from evaluations import run_agent, run_rag
 
@@ -145,4 +145,5 @@ def test_planned_worst_case_refresh_fits_the_spend_limit(tmp_path):
     scoring += len(evaluate.load_agent_tasks()) * run_agent.USD_PER_AGENT_TASK
     rest = 483 * build.USD_PER_CATEGORISER_CALL + 1_000_000 * golden_health.USD_PER_CHAR
     worst = 4 * scoring + 150 * run_rag.USD_PER_JUDGE_CALL + rest
-    assert 0.9 * cfg.max_spend_usd < worst < cfg.max_spend_usd
+    assert 1.2 < worst < 1.3  # corpus/config.py and wiki/corpus-refresh.md quote $1.25
+    assert worst < cfg.max_spend_usd

@@ -19,9 +19,8 @@ import requests
 from evaluations.run_rag import EvaluationContaminated
 
 AGENT_CALLS = 5  # an estimate per task: plan, write, up to two fixes, explain
-# Measured 26 Dec 2026 at the price from 1 Jan 2027: $0.0132 a call. Three calls ($0.039) when the first try works;
-# charged for all five.
-USD_PER_AGENT_TASK = 0.066
+# gpt-6-luna, measured 28 Dec 2026 over 10 tasks: $0.0007 a call, 3.2 calls a task ($0.0023). Charged for all five.
+USD_PER_AGENT_TASK = 0.0035
 STREAM_TIMEOUT_SECONDS = 300
 
 PostStream = Callable[[str, dict], Iterable[str]]

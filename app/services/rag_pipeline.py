@@ -28,7 +28,7 @@ from haystack import Document
 from haystack.dataclasses import ChatMessage
 
 from app.config import get_settings
-from app.llm import key_for, key_name, make_chat_generator
+from app.llm import key_for, key_name, make_chat_generator, reply_text
 from app.observability import track, update_current_span
 
 logger = logging.getLogger(__name__)
@@ -46,14 +46,6 @@ generation_fell_back: ContextVar[bool] = ContextVar("generation_fell_back", defa
 class RetrievalResult:
     contexts: list[Document]
     metadata: dict[str, Any] = field(default_factory=dict)
-
-
-def _reply_text(result: dict[str, Any]) -> str:
-    """The reply's text. A blocked or cut-off reply has none: a failure, not an answer."""
-    text = result["replies"][0].text
-    if not (text or "").strip():
-        raise RuntimeError("the model returned an empty answer")
-    return text
 
 
 def _is_overloaded(err: Exception) -> bool:
@@ -215,7 +207,7 @@ class ProductionRAGPipeline:
         for attempt in range(2):
             try:
                 result = await loop.run_in_executor(None, lambda: self.generator.run(messages=prompt_messages))
-                return _reply_text(result)
+                return reply_text(result)
             except Exception as exc:  # noqa: BLE001
                 original_error = exc
                 if not _is_overloaded(exc) or attempt == 1:
@@ -225,7 +217,7 @@ class ProductionRAGPipeline:
             raise RuntimeError(f"Generation failed and there is no backup model: {original_error}") from original_error
         try:
             result = await loop.run_in_executor(None, lambda: self.fallback_generator.run(messages=prompt_messages))
-            answer = _reply_text(result)
+            answer = reply_text(result)
             generation_fell_back.set(True)
             logger.warning("the backup model answered: %s", str(original_error)[:200])
             update_current_span(metadata={"fallback_used": True, "original_error": str(original_error)})
@@ -266,7 +258,7 @@ class ProductionRAGPipeline:
                 for attempt in range(2):
                     try:
                         result = await self.generator.run_async(messages=prompt_messages, streaming_callback=_callback)
-                        queue.full_answer = _reply_text(result)
+                        queue.full_answer = reply_text(result)
                         return
                     except Exception as exc:  # noqa: BLE001
                         original_error = exc
@@ -280,7 +272,7 @@ class ProductionRAGPipeline:
                 if self.fallback_generator is None:
                     raise RuntimeError(f"Generation failed and there is no backup model: {original_error}")
                 result = await self.fallback_generator.run_async(messages=prompt_messages, streaming_callback=_callback)
-                queue.full_answer = _reply_text(result)
+                queue.full_answer = reply_text(result)
                 queue.fallback_used = True
                 logger.warning("the backup model answered: %s", str(original_error)[:200])
                 queue.fallback_metadata = {"fallback_model": self.fallback_model, "original_error": str(original_error)}

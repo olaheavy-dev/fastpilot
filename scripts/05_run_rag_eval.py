@@ -2,7 +2,7 @@
 
 A thin wrapper over ``evaluations.run_rag`` (the same code the monthly corpus refresh runs against the published
 images). Start the backend first (``uv run uvicorn app.main:app`` or a container) and point this at it. Faithfulness
-is the v3 decomposed Gemini judge (the ``judge_model`` setting) and answer coverage the deterministic Voyage
+is the v3 decomposed Claude judge (the ``judge_model`` setting) and answer coverage the deterministic Voyage
 rerank metric, the instruments that produced the baseline. The reference answers are private: set
 ``FASTPILOT_GOLDEN_FULL`` to the full golden file. Gate (AC4.1): both >= 0.90. Writes
 ``evaluations/eval_results/production_parity.json``; exits non-zero below the gate.
@@ -38,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--asks", type=int, default=1, help="asks per question, averaged (the refresh uses 3)")
     parser.add_argument("--workers", type=int, default=1, help="asks scored at the same time (the refresh uses 4)")
     args = parser.parse_args(argv)
-    ec.load_environment(require=["GOOGLE_API_KEY", "VOYAGE_API_KEY"])
+    ec.load_environment(require=["ANTHROPIC_API_KEY", "VOYAGE_API_KEY"])
     gold = golden_set.load_with_env_full()
     golden_set.reference_answers(gold)  # stops here, clearly, without the full file
     settings = get_settings()

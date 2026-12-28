@@ -13,7 +13,7 @@ Two steps, rules first:
 
 Why: May's categories came from model-written summaries. May's thread labels match only 93 of 300 threads,
 and without May's exact-page lists the folder rules place only a part of the docs pages correctly
-(founder, 5 Dec 2026: "Rules + Gemini (Recommended)").
+(founder, 5 Dec 2026: "Rules + Gemini (Recommended)"; the model is OpenAI's since 28 Dec 2026).
 """
 
 from __future__ import annotations
@@ -308,18 +308,14 @@ def categorise_documents(
 
 
 RETRY_WAITS = (5.0, 20.0, 60.0)  # seconds before each new ask; 85 in all, so a per-minute limit can pass
-# The codes Google's own SDK asks again after (python-genai, ``_RETRY_HTTP_STATUS_CODES``).
-RETRY_CODES = frozenset({408, 429, 500, 502, 503, 504, 529})
-GEMINI_TIMEOUT_MS = 60_000  # one short answer takes a second or two
+RETRY_CODES = frozenset({408, 429, 500, 502, 503, 504, 529})  # 529: Anthropic's "overloaded"
+CALL_TIMEOUT_SECONDS = 60.0  # one short answer takes a second or two
 
 
 def _is_short_lived(error: Exception) -> bool:
-    import httpx
-    from google.genai import errors
+    from app.llm import is_connection_error, status_code
 
-    if isinstance(error, errors.APIError):
-        return error.code in RETRY_CODES
-    return isinstance(error, httpx.TransportError)
+    return status_code(error) in RETRY_CODES or is_connection_error(error)
 
 
 def with_retries(call: Callable[[str], str]) -> Callable[[str], str]:
@@ -339,27 +335,21 @@ def with_retries(call: Callable[[str], str]) -> Callable[[str], str]:
     return patient
 
 
-def gemini_call(model: str, api_key: str | None = None, *, timeout_ms: int = GEMINI_TIMEOUT_MS) -> Callable[[str], str]:
-    """A ``call`` that sends the prompt to a Gemini model at temperature 0 and returns its text.
+def model_call(model: str, *, timeout: float = CALL_TIMEOUT_SECONDS) -> Callable[[str], str]:
+    """A ``call`` that sends the prompt to ``model`` (OpenAI or Claude, by its name) and returns its text.
 
-    Each call is exactly one request (SDK retries off), so a caller that charges per call counts every request.
-    The key defaults to ``Settings.google_api_key`` (the ``GOOGLE_API_KEY`` setting). Not used in the
-    hermetic tests; the live tests cover it.
+    Each call is exactly one request: ``make_chat_generator`` switches the SDK's own retries off, and the build and
+    golden-health charge the budget once per call, before it is sent, so a hidden retry would be an uncounted request
+    (Codex round 3, PR #105). The timeout turns a stalled connection into an error that ``with_retries`` asks again
+    after. An empty or declined answer comes back as ``""``; every caller treats that as no answer.
     """
-    from google import genai
-    from google.genai import types
+    from haystack.dataclasses import ChatMessage
 
-    from app.config import get_settings
+    from app.llm import make_chat_generator
 
-    # One request per call, never an SDK retry inside it: the build and golden-health charge the budget once per
-    # call, before it is sent, so a hidden retry would be an uncounted request (Codex round 3, PR #105).
-    # The timeout turns a stalled connection into an error that ``with_retries`` asks again after.
-    single = types.HttpOptions(timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1))
-    client = genai.Client(api_key=api_key or get_settings().google_api_key, http_options=single)
-    config = types.GenerateContentConfig(temperature=0)
+    generator = make_chat_generator(model, timeout=timeout)
 
     def call(prompt: str) -> str:
-        response = client.models.generate_content(model=model, contents=prompt, config=config)
-        return response.text or ""
+        return generator.run(messages=[ChatMessage.from_user(prompt)])["replies"][0].text or ""
 
     return call

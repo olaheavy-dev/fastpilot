@@ -128,7 +128,7 @@ def test_secrets_are_step_scoped():
         REFRESH,
         {
             "golden": READ_KEYS,
-            "evaluate": READ_KEYS | {"GOOGLE_API_KEY", "VOYAGE_API_KEY", "GITHUB_TOKEN"},
+            "evaluate": READ_KEYS | {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "GITHUB_TOKEN"},
             "publish": WRITE_KEYS | {"GITHUB_TOKEN"},
             "report": WRITE_KEYS | {"GITHUB_TOKEN"},
         },

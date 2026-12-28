@@ -370,7 +370,8 @@ def test_gitingest_does_not_touch_this_process_or_print(tmp_path, small_clone, c
 
 
 def test_gitingest_gets_no_secret(monkeypatch):
-    for name in ("GITHUB_TOKEN", "GOOGLE_API_KEY", "VOYAGE_API_KEY", "R2_READ_SECRET_ACCESS_KEY", "ANYTHING_ELSE"):
+    names = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "R2_READ_SECRET_ACCESS_KEY", "ANYTHING_ELSE")
+    for name in ("GITHUB_TOKEN", *names):
         monkeypatch.setenv(name, "MARKER-SECRET")
     monkeypatch.setenv("PATH", "/bin")
     env = template._gitingest_env()

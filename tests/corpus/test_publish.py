@@ -908,14 +908,14 @@ def test_notice_says_why_probes_did_not_run(cfg):
 
 
 def test_publish_needs_no_model_key_and_builds_no_retriever(cfg, monkeypatch):
-    """I4: the probes moved to evaluate; publish holds no Voyage or Gemini key and asks no probe itself."""
+    """I4: the probes moved to evaluate; publish holds no Voyage or model key and asks no probe itself."""
     import inspect
 
     from corpus.refresh import StageContext
 
     assert "retrieve" not in inspect.signature(publish.run).parameters
     assert not hasattr(publish, "make_retriever") and not hasattr(publish, "_run_probes")
-    for name in ("VOYAGE_API_KEY", "GOOGLE_API_KEY"):
+    for name in ("VOYAGE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     store, session = make_store(version(1, BOOTSTRAP_TAG, bootstrap=True)), FakeSession()
     monkeypatch.setattr(publish, "open_write_store", lambda: store)

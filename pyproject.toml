@@ -18,8 +18,11 @@ dependencies = [
     "fastembed-haystack>=1.5.0",
     "voyage-embedders-haystack>=1.8.0",
     "voyageai>=0.3.0",
-    "google-genai-haystack>=2.1.1",
-    "google-genai>=1.31.0",
+    # Claude: the backup model and the evaluation judge (openai comes with haystack-ai). 6.x needs Haystack 3, and 5.17
+    # fails on every request with the anthropic SDK 2.x ("Cannot instantiate typing.Union", tried 28 Dec 2026).
+    # Approved 28 Dec 2026, see docs/production-decisions.md.
+    "anthropic-haystack>=5.17.0,<6",
+    "anthropic>=1.17.0,<2",
     "qdrant-client>=1.12.0",
     "redis[hiredis]>=5.0.0",
     "opik>=0.1.0",
@@ -72,7 +75,7 @@ pythonpath = [".", "frontend"]  # `import app` + `import api_client`
 addopts = "-m 'not integration and not live and not visual' --strict-markers"
 markers = [
     "integration: needs the local redis-stack test container (docker compose --profile test)",
-    "live: needs real Qdrant/Voyage/Gemini/Opik credentials",
+    "live: needs real Qdrant/Voyage/OpenAI/Anthropic/Opik credentials",
     "visual: Playwright browser screenshots (boots streamlit + stub backend; needs `playwright install chromium`)",
     "slow: long-running (e.g. executor timeout tests)",
 ]

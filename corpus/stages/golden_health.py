@@ -59,8 +59,10 @@ _PINNED_REASONS = {
 }
 
 
-JUDGE_TIMEOUT_MS = 180_000  # the prompt holds whole pages: about 200,000 characters for the longest
-USD_PER_CHAR = 5.5e-7  # measured 26 Dec 2026: $5.3e-7, thinking included, at the price from 1 Jan 2027
+JUDGE_TIMEOUT_SECONDS = 180.0  # the prompt holds whole pages: about 200,000 characters for the longest
+# claude-haiku-5-5, measured 28 Dec 2026 over 94 calls: $4e-8, thinking included; $7.8e-8 for a prompt of 840,000
+# characters, because a prompt above 100,000 tokens costs five times as much a token.
+USD_PER_CHAR = 1e-7
 
 
 def _problems(pinned: Iterable[dict[str, Any]]) -> dict[str, str]:
@@ -242,7 +244,7 @@ def live_judge(cfg: RefreshConfig, golden: Golden, budget: Budget) -> STILL_TRUE
     """The judge model (``JUDGE_MODEL``) over the built documents; loaded lazily, on the first judged question."""
     from app.config import get_settings
     from corpus import build as documents_build
-    from corpus.categorise import gemini_call
+    from corpus.categorise import model_call
 
     texts: dict[str, str] | None = None
 
@@ -253,7 +255,7 @@ def live_judge(cfg: RefreshConfig, golden: Golden, budget: Budget) -> STILL_TRUE
             texts = {str(d.meta["file_path"]): d.content or "" for d in docs}
         return texts.get(file_path)
 
-    return make_judge(golden, text_of, gemini_call(get_settings().judge_model, timeout_ms=JUDGE_TIMEOUT_MS), budget)
+    return make_judge(golden, text_of, model_call(get_settings().judge_model, timeout=JUDGE_TIMEOUT_SECONDS), budget)
 
 
 # --- the adapter ---

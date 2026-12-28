@@ -187,7 +187,7 @@ services:
 networks:
   fp_data:
     internal: true  # backend, Qdrant and Redis only; no way out to the internet
-  fp_app: {}  # backend and frontend; the backend needs outbound HTTPS to Gemini, Voyage and Opik
+  fp_app: {}  # backend and frontend; the backend needs outbound HTTPS to OpenAI, Anthropic, Voyage and Opik
   caddy_net:
     external: true  # the frontend only
 

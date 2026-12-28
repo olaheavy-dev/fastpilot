@@ -89,7 +89,7 @@ class _Chunk:
 
 
 class FakeChatGenerator:
-    """Stands in for GoogleGenAIChatGenerator. ``run`` returns ``text``; ``run_async``
+    """Stands in for a Haystack chat generator. ``run`` returns ``text``; ``run_async``
     replays it word-by-word through the streaming callback. Records calls so tests can
     assert it was (not) invoked."""
 
@@ -243,3 +243,31 @@ async def api_client():
     """All services faked; the common case for endpoint tests."""
     async with build_client() as client:
         yield client
+
+
+# --- Provider errors (OpenAI and Anthropic) ------------------------------
+def count_requests(monkeypatch, *, status: int) -> list:
+    """Every HTTP request the two SDKs send from now on, each answered with ``status``; nothing leaves the machine."""
+    import httpx
+    import httpx2
+
+    sent: list = []
+    for http in (httpx, httpx2):
+
+        def handle(self, request, http=http):
+            sent.append(request)
+            return http.Response(status, json={"error": {"message": "MARKER", "type": "x"}}, request=request)
+
+        monkeypatch.setattr(http.HTTPTransport, "handle_request", handle)
+    return sent
+
+
+def api_error(code: int, company: str = "openai") -> Exception:
+    import anthropic
+    import httpx
+    import httpx2
+    import openai
+
+    sdk, http = {"openai": (openai, httpx), "claude": (anthropic, httpx2)}[company]
+    response = http.Response(code, request=http.Request("POST", "https://x"))
+    return sdk.APIStatusError("MARKER", response=response, body=None)

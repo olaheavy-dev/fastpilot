@@ -1,7 +1,7 @@
 """One tiny real request to everything the refresh pays for later, before it pays (#143).
 
 The build stage runs this first, after the free stages, so a quiet month (``no-change``) still spends nothing. Without
-it a bad Voyage key or a missing BM25 file showed only in ``index``, after about 480 paid Gemini calls.
+it a bad Voyage key or a missing BM25 file showed only in ``index``, after about 480 paid model calls.
 
 A free look-up of the model would find a bad key but not an empty prepaid credit or a reached spend cap, so each check
 asks for a real answer; together they cost less than one cent. They cannot tell how much credit is left: a credit that
@@ -18,9 +18,9 @@ from collections.abc import Callable
 from app.config import get_settings
 from corpus.budget import Budget, BudgetExceeded
 
-# An upper estimate, not a limit: about 650 output tokens (thinking included) of gemini-3.8-flash at $7.50 per million.
-# Charged before the request, like every Gemini call.
-USD_PER_CHECK = 0.005
+# An upper estimate, not a limit: 1,000 output tokens (thinking included) at $0.50 per million, the price of both
+# gpt-6-luna and claude-haiku-5-5 (28 Dec 2026). Charged before the request, like every model call.
+USD_PER_CHECK = 0.0005
 PROMPT = "Reply with the single word OK."
 
 
@@ -29,17 +29,17 @@ def _usable(key: str) -> bool:
     return bool(key) and key.isascii() and not any(c.isspace() for c in key)
 
 
-def check_gemini(budget: Budget) -> str | None:
-    """One question to each Gemini model the refresh uses; the reason code of the first that does not answer."""
-    from google.genai import errors
-
-    from corpus.categorise import gemini_call, with_retries
+def _check_models(budget: Budget, company: str, prefix: str, limit_codes: tuple[int, ...]) -> str | None:
+    """One question to each of the company's models the refresh uses; the reason code of the first that fails."""
+    from app.llm import key_for, status_code
+    from corpus.categorise import model_call, with_retries
 
     s = get_settings()
-    if not _usable(s.google_api_key):
-        return "gemini-key-bad"
-    for model in dict.fromkeys((s.categoriser_model, s.llm_model, s.llm_fallback_model, s.judge_model)):
-        call = gemini_call(model)
+    used = dict.fromkeys((s.categoriser_model, s.llm_model, s.llm_fallback_model, s.judge_model))
+    for model in (m for m in used if m.startswith(prefix)):
+        if not _usable(key_for(model, s)):
+            return f"{company}-key-bad"
+        call = model_call(model)
 
         def charged(prompt: str, call: Callable[[str], str] = call) -> str:
             budget.charge(model_calls=1, usd=USD_PER_CHECK)
@@ -47,13 +47,36 @@ def check_gemini(budget: Budget) -> str | None:
 
         try:
             with_retries(charged)(PROMPT)
-        except errors.APIError as error:
-            # Google answers a key that is not valid with a 400 and this reason; other 400s are not about the key.
-            if error.code in (401, 403) or (error.code == 400 and "API_KEY_INVALID" in str(error.details)):
-                return "gemini-key-bad"
-            # 402: the prepaid credit is used up. 429, still there after the retries: the monthly cap or a rate limit.
-            return "gemini-credit-or-limit" if error.code in (402, 429) else "gemini-check-failed"
+        except BudgetExceeded:
+            raise
+        except Exception as error:  # noqa: BLE001 (only the code: the text may quote a key)
+            code = status_code(error)
+            if code in (401, 403):
+                return f"{company}-key-bad"
+            return f"{company}-credit-or-limit" if code in limit_codes else f"{company}-check-failed"
     return None
+
+
+def check_openai(budget: Budget) -> str | None:
+    """429, still there after the retries: no credit left, a spend limit reached, or a rate limit
+    (https://developers.openai.com/api/docs/guides/error-codes)."""
+    return _check_models(budget, "openai", "gpt-", (402, 429))
+
+
+def check_claude(budget: Budget) -> str | None:
+    """402: billing. 429: the monthly cap or a rate limit. 400: Anthropic answers so when a spend limit the founder
+    set is reached, and this request has nothing else to refuse (https://platform.claude.com/docs/en/api/rate-limits)."""
+    return _check_models(budget, "claude", "claude-", (400, 402, 429))
+
+
+def check_model_names(budget: Budget) -> str | None:
+    """Every model must be of a company the code knows, and the judge a Claude model (``eval_common``)."""
+    from app.llm import is_claude, is_openai
+
+    s = get_settings()
+    names = (s.categoriser_model, s.llm_model, s.llm_fallback_model, s.judge_model)
+    known = all(is_openai(name) or is_claude(name) for name in names)
+    return None if known and is_claude(s.judge_model) else "model-name-unknown"
 
 
 def check_voyage(budget: Budget) -> str | None:
@@ -89,7 +112,9 @@ def problems(budget: Budget) -> list[str]:
     """The reason codes of the checks that failed; empty when the refresh can start spending."""
     found = []
     for check, otherwise in (
-        (check_gemini, "gemini-check-failed"),
+        (check_model_names, "model-name-unknown"),
+        (check_openai, "openai-check-failed"),
+        (check_claude, "claude-check-failed"),
         (check_voyage, "voyage-check-failed"),
         (check_bm25, "bm25-files-failed"),
     ):

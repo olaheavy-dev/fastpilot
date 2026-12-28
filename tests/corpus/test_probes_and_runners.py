@@ -103,14 +103,15 @@ def test_the_default_judge_and_coverage_wrap_the_instruments(monkeypatch):
     assert (version, model) == ("v3", "model-x")
     sent: list[tuple] = []
 
-    def fake_gemini(prompt, model, on_attempt=None):
+    def fake_judge(prompt, model, schema, on_attempt=None):
         on_attempt()
-        sent.append((prompt, model))
+        sent.append((prompt, model, schema))
         return {}
 
-    monkeypatch.setattr("evaluations.instruments.eval_common.call_gemini_json", fake_gemini)
-    call("p")
-    assert sent == [("p", "model-x")] and attempts == [1]  # the judge's requests go through the attempt hook
+    monkeypatch.setattr("evaluations.instruments.eval_common.call_judge_json", fake_judge)
+    call("p", {"type": "object"})
+    # the judge's requests go through the attempt hook
+    assert sent == [("p", "model-x", {"type": "object"})] and attempts == [1]
 
     monkeypatch.setattr("evaluations.instruments.eval_common.voyage_client", lambda: "client")
     monkeypatch.setattr(
