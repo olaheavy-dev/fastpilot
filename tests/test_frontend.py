@@ -58,6 +58,8 @@ def test_chat_page_shows_the_opik_privacy_note(at):
     text = " ".join(m.value for m in at.markdown)
     assert "Questions and answers are recorded with Opik to improve FastPilot." in text
     assert "Answers are AI-generated from the FastAPI corpus and may contain errors." in text  # unchanged
+    # Founder, 28 Dec 2026 (#161): "General wording", the company is not named.
+    assert "Questions are sent to an AI model provider to write the answer." in text
 
 
 def test_sending_query_appends_user_and_assistant(at):
@@ -319,8 +321,10 @@ def test_agent_and_playground_pages_show_the_opik_privacy_note(monkeypatch):
 
     monkeypatch.setattr(playground_view, "_HAS_MONACO", False)
     expected = {
-        "▶ Agent": "Tasks, code and answers are recorded with Opik to improve FastPilot.",
-        "⌨ Playground": "Code and error messages you send to Fix with AI are recorded with Opik to improve FastPilot.",
+        "▶ Agent": "Tasks and code are sent to an AI model provider to write the answer. "
+        "Tasks, code and answers are recorded with Opik to improve FastPilot.",
+        "⌨ Playground": "Fix with AI sends your code and error messages to an AI model provider. "
+        "Code and error messages you send to Fix with AI are recorded with Opik to improve FastPilot.",
     }
     for mode, sentence in expected.items():
         at = AppTest.from_file(_APP, default_timeout=30)

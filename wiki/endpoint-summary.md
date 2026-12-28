@@ -110,7 +110,7 @@ no text or no `done`. A failed turn is stored in neither the conversation memory
 
 Each event is `event: <name>\ndata: <json>\n\n`. Cache hits are **simulated-streamed**
 word-by-word so the UX matches a live generation. If the client disconnects mid-stream the
-background generator task is cancelled (no orphaned Gemini calls).
+background generator task is cancelled (no orphaned model calls).
 
 ## SSE contract — `/agent/stream`
 Streams the agent timeline events: `session → plan → retrieve → write → run → (fix → run)* →

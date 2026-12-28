@@ -347,7 +347,9 @@ def main() -> None:
 
     st.markdown(
         # Privacy note (founder, 23 Nov 2026: Opik "On, with a privacy note"; wording "Short note").
+        # Provider sentence (founder, 28 Dec 2026, #161): "General wording".
         '<div class="fp-disclaimer">Answers are AI-generated from the FastAPI corpus and may contain errors. '
+        "Questions are sent to an AI model provider to write the answer. "
         "Questions and answers are recorded with Opik to improve FastPilot.</div>",
         unsafe_allow_html=True,
     )

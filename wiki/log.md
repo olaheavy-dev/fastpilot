@@ -5,6 +5,16 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-28 — Gemini or OpenAI: tested, `gpt-6-luna` chosen (#161)
+
+- **Tested** `gemini-3.8-flash`, `gpt-6-luna` and `gpt-6.1-terra` on the December corpus (founder: Claude left out). Accuracy is level; Luna is about three times faster and about 20 times cheaper, but its first answers were less complete. Figures: the decision register.
+- **Founder:** "Luna, with fuller answers". A general note added for OpenAI models only (`OPENAI_ANSWER_NOTE`) raised completeness from 0.549 to 0.615 (Gemini 0.616) in one try, not tuned to the questions.
+- **Added** `app/llm.py`: the model's name picks the company and its key. The code default stays Gemini; the live server sets `LLM_MODEL`.
+- **Fixed:** an "out of credit" error (402) never reached the backup model. It does now, and the backup is from another company.
+- **Also:** one more privacy sentence on each page ("General wording"), and the cost estimate knows Luna's price (part of #31).
+- **Not live yet:** needs infra's settings check changed, the live site's own OpenAI key, and an approved deploy.
+- **Pages:** [[overview]], [[component-architecture]], [[onboarding]], [[endpoint-summary]], [[uptime-check]], the decision register, the status file.
+
 ## 2026-12-28 — Tidy-up, work in batches, model test widened to OpenAI
 
 - **Added** `make check` (#15): one command for what CI runs. CI's steps call the same Makefile targets, so they cannot drift.

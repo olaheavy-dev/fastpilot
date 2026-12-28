@@ -33,13 +33,15 @@ flowchart LR
     D --> QD[(Qdrant hybrid<br/>prefetch 100 + 100)]
     S --> QD
     QD --> RRF[RRF fusion] --> RK[Voyage rerank-2.5<br/>top 50 → top 10]
-    RK --> CTX[10 contexts] --> GEN[Gemini 3.8 Flash<br/>grounded + cited answer]
+    RK --> CTX[10 contexts] --> GEN[main model, LLM_MODEL<br/>grounded + cited answer]
 ```
 
 - Reuses the cache lookup's dense embedding so retrieval never re-embeds the same query.
 - `generate_stream()` returns an `asyncio.Queue` of tokens for SSE; a background producer
   task is cancelled if the client disconnects.
-- Falls back to `gemini-3.5-flash-lite` on the primary model's failure (`fallback_used`); the main model is `gemini-3.8-flash`.
+- **`app/llm.py`** picks the company from the model's name: `gpt-…` is OpenAI, everything else Google. It also names the key each one needs, so `LLM_MODEL` alone switches company. The live site uses `gpt-6-luna`; the code default is `gemini-3.8-flash`.
+- Falls back to `gemini-3.5-flash-lite` on the primary model's failure (`fallback_used`): after one retry on a 503, at once on a 429 or when the credit is used up (402). Without the backup's key it starts with a warning and has no backup.
+- OpenAI models get `OPENAI_ANSWER_NOTE` after the shared prompt (fuller answers, second-hand sources named). It is not in Opik, so Gemini and the refresh keep the prompts they were measured with.
 - `is_healthy()` gates `/health` and the `/fix` endpoint.
 
 > **Why this design (evidence, not a default).** T1b was picked by a 4-way pairwise bake-off:

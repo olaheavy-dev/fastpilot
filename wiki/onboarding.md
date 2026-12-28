@@ -10,7 +10,7 @@ FastPilot is a **production RAG system** that teaches FastAPI by closing the loo
 reading to running. You ask a question; it answers with citations from a curated FastAPI
 corpus (**Chat**); you can watch an agent write, run, and debug working code in a sandbox
 (**Agent**); and you can edit that code and run it yourself (**Playground**). It's a real
-service — FastAPI backend, Streamlit frontend, Qdrant + Voyage + Gemini + Redis + Opik —
+service — FastAPI backend, Streamlit frontend, Qdrant + Voyage + OpenAI/Gemini + Redis + Opik —
 not a notebook demo. Everything is evidence-backed and measured; see [[overview]].
 
 ## The mental model
@@ -36,7 +36,7 @@ Three ideas explain almost every design decision in the repo:
 For `POST /query`: a prompt-injection **guard** runs, a **follow-up rewrite** turns
 *"can it be an integer?"* into a standalone question, the **semantic cache** is checked, and
 on a miss the system **classifies and retrieves in parallel**, builds a type-specific prompt,
-**generates** with Gemini, caches the answer, and persists the turn. The streaming endpoint
+**generates** with the main model (`LLM_MODEL`; OpenAI on the live site, Gemini by default), caches the answer, and persists the turn. The streaming endpoint
 emits the same pipeline as Server-Sent Events. The full sequence diagram is in
 [[endpoint-summary]].
 

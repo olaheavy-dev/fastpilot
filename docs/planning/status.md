@@ -2,17 +2,17 @@
 
 The current state, the planned work and the open to-dos. Keep this file current: any pull request that changes what is done, open or next updates it. The history lives in [`wiki/log.md`](../../wiki/log.md).
 
-**Updated:** 28 Dec 2026. **Now: the model test (#161), Claude and OpenAI against Gemini, waits for two API keys and a Gemini top-up.** The live site works (the daily question said `ok` on 27 Dec); on 26 Dec it had failed because the prepaid Gemini credit was used up. The December corpus is live (`corpus-2026-12-24`, 3,121 points) on `sha-b25c2c0`; the server looks for a new version every day, and a daily GitHub check opens an issue if that goes wrong. Another daily check asks the live site a real question and opens an issue if it cannot answer. A refresh now runs by itself on the 2nd of each month. Dated: check the `fastpilot-refresh` Gemini credit before 2 Jan, 04:17 UTC (first scheduled refresh), and look on 3 Jan whether it ran (a check opens an issue if not); the Gemini price doubles on 1 Jan; read the backend's memory for #133 on 30 Dec.
+**Updated:** 28 Dec 2026. **Now: move the live site's answers from Gemini to OpenAI `gpt-6-luna` (#161): tested and chosen on 28 Dec, not live yet; it needs your infra merge, a production OpenAI key and your approval of the deploy.** The live site works (the daily question said `ok` on 27 Dec); on 26 Dec it had failed because the prepaid Gemini credit was used up. The December corpus is live (`corpus-2026-12-24`, 3,121 points) on `sha-b25c2c0`; the server looks for a new version every day, and a daily GitHub check opens an issue if that goes wrong. Another daily check asks the live site a real question and opens an issue if it cannot answer. A refresh now runs by itself on the 2nd of each month. Dated: check the `fastpilot-refresh` Gemini credit before 2 Jan, 04:17 UTC (first scheduled refresh), and look on 3 Jan whether it ran (a check opens an issue if not); the Gemini price doubles on 1 Jan; read the backend's memory for #133 on 30 Dec.
 
 ## Start of the next session
 
-**The work in batches (28 Dec 2026).** Two limits set the order: a production deploy before the 30 Dec reading restarts the memory watch (#133), and the 2 Jan refresh runs the code on `main`, so app and corpus code stay unchanged on `main` until it has finished.
+**The work in batches (28 Dec 2026).** Two limits set the order: a production deploy before the 30 Dec reading restarts the memory watch (#133), and the 2 Jan refresh runs the code on `main`, so app and corpus code stay unchanged on `main` until it has finished. **One exception, your choice 28 Dec: "Same day (Recommended)" for the model switch (#161).** The refresh still runs on Gemini with unchanged prompts. Take a last memory reading for #133 just before that deploy; the 30 Dec reading then belongs to the new container.
 
 | Batch | When | What |
 |---|---|---|
 | 1. Tidy up | 28 Dec | #172 and #173 merged; #15, #18, #90, #131, #151; #16 closed as already done, #141 closed because version 1 is locked (reopen it if `--bootstrap` is needed again) |
 | 2. Watch | 30 Dec to 3 Jan | Memory reading (#133), first scheduled refresh; meanwhile the website video (personal-website#161) and the MCP design (#30) |
-| 3. Model test (#161) | your choice, 28 Dec: "now" | On a branch; starts when the keys and the credit are there (see "Founder to-dos") |
+| 3. Model switch (#161) | 28 Dec: tested, `gpt-6-luna` chosen | Merge this and infra's settings change, then deploy after your approval (see "Founder to-dos") |
 | 4. App fixes | after the test and the 2 Jan refresh | #169, #31, #21, #23, #71, #76, in one deploy |
 | 5. Refresh fixes | after the 2 Jan refresh, before 2 Feb | #111, then #96, #97, #98, #110, #112, #114, #122 |
 | 6. MCP build (#30) | after the design is approved | local first, then hosted |
@@ -41,7 +41,7 @@ Later: #13, #14, #69, #79, #125. A decision from you first: #113, #130. #146 is 
 
 Dependabot unless stated. None of the Dependabot ones is a security fix, and none reaches production until a deploy (`wiki/dependency-updates.md`). Each branch must be brought up to date with `main` before it merges (the repository's ruleset). Use an update merge, `gh pr update-branch <n>` without `--rebase`: a rebase rewrites the branch, which is a force-push (your choice, 28 Nov: "Update merge (Recommended)"). The update makes a new head commit, so ask `@codex review` again before merging (agent-workflows#66 asks whether that is needed).
 
-None besides this file's own (batch 1, 28 Dec 2026).
+This file's own (the model switch, #161) and infra's settings change for it. Merged earlier on 28 Dec: #174 (batch 1).
 
 Merged on 28 Dec: #172 (`ruff` 0.17.7 to 0.17.8), #173 (`playwright` 1.65.2 to 1.66.1).
 
@@ -100,12 +100,12 @@ flowchart LR
 | 6 | MCP server (#30), with the "About & connect" page in the app (it also shows the corpus date and the last check: decided 24 Nov, not built), `docs/mcp.md`, and the search-engine work (README, repository topics, a project page on the personal website, the MCP Registry listing) | design in batch 2, build in batch 6 | founder for the hosted part |
 | 7 | Model follow-ups (#31): cost per call, router fallback | batch 4 | agent |
 | 8 | Showcase video (#20, personal-website#135, #161): one route, [design](../superpowers/specs/2026-11-26-showcase-video-design.md), [diagram](https://claude.ai/artifact/KyL1sNL3rB2qdM96xTNd8F). FastPilot: walkthrough, script, narration; personal-website: Remotion scenes and edit | done 28 Nov: demo in `docs/assets/demo/` (#91), the Remotion tool in personal-website (#168); next, the website cut on the FastPilot page (#161 stage 2) | agent for #161 stage 2 (personal-website); founder merge if it adds a dependency |
-| 9 | Model test (#161): Claude and OpenAI against Gemini | batch 3; waits for keys and credit | you choose the model |
+| 9 | Model switch (#161): Gemini to OpenAI `gpt-6-luna`, Gemini as backup | tested and chosen 28 Dec; waits for infra, the key and the deploy | you merge infra and approve the deploy |
 
 ## Founder to-dos
 
-- [ ] **For the model test (#161), now:** top up the Gemini credit (next item; $40 covers both monthly caps, $35, and about $5 for the test's Gemini calls at December prices; make it about $45 if the test runs in January, when Gemini's price doubles), create a Claude key and an OpenAI key with about $5 of credit each, and put them in `~/.config/fastpilot/eval.env` as `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
-- [ ] **Check how much Gemini credit there is, before 2 Jan** ([AI Studio, Billing](https://aistudio.google.com/billing), "Buy credits"). It ran out on 26 Dec (402, "prepayment credits are depleted") and works again since the evening; the agent cannot see the balance. [Google keeps one balance per billing account](https://aistudio.google.com/docs/billing), shared by all its projects, so the balance must cover the refresh **and** the live site: about $16 in a normal month (refresh $6.40, live site up to its $10 cap), $35 if both caps are reached. With the model test (#161) on top, a normal month needs about $21 at December prices, so $20 is no longer enough.
+- [ ] **For the model switch (#161), now:** (1) merge infra's pull request that lets the settings check accept `LLM_MODEL` and `OPENAI_API_KEY`; (2) in OpenAI, create a project used only by the live site, set its monthly limit to $10 and turn on "Enforce a hard limit" ([Spend limits](https://developers.openai.com/api/docs/guides/spend-limits)), add credit, and create a key in it; (3) put `LLM_MODEL=gpt-6-luna` and `OPENAI_API_KEY=` with that key in infra's `work/fastpilot-prod/backend.env`; (4) approve the deploy. The key in `~/.config/llm-providrs.env` was for the test only.
+- [ ] **Check how much Gemini credit there is, before 2 Jan** ([AI Studio, Billing](https://aistudio.google.com/billing), "Buy credits"). It ran out on 26 Dec (402, "prepayment credits are depleted") and works again since the evening; the agent cannot see the balance. [Google keeps one balance per billing account](https://aistudio.google.com/docs/billing), shared by all its projects, so the balance must cover the refresh **and** the live site: about $16 in a normal month (refresh $6.40, live site up to its $10 cap), $35 if both caps are reached. **28 Dec: you read $16, before the model test, which used roughly $3 to $4 of it.** Enough for a normal refresh ($6.40), not for one that reaches its $16 limit. Once the live site answers with OpenAI, Gemini pays only for the refresh and the backup.
 - [x] AI Studio, Spend page: set the `fastpilot-refresh` monthly cap to $25 (26 Dec 2026).
 - [ ] Before 2 Jan 2027, 04:17 UTC: check that the prepaid Gemini credit is still enough (see the first item; the earlier "at least $20" counted only the refresh, not the live site, which shares the balance).
 - [x] Agent: the first scheduled runs of "Corpus status" and "Answer check" happened on 27 Dec (15:37 and 16:03 UTC, hours late), both `ok`, both from your account.
@@ -140,12 +140,12 @@ flowchart LR
 
 ## Decisions waiting for the founder
 
-Gemini, Claude or OpenAI for the answers, and which company's model is the backup: after the test (#161). Your choices: "Test first, then decide (Recommended)" (26 Dec); "Claude and OpenAI (Recommended)" and "now" (28 Dec).
+None. The model question (#161) was decided on 28 Dec: "Luna, with fuller answers", $10 hard limit, "General wording" for the privacy line. Figures: `docs/production-decisions.md`.
 
 ## Blockers
 
-The model test (#161) waits for a Claude key, an OpenAI key and enough Gemini credit.
+The model switch (#161) waits for infra's settings change and the live site's own OpenAI key.
 
 ## Open issues worth knowing
 
-#23 (compose ports; handled by the production file), #169 (Agent: a visitor who leaves does not stop the paid explanation), #161 (compare Claude and OpenAI with Gemini), #30 (MCP), #31 (model follow-ups), #69 (Monaco 0.36.1 and the unmaintained streamlit-monaco; no known vulnerabilities), #71 (frontend image runs as root), #76 (backend image has no `.dockerignore`), #79 (two Opik clients), infra #118 (registry links use the old repository name), infra #122 (infra CI action pins, sops in CI).
+#23 (compose ports; handled by the production file), #169 (Agent: a visitor who leaves does not stop the paid explanation), #161 (the model switch), #30 (MCP), #31 (model follow-ups), #69 (Monaco 0.36.1 and the unmaintained streamlit-monaco; no known vulnerabilities), #71 (frontend image runs as root), #76 (backend image has no `.dockerignore`), #79 (two Opik clients), infra #118 (registry links use the old repository name), infra #122 (infra CI action pins, sops in CI).

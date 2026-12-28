@@ -304,4 +304,16 @@ def test_confidence_meta_flags_weak_retrieval():
 def test_cost_estimate_uses_the_measured_price_per_gemini_call():
     from app.main import _estimate_cost
 
-    assert _estimate_cost(2) == 0.0226  # two calls at $0.011 (26 Dec 2026), one embed, one rerank
+    assert _estimate_cost(2, "gemini-3.8-flash") == 0.0226  # two calls at $0.011 (26 Dec 2026), one embed, one rerank
+
+
+def test_cost_estimate_uses_lunas_measured_price():
+    from app.main import _estimate_cost
+
+    assert _estimate_cost(2, "gpt-6-luna") == 0.00188  # two calls at $0.00064 (28 Dec 2026), one embed, one rerank
+
+
+def test_cost_estimate_of_a_model_without_a_measured_price_uses_the_higher_one():
+    from app.main import _estimate_cost
+
+    assert _estimate_cost(2, "some-new-model") == 0.0226
