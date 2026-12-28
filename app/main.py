@@ -73,10 +73,17 @@ logger = logging.getLogger("app.main")
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-def _estimate_cost(num_llm_calls: int) -> float:
-    """Rough per-request cost: one embed + one rerank + N Gemini calls ($0.011: the average of a short
-    classify call and a long answer call, measured 26 Dec 2026, at the price from 1 Jan 2027)."""
-    return round(0.0001 + 0.0005 + 0.011 * num_llm_calls, 6)
+# Dollars per model call: the average of a short classify call and a long answer call. Luna measured 28 Dec 2026
+# (nothing cached); every other model gets Gemini 3.8 Flash's figure (26 Dec 2026, at the price from 1 Jan 2027),
+# so a model nobody has measured is over-counted, not under-counted.
+_USD_PER_LLM_CALL = {"gpt-6-luna": 0.00064}
+_USD_PER_LLM_CALL_DEFAULT = 0.011
+
+
+def _estimate_cost(num_llm_calls: int, model: str) -> float:
+    """Rough per-request cost: one embed + one rerank + N calls to the main model."""
+    per_call = _USD_PER_LLM_CALL.get(model, _USD_PER_LLM_CALL_DEFAULT)
+    return round(0.0001 + 0.0005 + per_call * num_llm_calls, 6)
 
 
 def _new_msg_id() -> str:
@@ -340,7 +347,7 @@ async def _run_query(svc: _Services, app: FastAPI, query_text: str, session_id: 
     contexts = _format_contexts(retrieval.contexts)
     if use_cache and answer:
         await _cache_set(svc.cache, standalone, answer, contexts, query_type, prep.get("query_embedding"))
-    cost = _estimate_cost((2 if is_follow_up else 1) + 1)
+    cost = _estimate_cost((2 if is_follow_up else 1) + 1, get_settings().llm_model)
     msg_id, latency = await _finalize_turn(
         svc,
         app,
@@ -646,7 +653,7 @@ def create_app() -> FastAPI:
                 observability.update_trace_output(setup.get("trace_id"), {"answer": answer})
                 if request.use_cache and answer:
                     await _cache_set(svc.cache, standalone, answer, contexts, query_type, setup.get("query_embedding"))
-                cost = _estimate_cost(2)
+                cost = _estimate_cost(2, settings.llm_model)
                 std_log = standalone if setup["is_follow_up"] else None
                 msg_id, latency_ms = await _finalize_turn(
                     svc,

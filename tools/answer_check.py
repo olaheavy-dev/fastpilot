@@ -34,8 +34,9 @@ _TEXT = {
     "failed": (
         "answers fail",
         'The page opened, and the answer was "FastPilot can\'t answer right now".',
-        "Check first that Gemini still has credit and that the live site's monthly cap is not reached (AI Studio), "
-        "then read the backend's log on the server.",
+        "The main model and its backup both failed. Check first that OpenAI and Gemini still have credit and that "
+        "neither monthly limit is reached (OpenAI's Limits page, Google's AI Studio), then read the backend's log on "
+        "the server.",
     ),
     "no-answer": (
         "no answer comes",

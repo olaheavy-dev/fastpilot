@@ -118,6 +118,22 @@ FORMAT:
 {_GROUNDING}"""
 
 
+# --- Extra note for OpenAI models ------------------------------------------
+# Added after the template (never registered in Opik), so the monthly refresh, whose main model is Gemini, keeps
+# the prompts it was measured with. The backup model gets the same messages as the main one, note included. OpenAI's models answered more briefly and left more out (28 Dec 2026, #161).
+OPENAI_ANSWER_NOTE = """\
+COMPLETENESS:
+- Answer every part of the question, and include each distinct point in the context that helps answer it: \
+the main approach, its variants, defaults, limits and common mistakes.
+- Where the context has code that answers the question, show that code; do not only describe it.
+- Name the exact files, functions, classes and settings the context gives.
+- Do not pad, repeat yourself or add points the context does not support.
+
+SOURCES:
+- If a passage is a discussion, an issue or someone's adaptation, and not the official docs or the file the \
+user asked about, say so where you use it."""
+
+
 # --- Active templates map -------------------------------------------------
 TEMPLATES = {
     "FACTUAL": TEMPLATE_FACTUAL,

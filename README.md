@@ -57,7 +57,7 @@ run code, which means leaving the docs and debugging alone.
 ```
 Streamlit frontend ──HTTP/SSE──> FastAPI backend ──> Qdrant (hybrid retrieval)
                                           │            Voyage (embed + rerank-2.5)
-                                          │            Gemini 3.8 Flash (generate)
+                                          │            main LLM + backup (generate)
                                           ├──> Redis 8 (conversation memory + semantic cache)
                                           ├──> Opik (tracing, prompt versioning, feedback)
                                           └──Unix socket──> runner (runs generated code:
@@ -75,8 +75,8 @@ rate limits per visitor address (see [`DEPLOY.md`](DEPLOY.md)). Agent and Playgr
 public until the move to the VPS is done. Every production service is an explicit **add / skip decision**,
 documented in [`docs/production-decisions.md`](docs/production-decisions.md).
 
-**Tech:** FastAPI · Streamlit · Qdrant · Voyage AI (voyage-4-lite + rerank-2.5) · Gemini 3.8
-Flash · Redis 8 (search) · Opik/Comet · Docker (self-hosted VPS) · `uv`.
+**Tech:** FastAPI · Streamlit · Qdrant · Voyage AI (voyage-4-lite + rerank-2.5) · OpenAI or Gemini
+for answers (one setting; Gemini as backup) · Redis 8 (search) · Opik/Comet · Docker (self-hosted VPS) · `uv`.
 
 ---
 
@@ -152,7 +152,8 @@ cd frontend && uv run streamlit run app.py
 |---|---|---|
 | Qdrant | `QDRANT_URL`, `QDRANT_API_KEY` | self-hosted (production: `deploy/`), or https://cloud.qdrant.io |
 | Voyage AI | `VOYAGE_API_KEY` | https://dash.voyageai.com |
-| Google Gemini | `GOOGLE_API_KEY` | https://aistudio.google.com/apikey |
+| Google Gemini (the default model) | `GOOGLE_API_KEY` | https://aistudio.google.com/apikey |
+| OpenAI (optional: only with `LLM_MODEL=gpt-6-luna`) | `OPENAI_API_KEY` | https://platform.openai.com/api-keys |
 | Redis (with search) | `REDIS_HOST/PORT/PASSWORD/SSL` | Redis 8 self-hosted (production: `deploy/`), or https://redis.io/cloud with "Search & Query" |
 | Opik | `OPIK_API_KEY`, `OPIK_WORKSPACE` | https://www.comet.com → Opik |
 

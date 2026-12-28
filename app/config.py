@@ -45,8 +45,9 @@ class Settings(BaseSettings):
     # Written by the server's index updater (read-only bind mount); /health reports the tag and time from it.
     corpus_status_path: str = "/run/fastpilot/corpus/status.json"
 
-    # --- LLM: Google Gemini (D5/D8) ---
+    # --- LLM: the model's name picks the company (app/llm.py): gpt-… is OpenAI, the rest Google Gemini (D5/D8) ---
     google_api_key: str = ""
+    openai_api_key: str = ""
     # Founder, 24 Nov 2026: "3.8 Flash, 3.5 Lite fallback (Recommended)". 2.5 Flash is gone for new projects
     # (rerouted 1 Dec 2026). A different fallback model keeps answer generation going when one model is
     # overloaded; the router and the query rewriter use the main model only and degrade instead (#31).

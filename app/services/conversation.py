@@ -21,6 +21,7 @@ from collections import defaultdict, deque
 from typing import TYPE_CHECKING, Any, Optional
 
 from app.config import get_settings
+from app.llm import key_for, make_chat_generator
 from app.observability import track, update_current_span
 from app.prompts import REWRITE_SYSTEM_PROMPT
 
@@ -38,7 +39,7 @@ class ConversationService:
         self.window_size = s.conversation_window_size
         self.session_ttl = s.conversation_session_ttl
         self._model = s.llm_model
-        self._google_key = s.google_api_key
+        self._llm_key = key_for(self._model, s)
 
         self.redis = None
         self.degraded = False
@@ -67,13 +68,9 @@ class ConversationService:
     def _get_rewriter(self) -> Any:
         if not self._rewriter_built:
             self._rewriter_built = True
-            if self._google_key:
+            if self._llm_key:
                 try:
-                    from haystack_integrations.components.generators.google_genai import (
-                        GoogleGenAIChatGenerator,
-                    )
-
-                    self._rewriter = GoogleGenAIChatGenerator(model=self._model)
+                    self._rewriter = make_chat_generator(self._model)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Rewriter unavailable: %s", str(exc)[:120])
                     self._rewriter = None

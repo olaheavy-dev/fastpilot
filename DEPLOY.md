@@ -118,7 +118,7 @@ a broken build must never reach production:
    - **frontend** — Settings → **Root Directory = `frontend`**.
 3. **Env vars** (Railway dashboard → each service → Variables; never in the repo). Use the **same
    values as your local `.env`** — copy them straight across:
-   - **backend:** `QDRANT_URL`, `QDRANT_API_KEY`, `GOOGLE_API_KEY`, `VOYAGE_API_KEY`,
+   - **backend:** `QDRANT_URL`, `QDRANT_API_KEY`, `GOOGLE_API_KEY` (and `OPENAI_API_KEY` for a `gpt-…` model), `VOYAGE_API_KEY`,
      `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_SSL=true`, `QDRANT_COLLECTION=rag_accelerator_capstone_final`,
      `CACHE_DISTANCE_THRESHOLD=0.16`, `OPIK_API_KEY`, `OPIK_WORKSPACE`, `OPIK_PROJECT_NAME=fastpilot`,
      `PLAYGROUND_ENABLED=false` for staging or production unless you have explicitly accepted the risk.

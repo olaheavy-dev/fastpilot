@@ -378,7 +378,7 @@ async def test_rewrite_passes_through_without_rewriter():
     from app.services.conversation import ConversationService
 
     conv = ConversationService(redis_client=fakeredis.FakeRedis(decode_responses=True))
-    conv._google_key = ""  # force _get_rewriter() down the no-LLM branch → returns None
+    conv._llm_key = ""  # force _get_rewriter() down the no-LLM branch → returns None
     conv._rewriter_built = False
     conv.add_message("sess_n", "user", "earlier")
     result = await conv.rewrite_if_needed("next question", "sess_n")
@@ -466,7 +466,7 @@ def test_router_get_llm_builds_from_key(monkeypatch):
 
     _install_fake_genai(monkeypatch, lambda model: SimpleNamespace(model=model))
     router = QueryRouter()  # no llm injected → built lazily
-    router._google_key = "fake-key"
+    router._llm_key = "fake-key"
     router._llm_built = False
     llm = router._get_llm()
     assert llm is not None and llm.model == router._model
@@ -476,7 +476,7 @@ def test_router_get_llm_none_without_key():
     from app.services.query_router import QueryRouter
 
     router = QueryRouter()
-    router._google_key = ""  # no key → classifier disabled, no LLM built
+    router._llm_key = ""  # no key → classifier disabled, no LLM built
     router._llm_built = False
     assert router._get_llm() is None
 
@@ -489,7 +489,7 @@ def test_router_get_llm_handles_build_failure(monkeypatch):
 
     _install_fake_genai(monkeypatch, _boom)
     router = QueryRouter()
-    router._google_key = "fake-key"
+    router._llm_key = "fake-key"
     router._llm_built = False
     assert router._get_llm() is None  # construction failure degrades to no classifier
 
@@ -561,7 +561,7 @@ def test_conversation_builds_rewriter_from_key(monkeypatch):
 
     _install_fake_genai(monkeypatch, lambda model: SimpleNamespace(model=model))
     conv = ConversationService(redis_client=fakeredis.FakeRedis(decode_responses=True))
-    conv._google_key = "fake-key"
+    conv._llm_key = "fake-key"
     conv._rewriter_built = False
     rewriter = conv._get_rewriter()
     assert rewriter is not None and rewriter.model == conv._model
@@ -577,7 +577,7 @@ def test_conversation_rewriter_build_failure_degrades(monkeypatch):
 
     _install_fake_genai(monkeypatch, _boom)
     conv = ConversationService(redis_client=fakeredis.FakeRedis(decode_responses=True))
-    conv._google_key = "fake-key"
+    conv._llm_key = "fake-key"
     conv._rewriter_built = False
     assert conv._get_rewriter() is None  # build failure → no rewriter (follow-ups pass through)
 
@@ -605,3 +605,24 @@ def test_cache_embedder_refuses_missing_voyage_key():
     with pytest.raises(ValueError, match="VOYAGE_API_KEY"):
         _CacheEmbedder("voyage-4-lite", 2048, "")
     assert _CacheEmbedder("voyage-4-lite", 2048, "test-key").client is not None
+
+
+# --- the extra note for OpenAI models (28 Dec 2026, #161) ---
+def _system_text(model):
+    from app.services.query_router import QueryRouter
+
+    router = QueryRouter()
+    router._model = model
+    return router.build_prompt("q", [], "HOW_TO")[0].text
+
+
+def test_an_openai_model_gets_the_note_after_the_shared_prompt():
+    from app.prompts import OPENAI_ANSWER_NOTE, TEMPLATES
+
+    assert _system_text("gpt-6-luna") == f"{TEMPLATES['HOW_TO']}\n\n{OPENAI_ANSWER_NOTE}"
+
+
+def test_gemini_keeps_the_shared_prompt_unchanged():
+    from app.prompts import TEMPLATES
+
+    assert _system_text("gemini-3.8-flash") == TEMPLATES["HOW_TO"]
