@@ -426,6 +426,23 @@ difference is within the measured noise; coverage rose by 0.009, a little more t
 one run, so read it as "no worse", not "better". The $2.05 was the job's own estimate, too low: see "What a refresh costs".
 Free disk space was not recorded.
 
+### Rehearsal without Gemini (28 Dec 2026, on the founder's Mac)
+
+`--force --until decide` from the branch `feat/drop-gemini` (commit `e412593`), against the published `corpus-2026-12-24`.
+It passed and published nothing. `gpt-6-luna` answered and filed documents; `claude-haiku-5-5` judged.
+
+| What | Figure | Limit |
+|---|---|---|
+| Wall time | 23.8 min; scoring 16 min | 240 min on GitHub |
+| Model calls | 573, $0.46 (the job's own estimate) | 1,700 calls, $16.00 |
+| Voyage | 1,951,870 tokens | 4,500,000 |
+| Corpus | 525 documents, 3,169 chunks; 23 (4.4%) filed as `general` | `general` 6% |
+| Scores, new / December's corpus | faithfulness 0.946 / 0.923, coverage 0.944 / 0.944, Agent 0.900 / 0.900 | floors 0.80, 0.90, 0.80 |
+
+Both corpora were scored, because the judge and the answering model had changed. Read it as "no worse", not "better": it is
+one run, and the scores cannot be compared with those Gemini gave. The one failed Agent task is `form_data`, as on 5 and
+7 Dec. **Not tested by it:** golden-health asked the model nothing, because every passage still stood word for word (#182).
+
 ### Score noise measured (8 Dec 2026, #109)
 
 The production backend image `sha-ae644cc` ran locally against the 4,241-point snapshot, with the v3 judge on
