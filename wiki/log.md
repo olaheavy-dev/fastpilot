@@ -12,7 +12,9 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 - **Added** `app/llm.py`: the model's name picks the company and its key. The code default stays Gemini; the live server sets `LLM_MODEL`.
 - **Fixed:** an "out of credit" error (402) never reached the backup model. Now any failure before the first token does (outage, timeout, limit, wrong key, empty reply), and the backup is from another company. The pre-push review found that the first version of the fix missed outages and timeouts.
 - **Also:** one more privacy sentence on each page ("General wording"), and the cost estimate knows Luna's price (part of #31).
-- **Not live yet:** needs infra's settings check changed, the live site's own OpenAI key, and an approved deploy.
+- **Live since 17:35 UTC** as `sha-399510e` (founder: "deploy approved"), after infra #253. Checks: five containers healthy; a question in a browser answered in 10.4 s with 10 sources; one Agent task passed in 9.3 s; the log shows only OpenAI calls. The live site uses the same OpenAI key as the test (founder: "use the same one").
+- **Memory (#133):** the old container ended at 235,836 kB after 46 hours, up 18,600 kB, of which about 14,000 is the usual first jump. The new one: 226,864 kB at its start, 253,168 kB after one question and one Agent task.
+- **Opened:** #175, #176, #178.
 - **Pages:** [[overview]], [[component-architecture]], [[onboarding]], [[endpoint-summary]], [[uptime-check]], the decision register, the status file.
 
 ## 2026-12-28 — Tidy-up, work in batches, model test widened to OpenAI
