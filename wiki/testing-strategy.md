@@ -7,7 +7,7 @@
 - **pytest** (+ `pytest-asyncio` in `auto` mode, `pytest-cov`).
 - Config in `pyproject.toml`: `testpaths = ["tests"]`, `pythonpath = [".", "frontend"]`
   (so `import app` and `import api_client` both resolve).
-- **1,398 tests** pass in the default run (25 Dec 2026) across `tests/`: `test_api`, `test_pipeline`, `test_services`,
+- The default run covers `tests/`: `test_api`, `test_pipeline`, `test_services`,
   `test_agent`, `test_agent_endpoints`, `test_executor`, `test_security`, `test_components`,
   `test_observability`, `test_registry`, `test_prompts`, `test_sse_parser`, `test_frontend`, `test_units`,
   `test_golden` and `test_instruments` (for `evaluations/`), `tests/corpus/` (for `corpus/`, on synthetic fixtures),
@@ -55,7 +55,7 @@ real `ConversationService` on **`fakeredis`** — plus a `build_client(...)` hel
   the images, dev and CI can't silently diverge. Versions
   are pinned too: the images install with `-c constraints.txt` generated from `uv.lock`, and CI
   fails if those files drift (`scripts/export_constraints.sh --check`). CI installs with
-  `uv sync --frozen --all-extras`, so it tests the locked versions the images ship (issue #25).
+  `uv sync --locked --all-extras` (`make install`), so it tests the locked versions the images ship (issue #25).
 - **Sandbox scan** (`test_executor`, `test_security`) — import allowlist, a regression test per known escape (reflection, shell, string-eval,
   `getattr`/`open`), network, and resource overruns are all asserted blocked.
 - **Resilience** — degraded paths (no Redis, no keys) return `degraded`/structured guards,
@@ -72,7 +72,7 @@ real `ConversationService` on **`fakeredis`** — plus a `build_client(...)` hel
 ## Running
 ```bash
 uv run pytest                 # hermetic (default)
-uv run --frozen pytest --cov=app --cov=runner --cov=corpus --cov=evaluations --cov-report=term-missing --cov-fail-under=90   # like CI
+make check                    # everything CI runs: install, lint, image constraints, tests with the coverage gate
 docker compose --profile test up -d redis-test
 REDIS_HOST=localhost REDIS_PORT=6380 REDIS_SSL=false uv run pytest -m integration
 ```

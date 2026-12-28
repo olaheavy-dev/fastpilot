@@ -1,5 +1,7 @@
 # CLAUDE.md — working agreement for this repo
 
+**Status file (the handover):** [`docs/planning/status.md`](docs/planning/status.md). Read it first and keep it current.
+
 Guidance for Claude Code (and humans) working in **FastPilot**. Read the developer wiki
 in [`wiki/`](wiki/index.md) before substantial work — start with `wiki/onboarding.md`.
 
@@ -14,7 +16,8 @@ in [`wiki/`](wiki/index.md) before substantial work — start with `wiki/onboard
 - Follow `wiki/coding-conventions.md` (typing, ruff `E/F/I/B` @ line-length 120, app-factory +
   DI, degrade-don't-crash, secrets default to `""`).
 - Follow `wiki/testing-strategy.md`: default run is hermetic (`uv run pytest`); keep the
-  **90% coverage gate** green; CI installs from `uv.lock`, runs `ruff check .`, checks the image constraints (`scripts/export_constraints.sh --check`), then the suite.
+  **90% coverage gate** green. Run `make check` before every push: it runs what CI runs (install from `uv.lock`, `ruff check .`, the image
+  constraints, then the suite).
 
 ## Wiki maintenance rules (keep `wiki/` alive)
 1. **After any significant implementation work, update the relevant wiki page(s).**

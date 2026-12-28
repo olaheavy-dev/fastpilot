@@ -55,7 +55,10 @@ flowchart LR
 uv sync --extra dev
 
 # 2. Run the hermetic test suite — no keys needed, proves your setup
-uv run pytest            # 704 tests, about 35 s
+uv run pytest
+
+# Before a push: everything CI runs (lint, image constraints, tests with the coverage gate)
+make check
 
 # 3. (optional) Run the app locally — needs real keys in .env
 cp .env.example .env     # fill in Qdrant / Voyage / Gemini / Redis / Opik

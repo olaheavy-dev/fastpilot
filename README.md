@@ -10,7 +10,6 @@ A production **RAG** system that closes the loop from reading to running:
 [![CI](https://github.com/olaheavy-dev/fastpilot/actions/workflows/ci.yml/badge.svg)](https://github.com/olaheavy-dev/fastpilot/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11.5–3.13-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
-![Tests](https://img.shields.io/badge/tests-213%20passing-brightgreen)
 ![Coverage gate](https://img.shields.io/badge/coverage-≥90%25-brightgreen)
 
 **[Video walkthrough](docs/assets/demo/README.md)** · **[Docs & architecture](https://github.com/olaheavy-dev/fastpilot/wiki)**
@@ -172,7 +171,7 @@ docker compose --profile test up -d redis-test
 REDIS_HOST=localhost REDIS_PORT=6380 REDIS_SSL=false uv run pytest -m integration
 ```
 
-**704 tests**, ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml).
+Ruff-clean, with a **90% coverage gate** enforced in [CI](.github/workflows/ci.yml). `make check` runs what CI runs.
 
 ---
 

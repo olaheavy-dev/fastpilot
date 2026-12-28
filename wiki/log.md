@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-28 — Tidy-up, work in batches, model test widened to OpenAI
+
+- **Added** `make check` (#15): one command for what CI runs. CI's steps call the same Makefile targets, so they cannot drift.
+- **Removed** the hard-coded test counts from the README and four wiki pages (#18, #90, #151); they were 213, 704 and 1,398, the suite has over 1,500. `CLAUDE.md` now names the status file first (#131).
+- **Decided:** the model test (#161) compares Claude **and** OpenAI with Gemini, now: "Claude and OpenAI (Recommended)", "now". It waits for the keys and Gemini credit.
+- **Found:** the backup model uses the same Gemini key and credit as the main one, so it could not help on 26 Dec.
+- **Pages:** [[coding-conventions]], [[testing-strategy]], [[onboarding]], [[overview]], [[feature-coverage]], the decision register, the status file.
+
 ## 2026-12-26 — Clear messages for the other failures (#162, #164)
 
 - **Agent:** when the code ran but the model could not finish the explanation, `done` keeps `success:true`, adds `explanation_failed:true`, and the page says so. Before, there was no explanation and no word about it. The evaluation still counts such a run as a success.
