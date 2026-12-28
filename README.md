@@ -84,9 +84,8 @@ for answers (one setting; Gemini as backup) · Redis 8 (search) · Opik/Comet ·
 ```mermaid
 flowchart LR
   subgraph M["Monthly, on GitHub Actions"]
-    F["Fetch docs, template,<br/>issues, discussions"] --> C{"Enough<br/>changed?"}
-    C -- no --> X["Stop; keep the<br/>current version"]
-    C -- yes --> B["Chunk, embed,<br/>build an index"] --> T{"As good as the<br/>last version?"}
+    C{"Enough<br/>changed?"} -- no --> X["Stop; keep the<br/>current version"]
+    C -- yes --> F["Fetch docs, template,<br/>issues, discussions"] --> B["Chunk, embed,<br/>build an index"] --> T{"As good as the<br/>last version?"}
     T -- yes --> R2[("Versioned<br/>storage")]
     T -- no --> I["Not published;<br/>an issue opens"]
   end
