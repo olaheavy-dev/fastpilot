@@ -605,3 +605,24 @@ def test_cache_embedder_refuses_missing_voyage_key():
     with pytest.raises(ValueError, match="VOYAGE_API_KEY"):
         _CacheEmbedder("voyage-4-lite", 2048, "")
     assert _CacheEmbedder("voyage-4-lite", 2048, "test-key").client is not None
+
+
+# --- the extra note for OpenAI models (28 Dec 2026, #161) ---
+def _system_text(model):
+    from app.services.query_router import QueryRouter
+
+    router = QueryRouter()
+    router._model = model
+    return router.build_prompt("q", [], "HOW_TO")[0].text
+
+
+def test_an_openai_model_gets_the_note_after_the_shared_prompt():
+    from app.prompts import OPENAI_ANSWER_NOTE, TEMPLATES
+
+    assert _system_text("gpt-6-luna") == f"{TEMPLATES['HOW_TO']}\n\n{OPENAI_ANSWER_NOTE}"
+
+
+def test_gemini_keeps_the_shared_prompt_unchanged():
+    from app.prompts import TEMPLATES
+
+    assert _system_text("gemini-3.8-flash") == TEMPLATES["HOW_TO"]

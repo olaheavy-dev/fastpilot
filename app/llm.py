@@ -14,13 +14,13 @@ OPENAI_MAX_RETRIES = 1
 OPENAI_TIMEOUT_SECONDS = 60.0
 
 
-def _is_openai(model: str) -> bool:
+def is_openai(model: str) -> bool:
     return model.startswith("gpt-")
 
 
 def key_name(model: str) -> str:
     """The environment variable that holds the key for ``model``."""
-    return "OPENAI_API_KEY" if _is_openai(model) else "GOOGLE_API_KEY"
+    return "OPENAI_API_KEY" if is_openai(model) else "GOOGLE_API_KEY"
 
 
 def key_for(model: str, settings: Any) -> str:
@@ -30,7 +30,7 @@ def key_for(model: str, settings: Any) -> str:
 
 def make_chat_generator(model: str) -> Any:
     """A Haystack chat generator for ``model``. It reads its key from the environment."""
-    if _is_openai(model):
+    if is_openai(model):
         from haystack.components.generators.chat import OpenAIChatGenerator
 
         return OpenAIChatGenerator(model=model, max_retries=OPENAI_MAX_RETRIES, timeout=OPENAI_TIMEOUT_SECONDS)

@@ -20,11 +20,12 @@ from haystack.dataclasses import ChatMessage
 
 from app.config import get_settings
 from app.formatting import source_label
-from app.llm import key_for, make_chat_generator
+from app.llm import is_openai, key_for, make_chat_generator
 from app.observability import link_prompt_to_trace, track, update_current_span
 from app.prompts import (
     CLASSIFICATION_PROMPT,
     DEFAULT_QUERY_TYPE,
+    OPENAI_ANSWER_NOTE,
     QUERY_TYPES,
     fetch_prompt,
 )
@@ -81,6 +82,8 @@ class QueryRouter:
     def build_prompt(self, query: str, contexts: list[Document], query_type: str) -> list[ChatMessage]:
         system_prompt, prompt_obj = fetch_prompt(query_type)
         link_prompt_to_trace(prompt_obj)
+        if is_openai(self._model):
+            system_prompt = f"{system_prompt}\n\n{OPENAI_ANSWER_NOTE}"
         return [
             ChatMessage.from_system(system_prompt),
             ChatMessage.from_user(f"CONTEXT:\n{self._format_contexts(contexts)}\n\nQUESTION: {query}"),
