@@ -14,6 +14,7 @@ import sys
 import _bootstrap  # noqa: F401  (sys.path side effect)
 
 from app.config import get_settings
+from app.llm import is_openai
 
 # (field, human label) — required for the app to actually run.
 REQUIRED = [
@@ -47,7 +48,9 @@ def main() -> int:
     settings = get_settings()
     ok = True
 
-    for field, label in REQUIRED:
+    # The Google key stays required: the backup model uses it.
+    openai = [("openai_api_key", "OpenAI API key")] if is_openai(settings.llm_model) else []
+    for field, label in REQUIRED + openai:
         value = getattr(settings, field)
         # redis_host defaulting to "localhost" is fine for the local redis-test
         # container, but for the real run we want a cloud host — warn, don't fail.

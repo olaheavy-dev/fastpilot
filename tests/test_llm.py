@@ -30,8 +30,9 @@ def test_a_gpt_model_gets_the_openai_generator(monkeypatch):
     generator = llm.make_chat_generator("gpt-6-luna")
     assert type(generator).__name__ == "OpenAIChatGenerator"
     assert generator.model == "gpt-6-luna"
-    # The SDK's own retries would hold a visitor for a long time before our backup model is tried.
-    assert generator.max_retries == 1
+    # A visitor waits at most 60 to 120 s: no SDK retry, and a timeout that leaves the backup model time to answer.
+    assert generator.max_retries == 0
+    assert generator.timeout == 30.0
 
 
 def test_a_gemini_model_gets_the_google_generator(monkeypatch):

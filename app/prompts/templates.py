@@ -119,8 +119,8 @@ FORMAT:
 
 
 # --- Extra note for OpenAI models ------------------------------------------
-# Added after the template (never registered in Opik), so Gemini and the monthly refresh keep the prompts they
-# were measured with. OpenAI's models answered more briefly and left more out (28 Dec 2026, #161).
+# Added after the template (never registered in Opik), so the monthly refresh, whose main model is Gemini, keeps
+# the prompts it was measured with. The backup model gets the same messages as the main one, note included. OpenAI's models answered more briefly and left more out (28 Dec 2026, #161).
 OPENAI_ANSWER_NOTE = """\
 COMPLETENESS:
 - Answer every part of the question, and include each distinct point in the context that helps answer it: \

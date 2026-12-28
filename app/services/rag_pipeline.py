@@ -3,8 +3,8 @@
 Retrieval (Haystack pipeline): VoyageTextEmbedder + FastembedSparseTextEmbedder →
 QdrantHybridRetriever (prefetch 100/100 → RRF top-50) → VoyageReranker (→ top-10).
 Generation: direct model call with the router-selected prompt; primary ``LLM_MODEL``
-with an ``LLM_FALLBACK_MODEL`` backup, which may be another company's (retry once on 503, fall
-back immediately on 429 and when the credit is used up). ``generate_stream`` streams tokens
+with an ``LLM_FALLBACK_MODEL`` backup, which may be another company's (one retry on 503; any
+other failure before the first token goes straight to the backup). ``generate_stream`` streams tokens
 through an ``asyncio.Queue``.
 
 Resilient init: if creds are missing or the pipeline can't be built, the service
@@ -48,17 +48,16 @@ class RetrievalResult:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
-def _is_rate_limit(err: Exception) -> bool:
-    e = str(err).lower()
-    return any(s in e for s in ("429", "rate limit", "resource exhausted", "quota"))
+def _reply_text(result: dict[str, Any]) -> str:
+    """The reply's text. A blocked or cut-off reply has none: a failure, not an answer."""
+    text = result["replies"][0].text
+    if not (text or "").strip():
+        raise RuntimeError("the model returned an empty answer")
+    return text
 
 
-def _is_out_of_credit(err: Exception) -> bool:
-    e = str(err).lower()
-    return any(s in e for s in ("402", "credits are depleted", "insufficient_quota"))
-
-
-def _is_server_error(err: Exception) -> bool:
+def _is_overloaded(err: Exception) -> bool:
+    """A short overload, worth one more try. Every other failure goes straight to the backup model."""
     e = str(err).lower()
     return any(s in e for s in ("503", "service unavailable", "overloaded"))
 
@@ -216,24 +215,21 @@ class ProductionRAGPipeline:
         for attempt in range(2):
             try:
                 result = await loop.run_in_executor(None, lambda: self.generator.run(messages=prompt_messages))
-                return result["replies"][0].text
+                return _reply_text(result)
             except Exception as exc:  # noqa: BLE001
                 original_error = exc
-                if _is_rate_limit(exc) or _is_out_of_credit(exc):
+                if not _is_overloaded(exc) or attempt == 1:
                     break
-                if _is_server_error(exc) and attempt == 0:
-                    await asyncio.sleep(2)
-                    continue
-                if _is_server_error(exc) and attempt == 1:
-                    break
-                raise
+                await asyncio.sleep(2)
         if self.fallback_generator is None:
             raise RuntimeError(f"Generation failed and there is no backup model: {original_error}") from original_error
         try:
             result = await loop.run_in_executor(None, lambda: self.fallback_generator.run(messages=prompt_messages))
+            answer = _reply_text(result)
             generation_fell_back.set(True)
+            logger.warning("the backup model answered: %s", str(original_error)[:200])
             update_current_span(metadata={"fallback_used": True, "original_error": str(original_error)})
-            return result["replies"][0].text
+            return answer
         except Exception as exc:  # noqa: BLE001
             raise RuntimeError(f"Generation failed on primary and fallback: {exc}") from exc
 
@@ -270,7 +266,7 @@ class ProductionRAGPipeline:
                 for attempt in range(2):
                     try:
                         result = await self.generator.run_async(messages=prompt_messages, streaming_callback=_callback)
-                        queue.full_answer = result["replies"][0].text
+                        queue.full_answer = _reply_text(result)
                         return
                     except Exception as exc:  # noqa: BLE001
                         original_error = exc
@@ -278,19 +274,15 @@ class ProductionRAGPipeline:
                         # without garbling the client's output — surface it as an error.
                         if emitted["any"]:
                             raise
-                        if _is_rate_limit(exc) or _is_out_of_credit(exc):
+                        if not _is_overloaded(exc) or attempt == 1:
                             break
-                        if _is_server_error(exc) and attempt == 0:
-                            await asyncio.sleep(2)
-                            continue
-                        if _is_server_error(exc) and attempt == 1:
-                            break
-                        raise
+                        await asyncio.sleep(2)
                 if self.fallback_generator is None:
                     raise RuntimeError(f"Generation failed and there is no backup model: {original_error}")
                 result = await self.fallback_generator.run_async(messages=prompt_messages, streaming_callback=_callback)
-                queue.full_answer = result["replies"][0].text
+                queue.full_answer = _reply_text(result)
                 queue.fallback_used = True
+                logger.warning("the backup model answered: %s", str(original_error)[:200])
                 queue.fallback_metadata = {"fallback_model": self.fallback_model, "original_error": str(original_error)}
             except Exception as exc:  # noqa: BLE001
                 queue.full_answer = ""

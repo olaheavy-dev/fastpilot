@@ -45,7 +45,7 @@ class ScriptedGenerator:
         if isinstance(b, Exception):
             raise b
         if streaming_callback:
-            for word in b.split(" "):
+            for word in (b or "").split():
                 await streaming_callback(_Chunk(word + " "))
         return {"replies": [_Reply(b)]}
 
@@ -99,12 +99,6 @@ async def test_generate_falls_back_immediately_on_429():
     assert primary.i == 1  # no retry on rate limit
 
 
-async def test_generate_raises_on_unknown_error():
-    p = _pipeline(ScriptedGenerator([ValueError("boom")]))
-    with pytest.raises(ValueError):
-        await p.generate("q", [], [])
-
-
 async def test_generate_stream_yields_tokens():
     p = _pipeline(ScriptedGenerator(["hello world there"]))
     queue = await p.generate_stream("q", [], [])
@@ -117,13 +111,6 @@ async def test_generate_stream_yields_tokens():
     assert "".join(tokens).strip() == "hello world there"
     assert queue.full_answer == "hello world there"
     assert queue.stream_error is None
-
-
-async def test_generate_stream_captures_error():
-    p = _pipeline(ScriptedGenerator([ValueError("stream boom")]))
-    queue = await p.generate_stream("q", [], [])
-    assert await queue.get() is None  # only the sentinel
-    assert queue.stream_error is not None
 
 
 async def test_not_ready_pipeline_degrades():
@@ -338,3 +325,58 @@ def test_a_backup_without_its_key_is_left_out(caplog):
     p._settings = SimpleNamespace(google_api_key="", openai_api_key="k", llm_fallback_model="gemini-3.5-flash-lite")
     assert p._build_fallback() is None
     assert "GOOGLE_API_KEY" in caplog.text
+
+
+# --- any failure of the main model goes to the backup, which is another company's (28 Dec 2026, #161) ---
+def _openai_errors():
+    import httpx
+    import openai
+
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+
+    def status(cls, code, message):
+        return cls(message, response=httpx.Response(code, request=request), body=None)
+
+    return {
+        "500": status(openai.InternalServerError, 500, "Error code: 500 - The server had an error"),
+        "502 html": status(openai.InternalServerError, 502, "<html>Bad gateway</html>"),
+        "401": status(openai.AuthenticationError, 401, "Error code: 401 - Incorrect API key provided"),
+        "404": status(openai.NotFoundError, 404, "Error code: 404 - The model does not exist"),
+        "spend limit": status(openai.RateLimitError, 429, "Error code: 429 - project_spend_limit_exceeded"),
+        "timeout": openai.APITimeoutError(request=request),
+        "connection": openai.APIConnectionError(request=request),
+        "error event in the stream": openai.APIError("The model produced invalid content", request, body=None),
+        "empty reply": "",
+        "no text": None,
+    }
+
+
+@pytest.mark.parametrize("name", list(_openai_errors()))
+async def test_generate_uses_the_backup_for_any_failure_without_a_second_try(name, caplog):
+    primary = ScriptedGenerator([_openai_errors()[name]])
+    assert await _pipeline(primary).generate("q", [], []) == "fallback answer"
+    assert primary.i == 1
+    assert "backup model answered" in caplog.text
+
+
+@pytest.mark.parametrize("name", list(_openai_errors()))
+async def test_generate_stream_uses_the_backup_for_any_failure_before_a_token(name, caplog):
+    primary = ScriptedGenerator([_openai_errors()[name]])
+    queue = await _pipeline(primary).generate_stream("q", [], [])
+    await queue.task
+    assert (queue.full_answer, queue.fallback_used, queue.stream_error) == ("fallback answer", True, None)
+    assert primary.i == 1
+    assert "backup model answered" in caplog.text
+
+
+async def test_an_empty_reply_from_both_models_is_a_failure():
+    with pytest.raises(RuntimeError, match="primary and fallback"):
+        await _pipeline(ScriptedGenerator([""]), ScriptedGenerator([""])).generate("q", [], [])
+
+
+async def test_generate_stream_reports_the_error_when_the_backup_fails_too():
+    p = _pipeline(ScriptedGenerator([ValueError("bad")]), ScriptedGenerator([ValueError("backup down")]))
+    queue = await p.generate_stream("q", [], [])
+    await queue.task
+    assert "backup down" in str(queue.stream_error)
+    assert await queue.get() is None  # one sentinel, so the reader never hangs

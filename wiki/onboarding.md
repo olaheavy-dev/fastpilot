@@ -36,7 +36,7 @@ Three ideas explain almost every design decision in the repo:
 For `POST /query`: a prompt-injection **guard** runs, a **follow-up rewrite** turns
 *"can it be an integer?"* into a standalone question, the **semantic cache** is checked, and
 on a miss the system **classifies and retrieves in parallel**, builds a type-specific prompt,
-**generates** with the main model (`LLM_MODEL`; OpenAI on the live site, Gemini by default), caches the answer, and persists the turn. The streaming endpoint
+**generates** with the main model (`LLM_MODEL`; Gemini by default), caches the answer, and persists the turn. The streaming endpoint
 emits the same pipeline as Server-Sent Events. The full sequence diagram is in
 [[endpoint-summary]].
 

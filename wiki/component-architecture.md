@@ -39,9 +39,9 @@ flowchart LR
 - Reuses the cache lookup's dense embedding so retrieval never re-embeds the same query.
 - `generate_stream()` returns an `asyncio.Queue` of tokens for SSE; a background producer
   task is cancelled if the client disconnects.
-- **`app/llm.py`** picks the company from the model's name: `gpt-…` is OpenAI, everything else Google. It also names the key each one needs, so `LLM_MODEL` alone switches company. The live site uses `gpt-6-luna`; the code default is `gemini-3.8-flash`.
-- Falls back to `gemini-3.5-flash-lite` on the primary model's failure (`fallback_used`): after one retry on a 503, at once on a 429 or when the credit is used up (402). Without the backup's key it starts with a warning and has no backup.
-- OpenAI models get `OPENAI_ANSWER_NOTE` after the shared prompt (fuller answers, second-hand sources named). It is not in Opik, so Gemini and the refresh keep the prompts they were measured with.
+- **`app/llm.py`** picks the company from the model's name: `gpt-…` is OpenAI, everything else Google. It also names the key each one needs, so `LLM_MODEL` alone switches company. The live site moves to `gpt-6-luna` with the next deploy (chosen 28 Dec 2026); the code default is `gemini-3.8-flash`.
+- Falls back to `gemini-3.5-flash-lite` on **any** failure of the main model before the first token (`fallback_used`, and a warning in the log): after one retry on a 503, otherwise at once (used-up credit, a limit, an outage, a 30-second timeout, a wrong key, an empty reply). After the first token an error is shown instead. Without the backup's key it starts with a warning and has no backup.
+- OpenAI models get `OPENAI_ANSWER_NOTE` after the shared prompt (fuller answers, second-hand sources named). It is not in Opik, so the refresh, whose main model is Gemini, keeps the prompts it was measured with. The backup model gets the note too, because it receives the same messages.
 - `is_healthy()` gates `/health` and the `/fix` endpoint.
 
 > **Why this design (evidence, not a default).** T1b was picked by a 4-way pairwise bake-off:

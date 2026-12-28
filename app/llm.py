@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from typing import Any
 
-# The SDK's own retries would hold a visitor for a long time before our backup model is tried.
-OPENAI_MAX_RETRIES = 1
-OPENAI_TIMEOUT_SECONDS = 60.0
+# The page gives up after 60 to 120 s, so the backup model must get its turn well before that. No SDK retry (it would
+# also obey a Retry-After of up to a minute), and 30 s of silence is a failure: the slowest of 188 Luna calls took 16 s.
+OPENAI_MAX_RETRIES = 0
+OPENAI_TIMEOUT_SECONDS = 30.0
 
 
 def is_openai(model: str) -> bool:
