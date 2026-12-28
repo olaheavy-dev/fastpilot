@@ -84,18 +84,20 @@ for answers (one setting; Gemini as backup) · Redis 8 (search) · Opik/Comet ·
 ```mermaid
 flowchart LR
   subgraph M["Monthly, on GitHub Actions"]
-    F["Fetch docs, template,<br/>issues, discussions"] --> B["Chunk, embed,<br/>build an index"] --> T{"As good as the<br/>last version?"}
+    F["Fetch docs, template,<br/>issues, discussions"] --> C{"Enough<br/>changed?"}
+    C -- no --> X["Stop; keep the<br/>current version"]
+    C -- yes --> B["Chunk, embed,<br/>build an index"] --> T{"As good as the<br/>last version?"}
     T -- yes --> R2[("Versioned<br/>storage")]
     T -- no --> I["Not published;<br/>an issue opens"]
   end
   R2 -- "daily: install, check search,<br/>roll back if it fails" --> P["Live site"]
-  U["Every 15 min: is the site up?"] --> P
+  U["Scheduled every 15 min:<br/>is the site up?"] --> P
   A["Daily: ask it a real question"] --> P
   S["Daily: is the corpus healthy?"] --> P
 ```
 
-- **A corpus that refreshes itself.** A workflow rebuilds the corpus and compares it with the last version on
-  the same questions. Only a version that passes is published, and the server installs it within a day. The
+- **A corpus that refreshes itself.** Each month a workflow looks for changes. If enough changed, it rebuilds the
+  corpus and compares it with the last version on the same questions. Only a version that passes is published, and the server installs it within a day. The
   first refreshed corpus went live on 25 December 2026; the first scheduled run is on 2 January 2027.
   → [`wiki/corpus-refresh.md`](wiki/corpus-refresh.md)
 - **A backup model from another company.** OpenAI answers. If it fails before the first word, Gemini answers

@@ -142,6 +142,8 @@ models, so December's scores cannot be compared with June's 0.992.
 | 28 Dec, 3 asks each | Gemini 3.8 Flash | December | 0.885 | 0.944 | 0.616 |
 | 28 Dec, 3 asks each | `gpt-6-luna` with the note (live) | December | 0.900 | 0.944 | 0.615 |
 
+- **Compare only the two 28 December rows with each other.** Between 5 and 28 December the corpus, the number of asks and
+  two reference answers (Q4 and Q5, corrected on 24 Dec) changed, so the lower completeness does not show a worse system.
 - **Scores move by themselves.** The same system asked again varies by about 0.03 on faithfulness: about half from the
   judge, half from the changing answers (measured 8 Dec, #109). The refresh therefore asks each question 3 times, runs
   the old and new versions side by side, and allows a margin of 0.03.
@@ -150,7 +152,8 @@ models, so December's scores cannot be compared with June's 0.992.
 - **Possible bias:** the judge is a Gemini model and also scored Gemini's own answers.
 - **Evidence:** `production_parity.json` (5 Dec) and `model_comparison.json` (28 Dec, all four runs).
 
-**Agent-mode evaluation (June).** The agentic path (retrieve → answer → self-verify →
+**Agent-mode evaluation (June; the committed `agent_eval.json` now holds the 5 Dec run, 0.7 to 0.9; later runs are in
+[`augmentation-decisions.md`](augmentation-decisions.md)).** The agentic path (retrieve → answer → self-verify →
 correct) was probed on 10 FastAPI concept tasks. Success rises from **0.5
 first-attempt-only to 1.0 with self-correction** — a **+0.50** gain (a 50-point
 jump; 5 of 10 tasks needed a second attempt and all 5 then passed). Agent answer

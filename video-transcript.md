@@ -1,7 +1,7 @@
 # Video Transcript
 
 > Written version of the ~3-minute demo, recorded against the deployed app.
-> Video: https://www.loom.com/share/a1d6bf3ee7c54e5c93de4ac8c280992f · Live app: the Railway URL used in the recording is offline (moving to a new host)
+> Video: https://www.loom.com/share/a1d6bf3ee7c54e5c93de4ac8c280992f · Live app: the Railway URL used in the recording is offline; the live app is now at https://fastpilot.olaheavy.dev, and the newer video is in [`docs/assets/demo/`](docs/assets/demo/README.md). This page is kept as history
 
 ## Product Name
 **FastPilot** — *Learn FastAPI, fast.*

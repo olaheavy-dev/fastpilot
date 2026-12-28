@@ -40,13 +40,15 @@ A **grounded code-runner agent**, plus a user-facing **Playground**
 | Metric | Result |
 |---|---|
 | Success **with** self-correction | **10/10 (100%)** — clears the ≥8/10 bar and the 0.80 gate |
-| Success **first attempt only** | **5/10 (50%)** (committed `agent_eval.json`; LLM-variable — an earlier run scored 4/10) |
+| Success **first attempt only** | **5/10 (50%)** (June's run; LLM-variable — an earlier run scored 4/10) |
 | **Self-correction gain** | **+50 points** — *this delta is the augmentation's value* |
 | Self-correcting tasks | **5/10** fail attempt 1 and recover; `response_model` needed **two** fix rounds |
 
-**Update, 5 Dec 2026 (Gemini 3.8 Flash):** 9/10 with self-correction, 7/10 on the first attempt, so the gain is now +20
-points: a stronger model needs less fixing. The committed `agent_eval.json` holds this run; the table above is June's
-(Gemini 2.5 Flash). On 28 Dec 2026 `gpt-6-luna`, which now answers on the live site, passed 10/10.
+**Update, 5 Dec 2026 (Gemini 3.8 Flash):** 9/10 with self-correction, 7/10 on the first attempt: a gain of 20 points
+in that run. The committed `agent_eval.json` holds it; the table above is June's (Gemini 2.5 Flash). The same model gained
+nothing in two other runs (10/10 both ways on 24 Nov, 9/10 both ways on 28 Dec), and `gpt-6-luna`, which now answers on
+the live site, went from 9/10 to 10/10. So newer models rarely need the loop on these tasks, and 10 tasks are too few
+for an exact figure.
 
 In June the loop was doing real work, not cosmetics: roughly half of all tasks only pass *because* the
 agent reads its own traceback and fixes the code.

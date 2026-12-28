@@ -1,6 +1,6 @@
 # Retrieval Strategy
 
-FastPilot retrieves over an index of harmonized documents from four sources (`official_docs`, `template_repo`, `github_issue`, `github_discussion`). The study below used the May 2026 index: 514 documents, 4,232 chunks. Production has 524 documents and 3,121 chunks since 25 Dec 2026, with the same retrieval settings. The production retrieval path is **hybrid search → Voyage rerank → top-10 to the LLM**, the configuration (T1b) that won the head-to-head. Every claim below is grounded in the pairwise evaluation (`week-3/evaluations/week3_comparison.md`), and the live parameters are read from `app/config.py`.
+FastPilot retrieves over an index of harmonized documents from four sources (`official_docs`, `template_repo`, `github_issue`, `github_discussion`). The study below used the May 2026 index: 514 documents, 4,232 chunks. Production has 524 documents and 3,121 chunks since 25 Dec 2026. The pipeline is the same, but that index comes from a rewritten chunker and corrects the BM25 scoring (rare words now count for more, through Qdrant's IDF modifier), so the study's scores describe May's index. The production retrieval path is **hybrid search → Voyage rerank → top-10 to the LLM**, the configuration (T1b) that won the head-to-head. Every claim below is grounded in the pairwise evaluation (`week-3/evaluations/week3_comparison.md`), and the live parameters are read from `app/config.py`.
 
 ## Hybrid search
 

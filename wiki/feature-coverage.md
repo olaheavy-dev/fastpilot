@@ -39,13 +39,13 @@
   with Chat, Agent and Playground public and self-hosted Qdrant and Redis (infra Phase 22c).
 - **Two model companies** — OpenAI `gpt-6-luna` answers, Gemini is the backup for any failure before the first
   token (28 Dec 2026, #161). ([[component-architecture]])
-- **Clear failure messages** — a failed answer says so, in Chat and Agent (#160, #162, #164).
+- **Clear failure messages** — a failed answer says so, in Chat, Agent and Playground (#160, #162, #164).
 
 ### Corpus refresh and live checks
-- **Monthly corpus refresh** — fetch, build, evaluate, compare, publish or stop, on GitHub Actions; the server
+- **Monthly corpus refresh** — fetch, stop if too little changed, build, evaluate, compare, publish or stop, on GitHub Actions; the server
   installs a published version within a day and rolls back if its search check fails. Live corpus:
   `corpus-2026-12-24`. First scheduled run: 2 Jan 2027. ([[corpus-refresh]])
-- **Live checks** — site up (every 15 minutes), corpus healthy (daily), a real question answered (daily); a
+- **Live checks** — site up (scheduled every 15 minutes), corpus healthy (daily), a real question answered (daily); a
   failure opens an issue or fails the run. ([[uptime-check]], [[corpus-refresh]])
 
 ### Engineering

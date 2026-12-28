@@ -76,8 +76,8 @@ _TODO: threshold calibration (Phase 4), Redis Cloud choice rationale, storyline 
 
 ## A corpus that refreshes itself (Dec 2026)
 - 2026-12-05 to 09: **The pipeline.** The corpus code moved into this repository with a rewritten chunker (4,241 chunks became 3,296 on the same documents). A refresh now builds, evaluates and compares before it publishes. **Finding:** the same system asked twice varies by about 0.03 on faithfulness, half from the judge and half from the answers, so each question is asked 3 times (#109).
-- 2026-12-23: **A slow memory leak.** The backend was killed at its 384 MB cap after a week without heavy traffic. Likely cause, not proven: the health check built a new client every 30 seconds. It now keeps one, and memory is still watched (#133).
-- 2026-12-24 to 25: **First refreshed corpus live** (524 documents, 3,121 chunks). The first run failed on a new GitHub token format, and the first install was refused by Qdrant and rolled back. Both failures were safe: nothing bad was published or served.
+- 2026-12-23: **A slow memory leak.** On 15 December the backend was killed at its 384 MB cap after a week of slow growth, with almost no traffic. Likely contributor, not proven: the health check built a new client every 30 seconds. It now keeps one, and memory is still watched (#133).
+- 2026-12-24 to 25: **First refreshed corpus live** (524 documents, 3,121 chunks). It took three runs: the first failed on a new GitHub token format, and the second stopped at a check of the test questions that measured the wrong thing (rewritten the same day). The first install was then refused by Qdrant and rolled back. All three failures were safe: nothing bad was published or served.
 - 2026-12-26: **The site was up and could not answer.** The prepaid Gemini credit ran out. The main and the backup model shared it, so both failed; visitors saw sources and an empty answer, and no check noticed. Three fixes: failed answers now say so (#160), a browser asks the live site a real question every day, and a refresh tests its keys before it spends (#143).
 
 ## A second model company (28 Dec 2026)
