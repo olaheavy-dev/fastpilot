@@ -55,7 +55,7 @@ real `ConversationService` on **`fakeredis`** — plus a `build_client(...)` hel
   the images, dev and CI can't silently diverge. Versions
   are pinned too: the images install with `-c constraints.txt` generated from `uv.lock`, and CI
   fails if those files drift (`scripts/export_constraints.sh --check`). CI installs with
-  `uv sync --frozen --all-extras`, so it tests the locked versions the images ship (issue #25).
+  `uv sync --locked --all-extras` (`make install`), so it tests the locked versions the images ship (issue #25).
 - **Sandbox scan** (`test_executor`, `test_security`) — import allowlist, a regression test per known escape (reflection, shell, string-eval,
   `getattr`/`open`), network, and resource overruns are all asserted blocked.
 - **Resilience** — degraded paths (no Redis, no keys) return `degraded`/structured guards,
@@ -72,7 +72,7 @@ real `ConversationService` on **`fakeredis`** — plus a `build_client(...)` hel
 ## Running
 ```bash
 uv run pytest                 # hermetic (default)
-uv run --frozen pytest --cov=app --cov=runner --cov=corpus --cov=evaluations --cov-report=term-missing --cov-fail-under=90   # like CI
+make check                    # everything CI runs: install, lint, image constraints, tests with the coverage gate
 docker compose --profile test up -d redis-test
 REDIS_HOST=localhost REDIS_PORT=6380 REDIS_SSL=false uv run pytest -m integration
 ```
