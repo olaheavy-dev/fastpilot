@@ -20,6 +20,7 @@ from haystack.dataclasses import ChatMessage
 
 from app.config import get_settings
 from app.formatting import source_label
+from app.llm import key_for, make_chat_generator
 from app.observability import link_prompt_to_trace, track, update_current_span
 from app.prompts import (
     CLASSIFICATION_PROMPT,
@@ -35,7 +36,7 @@ class QueryRouter:
     def __init__(self, *, llm: Any = None):
         s = get_settings()
         self._model = s.llm_model
-        self._google_key = s.google_api_key
+        self._llm_key = key_for(self._model, s)
         self._llm = llm
         self._llm_built = llm is not None
         # Prompt registration happens once at app startup (see main.lifespan), not per router build.
@@ -43,13 +44,9 @@ class QueryRouter:
     def _get_llm(self) -> Any:
         if not self._llm_built:
             self._llm_built = True
-            if self._google_key:
+            if self._llm_key:
                 try:
-                    from haystack_integrations.components.generators.google_genai import (
-                        GoogleGenAIChatGenerator,
-                    )
-
-                    self._llm = GoogleGenAIChatGenerator(model=self._model)
+                    self._llm = make_chat_generator(self._model)
                 except Exception as exc:  # noqa: BLE001
                     logger.warning("Classifier LLM unavailable: %s", str(exc)[:120])
                     self._llm = None

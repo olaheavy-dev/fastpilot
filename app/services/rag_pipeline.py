@@ -2,9 +2,10 @@
 
 Retrieval (Haystack pipeline): VoyageTextEmbedder + FastembedSparseTextEmbedder →
 QdrantHybridRetriever (prefetch 100/100 → RRF top-50) → VoyageReranker (→ top-10).
-Generation: direct Gemini call with the router-selected prompt; primary
-``gemini-3.8-flash`` with a ``gemini-3.5-flash-lite`` fallback (retry once on 503, fall back
-immediately on 429). ``generate_stream`` streams tokens through an ``asyncio.Queue``.
+Generation: direct model call with the router-selected prompt; primary ``LLM_MODEL``
+with an ``LLM_FALLBACK_MODEL`` backup, which may be another company's (retry once on 503, fall
+back immediately on 429 and when the credit is used up). ``generate_stream`` streams tokens
+through an ``asyncio.Queue``.
 
 Resilient init: if creds are missing or the pipeline can't be built, the service
 marks itself not-ready (``is_healthy`` False) instead of raising — the app still
@@ -27,6 +28,7 @@ from haystack import Document
 from haystack.dataclasses import ChatMessage
 
 from app.config import get_settings
+from app.llm import key_for, key_name, make_chat_generator
 from app.observability import track, update_current_span
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,11 @@ def _is_rate_limit(err: Exception) -> bool:
     return any(s in e for s in ("429", "rate limit", "resource exhausted", "quota"))
 
 
+def _is_out_of_credit(err: Exception) -> bool:
+    e = str(err).lower()
+    return any(s in e for s in ("402", "credits are depleted", "insufficient_quota"))
+
+
 def _is_server_error(err: Exception) -> bool:
     e = str(err).lower()
     return any(s in e for s in ("503", "service unavailable", "overloaded"))
@@ -61,7 +68,7 @@ class ProductionRAGPipeline:
         s = get_settings()
         self.collection = s.qdrant_collection
         self.dense_model = s.voyage_embed_model
-        self.gemini_model = s.llm_model
+        self.llm_model = s.llm_model
         self.fallback_model = s.llm_fallback_model
         self._settings = s
 
@@ -76,14 +83,14 @@ class ProductionRAGPipeline:
 
     def _build(self) -> None:
         s = self._settings
-        if not (s.qdrant_url and s.qdrant_api_key and s.voyage_api_key and s.google_api_key):
+        if not (s.qdrant_url and s.qdrant_api_key and s.voyage_api_key and key_for(s.llm_model, s)):
             missing = [
                 k
                 for k, v in {
                     "QDRANT_URL": s.qdrant_url,
                     "QDRANT_API_KEY": s.qdrant_api_key,
                     "VOYAGE_API_KEY": s.voyage_api_key,
-                    "GOOGLE_API_KEY": s.google_api_key,
+                    key_name(s.llm_model): key_for(s.llm_model, s),
                 }.items()
                 if not v
             ]
@@ -97,9 +104,6 @@ class ProductionRAGPipeline:
             )
             from haystack_integrations.components.embedders.voyage_embedders import (
                 VoyageTextEmbedder,
-            )
-            from haystack_integrations.components.generators.google_genai import (
-                GoogleGenAIChatGenerator,
             )
 
             from app.components import QdrantHybridRetriever, VoyageReranker
@@ -140,8 +144,8 @@ class ProductionRAGPipeline:
                     comp.warm_up()
 
             self.pipeline = pipe
-            self.generator = GoogleGenAIChatGenerator(model=s.llm_model)
-            self.fallback_generator = GoogleGenAIChatGenerator(model=s.llm_fallback_model)
+            self.generator = make_chat_generator(s.llm_model)
+            self.fallback_generator = self._build_fallback()
             self.ready = True
             logger.info(
                 "RAG pipeline ready: %s | dense %s + BM25 -> RRF(%d) -> rerank(%d)",
@@ -153,6 +157,16 @@ class ProductionRAGPipeline:
         except Exception as exc:  # noqa: BLE001 - degrade, never crash startup
             logger.warning("RAG pipeline build failed (running degraded): %s", str(exc)[:200])
             self.ready = False
+
+    def _build_fallback(self) -> Any:
+        """The backup model, or ``None`` without its company's key: answers then have no backup."""
+        s = self._settings
+        if not key_for(s.llm_fallback_model, s):
+            logger.warning(
+                "No backup model: %s needs %s", s.llm_fallback_model, key_name(s.llm_fallback_model)
+            )
+            return None
+        return make_chat_generator(s.llm_fallback_model)
 
     @track(name="retrieve")
     async def retrieve(self, query: str, *, dense_embedding: Any = None, max_retries: int = 3) -> RetrievalResult:
@@ -205,7 +219,7 @@ class ProductionRAGPipeline:
                 return result["replies"][0].text
             except Exception as exc:  # noqa: BLE001
                 original_error = exc
-                if _is_rate_limit(exc):
+                if _is_rate_limit(exc) or _is_out_of_credit(exc):
                     break
                 if _is_server_error(exc) and attempt == 0:
                     await asyncio.sleep(2)
@@ -213,6 +227,8 @@ class ProductionRAGPipeline:
                 if _is_server_error(exc) and attempt == 1:
                     break
                 raise
+        if self.fallback_generator is None:
+            raise RuntimeError(f"Generation failed and there is no backup model: {original_error}") from original_error
         try:
             result = await loop.run_in_executor(None, lambda: self.fallback_generator.run(messages=prompt_messages))
             generation_fell_back.set(True)
@@ -262,7 +278,7 @@ class ProductionRAGPipeline:
                         # without garbling the client's output — surface it as an error.
                         if emitted["any"]:
                             raise
-                        if _is_rate_limit(exc):
+                        if _is_rate_limit(exc) or _is_out_of_credit(exc):
                             break
                         if _is_server_error(exc) and attempt == 0:
                             await asyncio.sleep(2)
@@ -270,6 +286,8 @@ class ProductionRAGPipeline:
                         if _is_server_error(exc) and attempt == 1:
                             break
                         raise
+                if self.fallback_generator is None:
+                    raise RuntimeError(f"Generation failed and there is no backup model: {original_error}")
                 result = await self.fallback_generator.run_async(messages=prompt_messages, streaming_callback=_callback)
                 queue.full_answer = result["replies"][0].text
                 queue.fallback_used = True

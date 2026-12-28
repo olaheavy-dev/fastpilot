@@ -151,7 +151,9 @@ def test_build_degrades_without_credentials():
     from types import SimpleNamespace
 
     p = ProductionRAGPipeline.__new__(ProductionRAGPipeline)
-    p._settings = SimpleNamespace(qdrant_url="", qdrant_api_key="", voyage_api_key="", google_api_key="")
+    p._settings = SimpleNamespace(
+        qdrant_url="", qdrant_api_key="", voyage_api_key="", google_api_key="", llm_model="gemini-3.8-flash"
+    )
     p.ready = True
     p._build()  # missing creds → logs which are absent, marks not-ready, no exception
     assert p.ready is False
@@ -282,3 +284,57 @@ async def test_generate_stream_failure_after_emit_is_surfaced():
     assert seen == ["partial "]  # the emitted token reached the client
     assert queue.stream_error is not None  # ...and the failure is reported, not retried
     assert queue.full_answer == ""
+
+
+# --- the backup model when the main company's credit is used up (26 Dec 2026) ---
+_OUT_OF_CREDIT = "402 RESOURCE_EXHAUSTED: Your prepayment credits are depleted"
+
+
+async def test_generate_falls_back_when_the_credit_is_used_up():
+    primary = ScriptedGenerator([RuntimeError(_OUT_OF_CREDIT)])
+    assert await _pipeline(primary).generate("q", [], []) == "fallback answer"
+    assert primary.i == 1  # an empty balance does not refill, so no second try
+
+
+async def test_generate_stream_falls_back_when_the_credit_is_used_up():
+    queue = await _pipeline(ScriptedGenerator([RuntimeError(_OUT_OF_CREDIT)])).generate_stream("q", [], [])
+    await queue.task
+    assert queue.full_answer == "fallback answer"
+    assert queue.fallback_used is True
+
+
+async def test_generate_without_a_backup_reports_the_first_error():
+    p = _pipeline(ScriptedGenerator([RuntimeError(_OUT_OF_CREDIT)]))
+    p.fallback_generator = None
+    with pytest.raises(RuntimeError, match="credits are depleted"):
+        await p.generate("q", [], [])
+
+
+async def test_generate_stream_without_a_backup_reports_the_first_error():
+    p = _pipeline(ScriptedGenerator([RuntimeError(_OUT_OF_CREDIT)]))
+    p.fallback_generator = None
+    queue = await p.generate_stream("q", [], [])
+    await queue.task
+    assert "credits are depleted" in str(queue.stream_error)
+
+
+def test_build_names_the_key_of_the_chosen_model(caplog):
+    from types import SimpleNamespace
+
+    p = ProductionRAGPipeline.__new__(ProductionRAGPipeline)
+    p._settings = SimpleNamespace(
+        qdrant_url="u", qdrant_api_key="k", voyage_api_key="k", google_api_key="k", openai_api_key="",
+        llm_model="gpt-6-luna",
+    )
+    p._build()
+    assert p.ready is False
+    assert "OPENAI_API_KEY" in caplog.text and "GOOGLE_API_KEY" not in caplog.text
+
+
+def test_a_backup_without_its_key_is_left_out(caplog):
+    from types import SimpleNamespace
+
+    p = ProductionRAGPipeline.__new__(ProductionRAGPipeline)
+    p._settings = SimpleNamespace(google_api_key="", openai_api_key="k", llm_fallback_model="gemini-3.5-flash-lite")
+    assert p._build_fallback() is None
+    assert "GOOGLE_API_KEY" in caplog.text
