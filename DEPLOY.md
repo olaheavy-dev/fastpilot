@@ -1,6 +1,7 @@
 # Deploying FastPilot
 
-> **Status 2026-11-23:** production moves to the founder's VPS through infra Phase 22: the stack is
+> **Status 2026-12-28:** production has run on the founder's VPS since 24 Nov 2026, at
+> [fastpilot.olaheavy.dev](https://fastpilot.olaheavy.dev), with Chat, Agent and Playground on. The stack is
 > `deploy/docker-compose.prod.yml` (see "Production on the VPS" below). Railway is offline, and the
 > Railway sections below are **historical**. Do not use them for a new deployment.
 
@@ -20,7 +21,8 @@ socket. The runner has `network_mode: none`, so nothing can reach it over a netw
 if the runner is not used. Run everything locally with `docker compose up backend frontend --build`
 (the runner starts as a dependency).
 
-Do not make Agent and Playground public until the VPS move is done.
+On another host, do not make Agent and Playground public until the runner works there and the rate limits
+below are set up.
 
 **Rate limits (issue #12).** Limits count per visitor address: Chat 15 questions a day, Agent 2 runs a
 minute and 5 a day, Playground 3 runs a minute and 30 a day (`/execute` and `/fix` together). The
@@ -142,27 +144,13 @@ a broken build must never reach production:
 - **Real-phone pass** over the public URL (mobile layout).
 - Pre-demo warmup: hit `/health` + run one query ~5 min before recording (warms the model clients).
 
-## Record the demo (for the README + portfolio)
+## The demo video
 
-A short screen recording is what turns a 10-second README skim into a real look. Record against the
-**deployed public URL** (Loom, or QuickTime → convert to GIF). Keep it **under 2 minutes**, hit these
-beats, then paste the link into the two placeholders in `README.md` (live demo + walkthrough):
-
-1. **Chat** — ask "How do I add JWT auth?" → show the streamed answer + a `[n]` citation.
-2. **Follow-up** — a short follow-up that hits the conversation memory / semantic cache.
-3. **Agent** — "Write and run a POST /items endpoint that returns the created item with HTTP 201,
-   with a self-test asserting status 201" → show the timeline self-correct (Run → error → Fix &
-   rerun → exit 0). This task reliably fails the first attempt then recovers (~6/7 runs), so the
-   self-correct beat actually shows; do a dry-run first and re-run on the rare clean first pass.
-4. **Playground** — tweak the agent's code and re-run it yourself.
-
-For an animated hero GIF in the README, drop the file at `docs/screenshots/hero.gif` and swap the
-`<img src="docs/screenshots/01-welcome.png">` tag at the top of `README.md` to point at it.
-Talking points for the recording live in [`video-transcript.md`](video-transcript.md).
+Recorded on 28 Nov 2026 against the live site. How to make a new one: [`docs/demo-video.md`](docs/demo-video.md).
 
 ## Local parity
-`docker compose up backend frontend` (from the repo root) starts all three services against the same
-managed Redis/Qdrant — same Dockerfiles as the images below.
+`docker compose up backend frontend` (from the repo root) starts all three services, from the same Dockerfiles as
+the images below, against the Qdrant and Redis named in your `.env`.
 
 ## GHCR images
 
@@ -189,4 +177,4 @@ ghcr.io/olaheavy-dev/fastpilot-runner:sha-<short-sha>
 ```
 
 Runtime secrets are supplied by the target platform, to the backend only. The runner gets none. Do not bake Qdrant, Redis, Voyage,
-Google, or Opik credentials into the images.
+OpenAI, Google, or Opik credentials into the images.

@@ -36,6 +36,11 @@ Every sped-up part has a "Sped up" label on screen. The three explainer scenes a
 - The questions, answers, sources and Agent run are real output from that day. Nothing in them is mocked. Waits are sped up, never cut or edited.
 - The question and the Agent task start with "Demo:", so their traces are easy to find.
 
+## What has changed since the recording
+
+The video shows 28 November 2026. The live site now has a newer corpus (524 documents, 3,121 chunks, since 25 December) and
+answers with OpenAI's `gpt-6-luna`, with Gemini as the backup (since 28 December).
+
 ## What is AI-generated
 
 - **The narration.** It is spoken by Chatterbox's built-in voice ([Chatterbox](https://github.com/resemble-ai/chatterbox), by Resemble AI, MIT licence), run on a laptop. No person's voice was recorded or cloned.

@@ -35,10 +35,24 @@
   3/min + 30/day. ([[component-architecture]])
 - **Graceful degradation** — every service degrades; `/health` reports truth.
 - **Observability** — Opik tracing, prompt versioning/registry, feedback scores, online-eval rule.
+- **Live site** — [fastpilot.olaheavy.dev](https://fastpilot.olaheavy.dev) on the founder's VPS since 24 Nov 2026,
+  with Chat, Agent and Playground public and self-hosted Qdrant and Redis (infra Phase 22c).
+- **Two model companies** — OpenAI `gpt-6-luna` answers, Gemini is the backup for any failure before the first
+  token (28 Dec 2026, #161). ([[component-architecture]])
+- **Clear failure messages** — a failed answer says so, in Chat, Agent and Playground (#160, #162, #164).
+
+### Corpus refresh and live checks
+- **Monthly corpus refresh** — fetch, stop if too little changed, build, evaluate, compare, publish or stop, on GitHub Actions; the server
+  installs a published version within a day and rolls back if its search check fails. Live corpus:
+  `corpus-2026-12-24`. First scheduled run: 2 Jan 2027. ([[corpus-refresh]])
+- **Live checks** — site up (scheduled every 15 minutes), corpus healthy (daily), a real question answered (daily); a
+  failure opens an issue or fails the run. ([[uptime-check]], [[corpus-refresh]])
 
 ### Engineering
 - **Test suite**, hermetic by default; **90% coverage gate** in CI; ruff-clean. ([[testing-strategy]])
-- **Dockerized** three-service topology (backend, frontend, runner); Railway deploy config kept as history (`DEPLOY.md`).
+- **Dockerized** three-service topology (backend, frontend, runner), with images published for every merge and pinned
+  by commit in production; Railway deploy config kept as history (`DEPLOY.md`).
+- **Demo video** — 2 min 16 s, narrated, with captions (28 Nov 2026, #20): `docs/assets/demo/`.
 - **Eval harness + evidence**: instruments and golden set in `evaluations/`, scripts in `scripts/05`–`12`; reference answers are private.
 - **Dogfood logging** + harvested log (`evaluations/dogfood_log.md`).
 
@@ -58,14 +72,16 @@ deterministic coverage + a human probe) — is described in the
 | Soak (20-call mixed session) | **0 × 5xx** | `soak_session.json` |
 | Concurrent load (8 sessions + 2 agents, 24 live gens) | **0 × 5xx**, metrics reconcile | `concurrent_soak.json` |
 
+Gemini wrote the answers in this table. The live site has used `gpt-6-luna` since 28 Dec 2026: in a side-by-side test it
+scored 0.900 on faithfulness against Gemini's 0.885, too close to call on 12 questions, at 6.4 s against 15.8 s.
+Figures: `docs/production-decisions.md`.
+
 ## Deferred / planned 🔜
 Tracked here (and as plans in [[plans/README]] when picked up):
 
 | Item | Why deferred |
 |---|---|
-| **Live deploy + public URL** | Railway deploy went offline (Nov 2026). Live again since 24 Nov 2026 at [fastpilot.olaheavy.dev](https://fastpilot.olaheavy.dev), on the founder's VPS with self-hosted Qdrant + Redis (infra Phase 22c). |
-| **Demo video / hero GIF** | Recorded against the deployed URL; placeholders marked in `README.md`. |
-| **Agent and Playground public** | Needs the VPS move (after infra PR #85), with `FRONTEND_PROXY_KEY` set and the frontend reachable only through Cloudflare (see `DEPLOY.md`). Issue #12 (rate limit) is fixed. The runner sidecar itself is built; it is not yet running on a public host. |
+| **MCP server** (#30) | Lets other AI tools search this corpus. Design first, then a local version, then a hosted one. |
 | **Playground keystroke autocomplete** | Streamlit rerun + iframe latency; UX nicety. |
 | **Broader multi-user dogfooding** | Current evidence is single-user (the builder); logging path is proven. |
 
@@ -73,12 +89,14 @@ Tracked here (and as plans in [[plans/README]] when picked up):
 - **The sandbox scan is not a security boundary** — confirmed escapes reach a shell, files and the
   network; one (run-time strings evaluated as annotations) cannot be closed by any static scan.
   The boundary is the runner sidecar. Escaped code can still use the runner's CPU and memory, within
-  its limits. Agent and Playground should not go public until the VPS move is done.
+  its limits.
   ([[component-architecture]])
 - **Cache is conservative by design** — threshold 0.16 favours zero wrong-answer serving over
   hit-rate; the paraphrase/near-miss embedding bands overlap.
 - **Agent self-verification only tests what it thought to test** — a human probe found a
   negative-pagination gap the agent's own tests missed (`human_verification.json`).
+- **Small golden set** — 12 questions show large differences, not small ones; repeated asks vary by about 0.03 on
+  faithfulness, half of it from the judge (#109).
 - **Single-user dogfooding** — genuine usage evidence, but one user.
 
 > When any of these changes, update this page **and** note the change in [[log]] (per

@@ -64,8 +64,9 @@ flowchart LR
     BE --> OP[[Opik / Comet<br/>tracing · prompts · feedback]]
 ```
 
-State is **external** (Qdrant + Redis are managed cloud services); nothing stateful runs in
-a container, so the services scale and restart cleanly (the runner holds no state either). Each backend service
+State lives in **Qdrant and Redis**, which run as two more containers on the same server, on an internal network
+(managed cloud services until Nov 2026). The backend, frontend and runner hold no lasting state, so they can be replaced
+at any deploy. Each backend service
 **degrades internally** — missing credentials or a downed Redis don't crash startup;
 `/health` reports the truth instead (see [[component-architecture]] → *Resilience*).
 

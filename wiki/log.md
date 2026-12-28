@@ -5,6 +5,16 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-28 — Docs caught up with the live site
+
+- **Founder:** "do we need to update docs we have done a lot in to elevate this fastpilot".
+- **Corrected** (rule 8): `README.md`, `DEPLOY.md`, [[feature-coverage]], [[component-architecture]] and [[onboarding]] still said Agent and Playground should not be public (public since 24 Nov); [[overview]] still called Qdrant and Redis managed cloud services; [[feature-coverage]] listed the live site and the video as deferred.
+- **Added:** README section "How it stays current and online" with a diagram, and the model comparison; December's scores in `docs/evaluation-strategy.md` and `docs/augmentation-decisions.md`; `docs/retrieval-strategy.md` says how December's index differs from the one in the study; five weeks of milestones in `docs/iteration-log.md`; "What has changed since the recording" in the video notes.
+- **Added** `evaluations/eval_results/model_comparison.json`: the 28 Dec test's scores (they were only in a temporary folder). Opened: #180.
+- **Screenshots** retaken on the live site. The old ones, from June, showed a theme switch removed on 24 Nov and a canned answer.
+
+---
+
 ## 2026-12-28 — Gemini or OpenAI: tested, `gpt-6-luna` chosen (#161)
 
 - **Tested** `gemini-3.8-flash`, `gpt-6-luna` and `gpt-6.1-terra` on the December corpus (founder: Claude left out). Accuracy is level, but Luna's first answers were less complete. With the note below it is about 2.5 times faster and 18 times cheaper than Gemini. Figures: the decision register.

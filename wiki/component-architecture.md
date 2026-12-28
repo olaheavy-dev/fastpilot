@@ -202,7 +202,7 @@ flowchart LR
   falling back to local execution. Settings: `EXECUTOR_MODE` (`local` | `runner`), `RUNNER_SOCKET`,
   `RUNNER_MAX_IN_FLIGHT`, `ALLOW_LOCAL_EXECUTOR`. Client timeout: `EXECUTOR_WALL_TIMEOUT_S` + 15 s. `/health` shows `executor` and, in runner mode, `components.code_runner`.
 - **What it does not do:** escaped code can still use the runner's CPU and memory, within the limits
-  above. Agent and Playground should not go public until the VPS move is done.
+  above. Agent and Playground have been public since 24 Nov 2026, after the runner's proofs passed on the server.
 
 ### Security + rate limit
 - `security.py` — `InputGuard` (regex prompt-injection detector, deliberately narrow to

@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-28",
+  "issue": 161,
+  "method": "12 golden questions, 3 asks each, cache off; 10 agent tasks, once each",
+  "corpus": "corpus-2026-12-24",
+  "judge_model": "gemini-3.8-flash",
+  "limits": "12 questions; differences of about 0.03 in faithfulness are noise (#109). The judge is a Gemini model. The agent does not use the answer note, so it was not run again with it.",
+  "runs": [
+    {
+      "model": "gemini-3.8-flash",
+      "answer_note": false,
+      "faithfulness": 0.8847,
+      "answer_coverage": 0.9436,
+      "completeness": 0.6155,
+      "median_seconds": 15.8,
+      "usd_per_1000_answers_jan_2027_prices": 23.5,
+      "agent_success": 0.9,
+      "agent_first_attempt": 0.9
+    },
+    {
+      "model": "gpt-6-luna",
+      "answer_note": false,
+      "faithfulness": 0.8894,
+      "answer_coverage": 0.9436,
+      "completeness": 0.5492,
+      "median_seconds": 5.1,
+      "usd_per_1000_answers_jan_2027_prices": 1.1,
+      "agent_success": 1.0,
+      "agent_first_attempt": 0.9
+    },
+    {
+      "model": "gpt-6-luna",
+      "answer_note": true,
+      "faithfulness": 0.9003,
+      "answer_coverage": 0.9436,
+      "completeness": 0.6152,
+      "median_seconds": 6.4,
+      "usd_per_1000_answers_jan_2027_prices": 1.3,
+      "agent_success": null,
+      "agent_first_attempt": null
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "answer_note": false,
+      "faithfulness": 0.8931,
+      "answer_coverage": 0.9436,
+      "completeness": 0.5242,
+      "median_seconds": 7.0,
+      "usd_per_1000_answers_jan_2027_prices": 10.3,
+      "agent_success": 0.9,
+      "agent_first_attempt": 0.9
+    }
+  ]
+}
