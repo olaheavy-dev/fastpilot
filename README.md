@@ -21,8 +21,8 @@ A production **RAG** system that closes the loop from reading to running:
 </div>
 
 > **Live demo:** [fastpilot.olaheavy.dev](https://fastpilot.olaheavy.dev) (Chat, Agent and Playground; daily limits per visitor).
-> The [video walkthrough](docs/assets/demo/README.md) shows it running, and the
-> screenshots below are real renders of the UI.
+> The [video walkthrough](docs/assets/demo/README.md) shows it running. The
+> screenshots were taken on the live site on 28 December 2026.
 
 ---
 
@@ -44,8 +44,8 @@ run code, which means leaving the docs and debugging alone.
 
 <table>
 <tr>
-<td width="33%"><img src="docs/screenshots/02-chat.png" alt="Chat mode — cited answer"><br><sub><b>Chat</b> — grounded answer with a <code>[1]</code> citation</sub></td>
-<td width="33%"><img src="docs/screenshots/03-agent.png" alt="Agent mode — self-correction timeline"><br><sub><b>Agent</b> — Run → AssertionError → Fix & rerun → exit 0</sub></td>
+<td width="33%"><img src="docs/screenshots/02-chat.png" alt="Chat mode — cited answer"><br><sub><b>Chat</b> — an answer with numbered citations and ten sources</sub></td>
+<td width="33%"><img src="docs/screenshots/03-agent.png" alt="Agent mode — generated code, its test output and the explanation"><br><sub><b>Agent</b> — writes the code, runs its own test, <code>exit 0</code></sub></td>
 <td width="33%"><img src="docs/screenshots/04-playground.png" alt="Playground mode — sandboxed run"><br><sub><b>Playground</b> — edit & run in the isolated sandbox</sub></td>
 </tr>
 </table>
@@ -71,12 +71,39 @@ read-only filesystem and dropped Linux capabilities. The backend reaches it over
 each run gets its own unprivileged user, CPU/memory/process/time limits and a clean-up. That runner is
 the security boundary. The import allowlist in front of it is a filter, not a boundary. Escaped code
 can still use the runner's CPU and memory, within its limits. Chat, Agent and Playground have
-rate limits per visitor address (see [`DEPLOY.md`](DEPLOY.md)). Agent and Playground should not go
-public until the move to the VPS is done. Every production service is an explicit **add / skip decision**,
+rate limits per visitor address (see [`DEPLOY.md`](DEPLOY.md)). Every production service is an explicit **add / skip decision**,
 documented in [`docs/production-decisions.md`](docs/production-decisions.md).
 
 **Tech:** FastAPI · Streamlit · Qdrant · Voyage AI (voyage-4-lite + rerank-2.5) · OpenAI or Gemini
 for answers (one setting; Gemini as backup) · Redis 8 (search) · Opik/Comet · Docker (self-hosted VPS) · `uv`.
+
+---
+
+## How it stays current and online
+
+```mermaid
+flowchart LR
+  subgraph M["Monthly, on GitHub Actions"]
+    F["Fetch docs, template,<br/>issues, discussions"] --> B["Chunk, embed,<br/>build an index"] --> T{"As good as the<br/>last version?"}
+    T -- yes --> R2[("Versioned<br/>storage")]
+    T -- no --> I["Not published;<br/>an issue opens"]
+  end
+  R2 -- "daily: install, check search,<br/>roll back if it fails" --> P["Live site"]
+  U["Every 15 min: is the site up?"] --> P
+  A["Daily: ask it a real question"] --> P
+  S["Daily: is the corpus healthy?"] --> P
+```
+
+- **A corpus that refreshes itself.** A workflow rebuilds the corpus and compares it with the last version on
+  the same questions. Only a version that passes is published, and the server installs it within a day. The
+  first refreshed corpus went live on 25 December 2026; the first scheduled run is on 2 January 2027.
+  → [`wiki/corpus-refresh.md`](wiki/corpus-refresh.md)
+- **A backup model from another company.** OpenAI answers. If it fails before the first word, Gemini answers
+  instead. This came from a real failure: on 26 December 2026 the main and the backup model shared one
+  account, its credit ran out, and both stopped.
+- **Checks that ask, not only ping.** On that day the site was up while every new answer failed. A browser now
+  asks the live site a real question every day and opens an issue when the answer fails.
+  → [`wiki/uptime-check.md`](wiki/uptime-check.md)
 
 ---
 
@@ -113,6 +140,19 @@ All measured **live through the production pipeline** (`POST /query`); evidence 
 | Fix-with-AI on broken snippets | **3/3** |
 | Soak (20-call mixed session) | **0 × 5xx** |
 | Concurrent load (8 sessions + 2 agents, 24 live generations at once) | **0 × 5xx** |
+
+The faithfulness, coverage and Agent rows are from 5 December 2026; the other rows are from June. Gemini wrote
+all of those answers. **The live site has answered with OpenAI `gpt-6-luna` since 28 December 2026**, chosen
+from a side-by-side test (12 questions, asked 3 times each, on the current corpus; judge: Gemini 3.8 Flash):
+
+| Model | Faithfulness | Completeness | Median time | Cost per 1,000 answers |
+|---|---|---|---|---|
+| Gemini 3.8 Flash (before) | 0.885 | 0.616 | 15.8 s | $23.50 |
+| **`gpt-6-luna`, with a note asking for fuller answers (live)** | 0.900 | 0.615 | **6.4 s** | **$1.30** |
+
+Twelve questions are too few to call either one better on quality. The gain is speed and cost (at January 2027
+prices). → [`model_comparison.json`](evaluations/eval_results/model_comparison.json),
+[`docs/production-decisions.md`](docs/production-decisions.md)
 
 **Honest findings** (named, not buried): the semantic cache is tuned for **zero wrong-answer serving
 over hit-rate**; a human-in-the-loop probe found a robustness gap the agent's self-tests missed
@@ -164,7 +204,7 @@ Deploying your own copy? See [`DEPLOY.md`](DEPLOY.md) (production: five services
 ## Tests
 
 ```bash
-# Hermetic unit tests (default — no network, no keys, < 10s)
+# Hermetic unit tests (default — no network, no keys; about 90 s on a laptop)
 uv run pytest
 
 # Integration tests — need a local RediSearch container (stand-in for Redis Cloud)

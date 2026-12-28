@@ -86,8 +86,8 @@ You only need keys to talk to live services. See [[testing-strategy]].
   confirmed escapes to a shell, files and the network, including one no static scan can catch
   (strings built at run time that FastAPI evaluates as annotations). The `nobody` privilege drop
   only happens when the server is root. The boundary is the runner sidecar (a separate container with no
-  keys and no network; see [[component-architecture]]). Agent and Playground should not go public until
-  the VPS move is done. This is
+  keys and no network; see [[component-architecture]]). It has run in production
+  since 24 Nov 2026, with Agent and Playground public. This is
   documented openly, not hidden — see [[component-architecture]] and [[feature-coverage]].
 - **Refusals aren't stored in conversation memory** — otherwise the next real question gets
   mis-rewritten as a follow-up. Small decision, real bug avoided.

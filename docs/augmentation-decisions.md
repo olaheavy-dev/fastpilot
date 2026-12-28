@@ -44,7 +44,11 @@ A **grounded code-runner agent**, plus a user-facing **Playground**
 | **Self-correction gain** | **+50 points** — *this delta is the augmentation's value* |
 | Self-correcting tasks | **5/10** fail attempt 1 and recover; `response_model` needed **two** fix rounds |
 
-The loop is doing real work, not cosmetics: roughly half of all tasks only pass *because* the
+**Update, 5 Dec 2026 (Gemini 3.8 Flash):** 9/10 with self-correction, 7/10 on the first attempt, so the gain is now +20
+points: a stronger model needs less fixing. The committed `agent_eval.json` holds this run; the table above is June's
+(Gemini 2.5 Flash). On 28 Dec 2026 `gpt-6-luna`, which now answers on the live site, passed 10/10.
+
+In June the loop was doing real work, not cosmetics: roughly half of all tasks only pass *because* the
 agent reads its own traceback and fixes the code.
 
 **Grounding** (`agent_quality.json`, `08_agent_quality_checks.py`): after making citation

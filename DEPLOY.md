@@ -1,6 +1,7 @@
 # Deploying FastPilot
 
-> **Status 2026-11-23:** production moves to the founder's VPS through infra Phase 22: the stack is
+> **Status 2026-12-28:** production has run on the founder's VPS since 24 Nov 2026, at
+> [fastpilot.olaheavy.dev](https://fastpilot.olaheavy.dev), with Chat, Agent and Playground on. The stack is
 > `deploy/docker-compose.prod.yml` (see "Production on the VPS" below). Railway is offline, and the
 > Railway sections below are **historical**. Do not use them for a new deployment.
 
@@ -20,7 +21,8 @@ socket. The runner has `network_mode: none`, so nothing can reach it over a netw
 if the runner is not used. Run everything locally with `docker compose up backend frontend --build`
 (the runner starts as a dependency).
 
-Do not make Agent and Playground public until the VPS move is done.
+On another host, do not make Agent and Playground public until the runner works there and the rate limits
+below are set up.
 
 **Rate limits (issue #12).** Limits count per visitor address: Chat 15 questions a day, Agent 2 runs a
 minute and 5 a day, Playground 3 runs a minute and 30 a day (`/execute` and `/fix` together). The
@@ -189,4 +191,4 @@ ghcr.io/olaheavy-dev/fastpilot-runner:sha-<short-sha>
 ```
 
 Runtime secrets are supplied by the target platform, to the backend only. The runner gets none. Do not bake Qdrant, Redis, Voyage,
-Google, or Opik credentials into the images.
+OpenAI, Google, or Opik credentials into the images.

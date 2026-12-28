@@ -131,7 +131,26 @@ study and the served pipeline. Per-question, 10 of 12 production answers score
 faithfulness **1.0** (n=12, judge `gemini-2.5-flash`, gate 0.9). Evidence:
 `evaluations/eval_results/production_parity.json`.
 
-**Agent-mode evaluation.** The agentic path (retrieve → answer → self-verify →
+*The table above is June's run. The committed `production_parity.json` now holds the 5 December run below.*
+
+**Later runs (December 2026).** The judge and the answering model both moved from `gemini-2.5-flash` to newer
+models, so December's scores cannot be compared with June's 0.992.
+
+| Run | Answers by | Corpus | Faithfulness | Coverage | Completeness |
+|---|---|---|---|---|---|
+| 5 Dec | Gemini 3.8 Flash | May | 0.900 | 0.935 | 0.703 |
+| 28 Dec, 3 asks each | Gemini 3.8 Flash | December | 0.885 | 0.944 | 0.616 |
+| 28 Dec, 3 asks each | `gpt-6-luna` with the note (live) | December | 0.900 | 0.944 | 0.615 |
+
+- **Scores move by themselves.** The same system asked again varies by about 0.03 on faithfulness: about half from the
+  judge, half from the changing answers (measured 8 Dec, #109). The refresh therefore asks each question 3 times, runs
+  the old and new versions side by side, and allows a margin of 0.03.
+- **So the model was not chosen on quality.** 0.900 against 0.885 is inside that noise. `gpt-6-luna` was chosen because it
+  is about 2.5 times faster and 18 times cheaper at the same quality (`docs/production-decisions.md`).
+- **Possible bias:** the judge is a Gemini model and also scored Gemini's own answers.
+- **Evidence:** `production_parity.json` (5 Dec) and `model_comparison.json` (28 Dec, all four runs).
+
+**Agent-mode evaluation (June).** The agentic path (retrieve → answer → self-verify →
 correct) was probed on 10 FastAPI concept tasks. Success rises from **0.5
 first-attempt-only to 1.0 with self-correction** — a **+0.50** gain (a 50-point
 jump; 5 of 10 tasks needed a second attempt and all 5 then passed). Agent answer
