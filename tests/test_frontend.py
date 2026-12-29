@@ -356,7 +356,7 @@ def test_playground_fallback_editor_runs(monkeypatch):
     at.run()
     assert not at.exception
     next(b for b in at.button if b.label == "▶ Run").click().run()
-    assert at.session_state["pg_result"]["stdout"] == "status 200"
+    assert at.session_state["pg"]["result"]["stdout"] == "status 200"
 
 
 def _playground(monkeypatch, **calls):
@@ -390,11 +390,11 @@ def test_playground_fix_that_fails_says_so_after_the_redraw(monkeypatch, fix):
     failed_run = {"ok": False, "exit_code": 1, "stdout": "", "stderr": "NameError", "duration_ms": 4}
     at = _playground(monkeypatch, execute_code=lambda *a: failed_run, fix_code=fix)
     next(b for b in at.button if b.label == "▶ Run").click().run()
-    at.session_state["pg_fix_preview"] = "an older suggestion"
+    at.session_state["pg"]["fix_preview"] = "an older suggestion"
     next(b for b in at.button if "Fix with AI" in b.label).click().run()
     assert not at.exception
     assert [w.value for w in at.warning] == [styles.FIX_FAILED]
-    assert not at.session_state["pg_fix_preview"]
+    assert not at.session_state["pg"]["fix_preview"]
 
 
 def test_code_the_backend_refuses_for_its_size_is_not_called_our_fault(monkeypatch):
@@ -525,7 +525,7 @@ def test_playground_fix_with_ai_shows_preview(monkeypatch):
     at.run()
     next(b for b in at.button if b.label == "▶ Run").click().run()
     next(b for b in at.button if "Fix with AI" in b.label).click().run()
-    assert at.session_state["pg_fix_preview"] == "fixed = True"
+    assert at.session_state["pg"]["fix_preview"] == "fixed = True"
 
 
 def test_agent_mode_and_teaser_hidden_when_disabled(monkeypatch):

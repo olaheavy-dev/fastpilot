@@ -251,6 +251,12 @@ flowchart LR
   stylesheet draws, and for code) and fails if a token exists only in dark mode. The visual tests (`-m visual`) screenshot both themes.
 - **The Playground editor** (streamlit-monaco) cannot read our tokens: its "streamlit" theme keeps
   light syntax colours, so `playground_view._monaco_theme()` picks `vs-dark` in dark mode.
+- **Slow calls in the Playground** go inside `playground_view._waiting()`. The editor can send a message
+  during a call, and Streamlit then starts a second run beside the first one. The second run waits for the
+  answer; without that, it drew the page too early and the answer never showed. Every press is stored before
+  the wait (`run_code`, `fix_for`, button callbacks), so a press made during a call is not lost and "Apply"
+  uses the suggestion that was on screen. The visual tests cover it
+  with a pretend backend that is as slow as a real one.
 - **Nothing loads from other sites (#65).** The fonts are files in `frontend/static/fonts/` (served at
   `/app/static/fonts/`, `@font-face` rules in `styles.py`). Monaco 0.36.1 is copied into the image beside
   streamlit-monaco's page by `frontend/Dockerfile` (SHA-256 checked), and `frontend/monaco_patch.py` rewrites

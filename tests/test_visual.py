@@ -14,6 +14,7 @@ Run:
 from __future__ import annotations
 
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -421,3 +422,97 @@ def test_the_daily_question_without_a_page(ui_server, monkeypatch):
     monkeypatch.setattr(answer_check, "_OPEN_MS", 3_000)
     assert _ask(f"http://127.0.0.1:{_free_port()}") == "page"  # nothing listens
     assert _ask(f"{ui_server}/_stcore/health") == "page"  # no question box
+
+
+def _playground_with(ui_server, browser, text: str):  # noqa: ANN001
+    """The Playground with `text` typed on a new last line of the editor."""
+    from playwright.sync_api import expect
+
+    page = _open(browser, 1280, "light")
+    page.goto(ui_server, wait_until="domcontentloaded")
+    expect(page.get_by_text("Learn FastAPI by building.")).to_be_visible(timeout=25_000)
+    _switch_mode(page, "Playground — practice")
+    _type_at_end(page, "\n" + text)
+    return page
+
+
+def _editor_lines(page):  # noqa: ANN001
+    # .first: while a call is running, Streamlit also keeps a hidden copy of the editor it replaced.
+    return page.frame_locator('iframe[title*="monaco" i]').first.locator(".view-lines").first
+
+
+def _type_at_end(page, text: str) -> None:  # noqa: ANN001
+    _editor_lines(page).wait_for(state="visible", timeout=15_000)
+    _editor_lines(page).click()
+    page.keyboard.press("ControlOrMeta+End")
+    page.keyboard.type(text)
+
+
+def _failed_run(ui_server, browser):  # noqa: ANN001
+    from playwright.sync_api import expect
+
+    page = _playground_with(ui_server, browser, "print('FAIL_MARKER')")
+    page.wait_for_timeout(1500)  # let the component send its value back to Python
+    page.get_by_role("button", name="▶ Run").click()
+    expect(page.get_by_text("exit 1", exact=False).first).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(1500)
+    return page
+
+
+def test_fix_with_ai_works_on_the_first_press(ui_server, browser):
+    """Editing the code, a failed Run, then ONE press of "Fix with AI" must show the suggestion.
+    It used to show nothing: the editor is rebuilt on that rerun, and its start-up message began a
+    second run that drew the page without the answer (seen on the live site, 29 Dec 2026)."""
+    from playwright.sync_api import expect
+
+    page = _failed_run(ui_server, browser)
+    page.get_by_role("button", name="Fix with AI").click()
+    expect(page.get_by_text("Suggested fix", exact=False).first).to_be_visible(timeout=8_000)
+    page.close()
+
+
+def test_run_pressed_straight_after_typing_shows_its_output(ui_server, browser):
+    """The editor's last message can arrive while /execute is running: the output must still show."""
+    from playwright.sync_api import expect
+
+    page = _playground_with(ui_server, browser, "# edited")
+    page.get_by_role("button", name="▶ Run").click()
+    expect(page.get_by_text("invalid: 422", exact=False).first).to_be_visible(timeout=8_000)
+    page.close()
+
+
+def test_apply_uses_the_suggestion_on_screen(ui_server, browser):
+    """Apply pressed while a newer suggestion is on its way applies the one the visitor saw."""
+    from playwright.sync_api import expect
+
+    page = _failed_run(ui_server, browser)
+    page.get_by_role("button", name="Fix with AI").click()
+    shown = page.get_by_text(re.compile(r"# suggestion \d+")).first
+    expect(shown).to_be_visible(timeout=8_000)
+    seen = re.search(r"# suggestion \d+", shown.inner_text()).group()
+    page.get_by_role("button", name="Fix with AI").click()
+    page.wait_for_timeout(500)  # the newer suggestion takes 2 seconds
+    page.get_by_role("button", name="Apply").click()
+    page.wait_for_timeout(4000)
+    assert seen in _editor_lines(page).inner_text().replace("\u00a0", " ")
+    expect(page.get_by_text("Suggested fix", exact=False)).to_have_count(0)  # the newer one is for replaced code
+    page.close()
+
+
+def test_run_pressed_during_a_fix_is_not_lost(ui_server, browser):
+    """Fix, type, Run at once: the editor's late message must not cancel the waiting Run."""
+    from playwright.sync_api import expect
+
+    page = _failed_run(ui_server, browser)
+    page.get_by_role("button", name="Fix with AI").click()
+    page.wait_for_timeout(700)  # the editor has been rebuilt; the suggestion takes 2 seconds
+    _type_at_end(page, "  # more")
+    runs = _runs(page)
+    page.get_by_role("button", name="▶ Run").click()
+    expect(page.get_by_text(re.compile(r"run \d+")).first).not_to_have_text(runs, timeout=10_000)
+    page.close()
+
+
+def _runs(page) -> str:  # noqa: ANN001
+    """The stub numbers its failed runs, so a test can tell a new run's output from the old one."""
+    return page.get_by_text(re.compile(r"run \d+")).first.inner_text()

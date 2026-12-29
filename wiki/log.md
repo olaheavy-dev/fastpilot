@@ -5,6 +5,15 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-29 — "Fix with AI" works on the first press
+
+- **Found** while trying the walkthrough video's example on the live site: after an edit and a failed run, the first press of "Fix with AI" showed nothing; the second worked. Run pressed straight after typing could lose its output for the same reason.
+- **Cause:** the editor sent a message during the call, Streamlit started a second run beside the first, and that run drew the page without the answer. The tests missed it because their pretend backend answered at once; it is now as slow as a real one.
+- **Fixed** in `frontend/playground_view.py`, with four visual tests: two fail on the old code, and two cover presses made during a wait (the fresh review found those in the first version of the fix). Pages: [[component-architecture]], [[testing-strategy]].
+- **Founder:** a 90 second walkthrough of the three modes will replace the 28 Nov demo (`docs/production-decisions.md`).
+
+---
+
 ## 2026-12-29 — The 3D film is built
 
 - **Built:** the script, voice and recordings (`tools/demo/film.md`, `film_take.py`), and in personal-website the eight 3D scenes, captions, music and effects. 58 seconds. Founder chose the music, "2: Easy Lemon" (CC BY 4.0, credit needed).
