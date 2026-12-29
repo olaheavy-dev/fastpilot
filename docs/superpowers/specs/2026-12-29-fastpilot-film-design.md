@@ -63,17 +63,27 @@ Checked on 29 Dec 2026.
 |---|---|
 | The answer is in three places | [Request Files](https://fastapi.tiangolo.com/tutorial/request-files/) covers `UploadFile`; [Request Body Limits](https://fastapi.tiangolo.com/advanced/request-body-limits/) covers `max_body_size`; the accepted answer in [discussion 8209](https://github.com/fastapi/fastapi/discussions/8209), by FastAPI's author, covers `shutil.copyfileobj` |
 | Saving in pieces is not in the docs | FastAPI's source at 86ea601: no English docs page or example has `copyfileobj`, `aiofiles`, a sized `read()` or `request.stream()` (release notes aside) |
-| One answer joins them | The live site, asked "How do I handle large file uploads in FastAPI without running out of memory?": ten passages (two docs, eight GitHub); the answer cites [1], [2] and [5] for the three parts |
+| One answer joins them | The live site, asked "How do I handle large file uploads in FastAPI without running out of memory?": ten passages (two docs, eight GitHub); the answer cites [1], [2] and [5] for the three parts. Saved in `tools/demo/film/live-answer.md` |
 | Two ways to search | Dense vectors (meaning) and BM25 (keyword), `app/services/rag_pipeline.py`. Say "keyword", never "exact words": BM25 also matches word stems |
 | Agent steps | Plan, retrieve, write, run, fix (at most two fixes), `app/augmentations/agent_orchestrator.py`. Success is `exit 0`. There is no pytest and no "1 passed" |
-| The example runs | Run through `SubprocessExecutor`: 500 KB returns 200, just over 1 MB returns 413, `exit 0` |
+| The example runs | `tools/demo/film/upload_example.py`, run through `SubprocessExecutor`: 500 KB returns 200, just over 1 MB returns 413, `exit 0` |
 | Sealed in | `network_mode: none`, read-only, no keys (`deploy/docker-compose.prod.yml`); processes killed and files removed after each run (`runner/`) |
 
 **Limits the film must respect**
 
 - The library holds example code (the project template), but this answer does not use it. Do not show it as one of the three pieces.
 - The Agent example reads the raw request stream, not `UploadFile`, because the sandbox has no `python-multipart`. Do not label it as the answer's code.
-- Scene 5 is an illustration of the fix step. Do not present it as a recording.
+- Scene 5 is drawn, not recorded, but its code and results come from real runs (see "Capture order").
+- The live answer's save example uses the visitor's own file name in the path, which is unsafe in a real app. Show only the `shutil.copyfileobj` line.
+
+## Capture order
+
+The builder check asked how scenes 5 to 7 stay true. Claude's calls, for the founder to check:
+
+1. **Ask the live site again before the voice is recorded.** The saved, dated answer is enough evidence. The corpus refresh on 2 Jan may change the sources, so check once more before the final render. If the three parts no longer come from two docs pages and GitHub, stop and bring the script back to the founder: scene 2's line depends on it too.
+2. **Record one real Agent run** on the live site, asking for an example that stops an upload over a limit. Its code replaces the stand-in, and appears in scenes 5, 6 and 7, so "that code" and "sends it" are true.
+3. **The error in scene 5 is a real one.** If the Agent's first try fails, use that. If not, break one line of its code, run it, and show the error it really gives. The voice says "if something breaks", so no label is needed.
+4. **Scene 7 is one recording:** Send to Playground, change the limit, press Run, and see the new result.
 
 ## Approaches
 
@@ -88,18 +98,22 @@ Checked on 29 Dec 2026.
 ```text
 fastpilot                                     personal-website (tools/explainers/, never shipped)
   tools/demo/film.md     the approved lines     src/flight/      pilot, scenes, timing
-  tools/demo/narrate.py  --script film.md  -->  public/film/     voice, music (git-ignored)
+  tools/demo/narrate.py  --script film.md  -->  public/film/     voice, music (git-ignore it first)
   tools/demo/...         Playground take   -->  out/             the rendered film (git-ignored)
 ```
 
 - `narrate.py` already takes `--script` and `--out`. Render into a new folder so the demo's audio is not overwritten.
+- `public/film/` is not git-ignored in personal-website today. Add the rule before copying any audio there.
+- The recorder (`tools/demo/walkthrough.py`) accepts only the old demo's scenes and its old Agent task. The film needs its own small recorder for the Agent run and the Playground take.
+- `film.md` headings need `(footage)` or `(explainer)`, or `narrate.py` refuses them.
+- The finished film goes on the website as MP4 and WebM with a poster image, as planned for the old cut, served from the website itself. `out/` stays git-ignored; the FastPilot page's pull request adds the finished files.
 - The test's code is a spike: unformatted, with 11 lint errors, and it opens with the dropped "Your test fails". Keep the pilot, the palette and the library; bring them up to the repository's standard.
 - Animation comes only from the frame number (`useCurrentFrame()`), so every render is the same.
 
 ## Constraints
 
 - **Voice first.** Record it, measure it, then set each scene's length from it.
-- **Captions** appear word by word in the picture, as in the test, in step with the voice. Provide a `.vtt` file too.
+- **Captions** appear word by word in the picture, looking as they do in the test, but in step with the voice (the test uses fixed 0.2 second steps). Provide a `.vtt` file too.
 - **Music** must be free, with a licence that allows use on a public website and in this repository. The founder picks from a short list that states each licence. Effects are made in code.
 - **Dashes:** personal-website allows no dashes between words in public text, captions included.
 - **Reduced motion and data:** the website plays the film only when the visitor presses play.
@@ -110,12 +124,13 @@ fastpilot                                     personal-website (tools/explainers
 
 1. Every scene checked as frames, then the whole film watched with sound and again without.
 2. Captions match the voice, and text stays on screen long enough to read.
-3. The live site is asked the question again just before the final render. If the sources changed, scene 4 changes.
+3. The live site is asked the question again just before the final render (see "Capture order").
 4. `make check` passes in personal-website, and a fresh reviewer who did not build it checks the film against the evidence table.
 5. The founder approves the film before it goes on the website or in the README.
 
 ## Left to the builder
 
+- Compositions: the storyboard is a guide; the table above is the approved content.
 - Camera moves, transitions, and the exact motion in each scene.
 - How the voice's word times are found for the captions.
 - `@types/three` is not approved: either keep the small type file from the test, or ask.
