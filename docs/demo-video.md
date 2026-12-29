@@ -3,7 +3,7 @@
 FastPilot's showcase video (#20) is made in two parts, by one route ([design](superpowers/specs/2026-11-26-showcase-video-design.md)):
 
 - **Part A, here in FastPilot (`tools/demo/`):** the narration in Chatterbox's built-in AI voice, a Playwright recording of the live site held to that narration, and `manifest.json`, which ties the two together.
-- **Part B, in personal-website (`tools/explainers/`, Remotion):** the four explainer scenes (the corpus, the retrieval pipeline, the quality tests, and how the runner contains a visitor's code) and the edit. It renders the full narrated demo (3 to 4 minutes) and a 15 to 30 second silent cut for the website ([plan](superpowers/plans/2026-11-26-showcase-video-remotion.md)).
+- **Part B, in personal-website (`tools/explainers/`, Remotion):** the four explainer scenes (the corpus, the retrieval pipeline, the quality tests, and how the runner contains a visitor's code) and the edit. It renders the full narrated demo (3 to 4 minutes) and a 15 to 30 second silent cut, first meant for the website and replaced there by the 3D film (below) ([plan](superpowers/plans/2026-11-26-showcase-video-remotion.md)).
 
 The method comes from Foresight's demo (its `docs/demo-video.md`), which made a 4:37 video this way on 25 Oct 2026.
 
@@ -112,5 +112,5 @@ tools/demo/.venv/bin/python -m tools.demo.film_take write --line "nonlocal recei
 Part B is in personal-website's `tools/explainers/README.md` ("The FastPilot film"). Three things differ from the demo:
 
 - **No AI label.** The founder chose this for the film only. The demo keeps its label.
-- **A music credit is required** wherever the film is shown: Music: "Easy Lemon" by Kevin MacLeod (incompetech.com), CC BY 4.0, shortened and mixed with speech.
-- **The Agent's failed run is made for the film.** The error is real: it comes from running the Agent's own code in the sandbox with one line taken out. The Agent's real run passed the first time.
+- **A music credit is required** wherever the film is shown: Music: "Easy Lemon" by Kevin MacLeod (incompetech.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened and mixed with speech. Keep the link: the licence asks for it.
+- **The Agent's failed run is made for the film.** The error is real: it comes from running the Agent's own code with one line taken out, on the Mac, through the app's development code runner (`SubprocessExecutor`), not the live site's sealed one. The Agent's real run passed the first time.

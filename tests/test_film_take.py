@@ -22,6 +22,11 @@ def test_a_lost_source_is_named():
     assert missing_parts(ANSWER.replace("Request Body Limits", "Middleware")) == ["Request Body Limits"]
 
 
+def test_a_source_with_another_number_is_named():
+    moved = ANSWER.replace("[5]", "[99]").replace("[3]", "[5]").replace("[99]", "[3]")
+    assert missing_parts(moved) == ["Discussion #8209 as source [5]"]
+
+
 def test_a_failed_first_try_is_used_as_it_is():
     first = Attempt("x", 1, "NameError")
     assert real_error(first, "good", "a", "b") is first

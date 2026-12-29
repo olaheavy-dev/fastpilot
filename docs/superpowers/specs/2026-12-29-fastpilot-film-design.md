@@ -2,6 +2,8 @@
 
 **Date:** 29 Dec 2026. **Size:** a project. **Issues:** personal-website#161 (stage 2), #135. **Storyboard:** [eight scenes, drawn](https://claude.ai/artifact/4spAHm78pwyj1WX4hgS4m2) (private to the founder).
 
+**As built (29 Dec):** 58 seconds, not 70. The scenes are in personal-website's `tools/explainers/src/film/`, not `src/flight/`. The music is "Easy Lemon". How to make it again: [`docs/demo-video.md`](../../demo-video.md).
+
 ## Why
 
 The website's FastPilot page needs a video. The one planned was a 23 second cut of the 28 Nov demo, which is now out of date: it names Gemini and an old chunk count. The founder sent two animated 3D films and asked, "Can we do videos of this quality". A 10 second test showed that we can, and the founder accepted its look and its character, the pilot.
@@ -134,5 +136,5 @@ fastpilot                                     personal-website (tools/explainers
 - Compositions: the storyboard is a guide; the table above is the approved content.
 - Camera moves, transitions, and the exact motion in each scene.
 - How the voice's word times are found for the captions.
-- `@types/three` is not approved: either keep the small type file from the test, or ask.
+- `three` stays untyped, with the small type file from the test: a partial declaration breaks React Three Fiber's types.
 - How the README shows it (likely a still that links to the film).

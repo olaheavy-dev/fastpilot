@@ -45,6 +45,8 @@ AGENT_TASK = (
 )
 # The film's scenes 2 and 4 need every one of these in the live answer or its sources.
 PARTS = ("Request Files", "Request Body Limits", "Discussion #8209", "UploadFile", "max_body_size", "copyfileobj")
+# The film shows these three sources with these numbers.
+CITED = {1: "Request Files", 2: "Request Body Limits", 5: "Discussion #8209"}
 _LIMIT = re.compile(r"^(\w*(?:LIMIT|MAX)\w*(?:\s*:\s*\w+)?\s*=\s*)([\d_]+(?:\s*\*\s*[\d_]+)*)(.*)$", re.M)
 
 
@@ -58,7 +60,13 @@ def missing_parts(answer: str) -> list[str]:
     """The parts of the film's answer that this live answer no longer has. A cached answer proves nothing new."""
     if "cache hit" in answer:
         return ["a fresh answer (this one came from the cache)"]
-    return [part for part in PARTS if part not in answer]
+    lost = [part for part in PARTS if part not in answer]
+    moved = [
+        f"{title} as source [{n}]"
+        for n, title in CITED.items()
+        if title not in lost and not re.search(rf"^\[{n}\] .*{re.escape(title)}", answer, re.M)
+    ]
+    return lost + moved
 
 
 def real_error(first_try: Attempt | None, code: str, line: str, broken: str) -> Attempt:
