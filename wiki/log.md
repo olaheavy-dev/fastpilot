@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-29 — Design for a 3D animated film
+
+- **Founder:** a 70 second 3D film for the website and README replaces the short website cut. Story approved: knowledge is scattered, FastPilot joins it. Design: `docs/superpowers/specs/2026-12-29-fastpilot-film-design.md`; choices: `docs/production-decisions.md`.
+- **Checked:** no FastAPI docs page shows how to save an upload in pieces, and the live site's answer joins two docs pages and a GitHub discussion.
+- **Corrected:** the status file still listed infra #262 as open; it merged on 29 Dec.
+
+---
+
 ## 2026-12-29 — Gemini removal merged; no monthly OpenAI limit
 
 - **Merged:** #183. The 2 Jan refresh uses OpenAI and Claude; the live site changes only at the next deploy.
