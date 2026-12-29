@@ -13,7 +13,9 @@ Run standalone:
 from __future__ import annotations
 
 import asyncio
+import itertools
 import json
+import time
 
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse
@@ -180,10 +182,23 @@ async def agent_stream(body: dict):
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
+_runs, _fixes = itertools.count(1), itertools.count(1)  # so a test can tell a new answer from an old one
+
+
 @app.post("/execute")
 def execute(body: dict):
+    time.sleep(1.5)  # as slow as a real run: an instant answer hides a result that a second run misses
     # Echo a marker back when the code carries one, so a test can prove an edit made in the
     # Monaco editor reached /execute (not the starter code).
+    if "FAIL_MARKER" in str(body.get("code", "")):
+        return {
+            "ok": False,
+            "exit_code": 1,
+            "stdout": "",
+            "stderr": f"AssertionError in run {next(_runs)}",
+            "duration_ms": 2400,
+            "guard": None,
+        }
     marker = "\nreceived: EDIT_MARKER_42" if "EDIT_MARKER_42" in str(body.get("code", "")) else ""
     return {
         "ok": True,
@@ -197,7 +212,8 @@ def execute(body: dict):
 
 @app.post("/fix")
 def fix(body: dict):
-    return {"fixed_code": body.get("code", "") + "\n# fixed", "guard": None}
+    time.sleep(2)  # as slow as a real model: see /execute
+    return {"fixed_code": body.get("code", "") + f"\n# suggestion {next(_fixes)}", "guard": None}
 
 
 @app.post("/feedback")
