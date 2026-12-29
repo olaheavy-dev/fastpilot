@@ -1,7 +1,7 @@
 """Shared helpers for the evaluation instruments.
 
 Environment set-up, readers for question and context records, a sentence splitter, thin wrappers around the
-Voyage reranker, and a JSON-mode Gemini call with retry and repair (temperature 0.1, JSON response mode).
+Voyage reranker, and the judge call: Claude with structured outputs, retried and repaired.
 """
 
 from __future__ import annotations
@@ -140,58 +140,51 @@ def _parse_json(text: str) -> dict[str, Any]:
         return json.loads(repair_json(text))
 
 
-# -- Gemini judge (Haystack GoogleGenAIChatGenerator) ------------------------
+# -- The judge (Claude, structured outputs) -----------------------------------
 JUDGE_TIMEOUT_SECONDS = 180.0  # without it a stalled request would wait for ever and never be asked again
+JUDGE_EFFORT = "medium"  # the setting the judge was tested with (28 Dec 2026)
+LIMITED_WAIT_SECONDS = 30.0
 
 
-def call_gemini_json(
+def call_judge_json(
     prompt: str,
     model: str,
+    schema: dict[str, Any],
     max_retries: int = 4,
-    use_thinking: bool = False,
     on_attempt: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
-    """Single Gemini call in JSON mode with retry, 429 backoff and JSON repair.
+    """Ask the judge once and return its JSON, which follows ``schema`` (a JSON Schema for an object).
+
+    Structured outputs make the reply match the schema, so broken JSON is rare: 0 of 288 calls against 8 of 290
+    without them (https://platform.claude.com/docs/en/build-with-claude/structured-outputs). A cut-off reply, a
+    refusal or an API error is asked again, up to ``max_retries`` requests in all.
 
     ``on_attempt`` runs before every request, retries included (the refresh charges its budget there, so a
     retry is counted like any other call). An exception it raises stops at once: no request, no retry. The
-    generator is built with ``max_retries=1`` (no SDK retries), so each attempt here is exactly one request.
+    generator is built without SDK retries, so each attempt here is exactly one request.
     """
     from haystack.dataclasses import ChatMessage
-    from haystack_integrations.components.generators.google_genai import GoogleGenAIChatGenerator
 
-    generation_kwargs: dict[str, Any] = {"temperature": 0.1, "response_mime_type": "application/json"}
-    if use_thinking:
-        generation_kwargs["thinking_config"] = {"thinking_budget": 10000}
+    from app.llm import is_claude, make_chat_generator, reply_text, status_code
 
-    # max_retries=1: one attempt is one request (no SDK retry), so a per-attempt budget charge counts every request
-    generator = GoogleGenAIChatGenerator(
-        model=model, generation_kwargs=generation_kwargs, max_retries=1, timeout=JUDGE_TIMEOUT_SECONDS
-    )
+    if not is_claude(model):
+        raise ValueError(f"the judge must be a Claude model, not {model!r}")
+    output = {"effort": JUDGE_EFFORT, "format": {"type": "json_schema", "schema": schema}}
+    generator = make_chat_generator(model, timeout=JUDGE_TIMEOUT_SECONDS, generation_kwargs={"output_config": output})
 
     for attempt in range(max_retries):
         if on_attempt is not None:
             on_attempt()  # outside the try: a budget stop is never mistaken for a retryable error
         try:
-            response = generator.run(messages=[ChatMessage.from_user(prompt)])
-            return _parse_json(response["replies"][0].text)
-        except json.JSONDecodeError:
+            return _parse_json(reply_text(generator.run(messages=[ChatMessage.from_user(prompt)])))
+        except Exception as exc:  # noqa: BLE001
             if attempt == max_retries - 1:
                 raise
-            print(f"    [gemini] JSON error, retry {attempt + 1}/{max_retries}")
-            time.sleep(2)
-        except Exception as exc:  # noqa: BLE001
-            msg = str(exc)
-            if ("429" in msg or "RESOURCE_EXHAUSTED" in msg) and attempt < max_retries - 1:
-                m = re.search(r"retry in ([\d.]+)s", msg)
-                wait = float(m.group(1)) + 2 if m else 30
-                print(f"    [gemini] rate limited, waiting {wait:.0f}s")
-                time.sleep(wait)
-            elif attempt < max_retries - 1:
-                print(f"    [gemini] error ({type(exc).__name__}), retry {attempt + 1}/{max_retries}")
-                time.sleep(5)
-            else:
-                raise
+            limited = status_code(exc) in (429, 529)  # a rate limit or an overload: give it time to pass
+            wait = LIMITED_WAIT_SECONDS if limited else 2 if isinstance(exc, json.JSONDecodeError) else 5
+            # The type only: the refresh runs in a public log, and a provider's message may quote what was sent.
+            print(f"    [judge] error ({type(exc).__name__}), retry {attempt + 1}/{max_retries} in {wait:.0f}s")
+            time.sleep(wait)
     raise RuntimeError("unreachable")
 
 

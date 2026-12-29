@@ -8,7 +8,7 @@
    ``API_KEY_SK``, ``API_KEY_AWS``). The redacted text is written back, so the files, ``documents.jsonl`` and
    the index all hold the same text; ``content_sha256`` is computed **after** redaction. This changes the hash
    of every thread it touches, and golden health treats such a source as changed (ruling R3).
-3. **Categorise** every document: rules first, Gemini for the rest (``corpus.categorise``). The model calls
+3. **Categorise** every document: rules first, a model for the rest (``corpus.categorise``). The model calls
    are charged to the run's ``Budget``.
 4. **Check** the bounds: ``general`` at most ``general_max_share`` of the documents, each category's share
    within ``category_shift_max`` (relative) of the previous corpus, every ``file_path`` safe. The share check
@@ -61,8 +61,9 @@ from corpus.stages.fetch import DOCS_DIR, GITHUB_DIR, TEMPLATE_DIR
 from corpus.stages.fetch import fetched_dir as fetched_path
 
 STAGE = "build"
-# gemini-3.5-flash-lite, measured 26 Dec 2026 ($0.30 input, $2.50 output per million tokens; no change announced).
-USD_PER_CATEGORISER_CALL = 0.0004
+# gpt-6-luna, measured 28 Dec 2026 over 494 calls: $0.00018 ($0.125 input with the cache write, $0.50 output per
+# million tokens).
+USD_PER_CATEGORISER_CALL = 0.0002
 DOCUMENTS_NAME = "documents.jsonl"
 FAILED_DOCUMENTS_NAME = "documents.failed.jsonl"  # a failed build's output, kept to see what went wrong; never indexed
 CACHE_NAME = "categories.jsonl"
@@ -371,10 +372,10 @@ def run(
 
 
 def stage(ctx: StageContext) -> Manifest:
-    """The runner's entry: the baseline check-changes pinned; Gemini files what no rule places. This is the first
+    """The runner's entry: the baseline check-changes pinned; the model files what no rule places. This is the first
     stage that pays for anything, so it first tries the keys and files every later stage needs."""
     from corpus import preflight
-    from corpus.categorise import gemini_call
+    from corpus.categorise import model_call
     from corpus.previous import load_baseline
     from corpus.stages.check_changes import open_store
 
@@ -383,7 +384,7 @@ def stage(ctx: StageContext) -> Manifest:
         print(f"stage={STAGE} preflight: {', '.join(problems)}", file=sys.stderr)
         details = {"reason": "preflight", "reasons": problems}
         return Manifest(stage=STAGE, run_id=ctx.cfg.run_id, status="failed", details=details)
-    call = gemini_call(get_settings().categoriser_model)
+    call = model_call(get_settings().categoriser_model)
     return run(ctx.cfg, previous, call=call, budget=ctx.budget)
 
 

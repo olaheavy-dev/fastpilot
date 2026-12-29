@@ -8,8 +8,6 @@ emulate RediSearch HNSW/KNN — the real vector path is an ``integration`` test.
 from __future__ import annotations
 
 import json
-import sys
-import types
 from types import SimpleNamespace
 
 import numpy as np
@@ -17,24 +15,9 @@ import numpy as np
 from tests.conftest import FakeChatGenerator
 
 
-def _install_fake_genai(monkeypatch, factory):
-    """Point the app's lazy ``from haystack_integrations...google_genai import
-    GoogleGenAIChatGenerator`` at ``factory``, whether or not the real integration
-    package is installed. The unit tests must not depend on the provider
-    integrations being importable or configured (they need real creds at runtime), so the
-    test never imports them directly. Registering the
-    whole dotted chain in ``sys.modules`` makes the import resolve to our fake; all
-    entries are undone on teardown via ``monkeypatch``."""
-    chain = (
-        "haystack_integrations",
-        "haystack_integrations.components",
-        "haystack_integrations.components.generators",
-        "haystack_integrations.components.generators.google_genai",
-    )
-    for name in chain:
-        if name not in sys.modules:
-            monkeypatch.setitem(sys.modules, name, types.ModuleType(name))
-    monkeypatch.setattr(sys.modules[chain[-1]], "GoogleGenAIChatGenerator", factory, raising=False)
+def _install_fake_generator(monkeypatch, module, factory):
+    """Give one service a fake ``make_chat_generator``: no provider integration, no key."""
+    monkeypatch.setattr(f"app.services.{module}.make_chat_generator", factory)
 
 
 # --- Query router ---------------------------------------------------------
@@ -363,7 +346,7 @@ def test_conversation_session_info_memory_path():
 async def test_rewrite_falls_back_to_original_on_rewriter_error():
     class _BoomRewriter:
         def run(self, messages=None, **_kw):
-            raise RuntimeError("gemini 500")
+            raise RuntimeError("model 500")
 
     conv = _conv(rewriter=_BoomRewriter())
     conv.add_message("sess_r", "user", "earlier turn")
@@ -437,7 +420,7 @@ async def test_router_classify_defaults_on_llm_exception():
 
     class _BoomLLM:
         def run(self, messages=None, **_kw):
-            raise RuntimeError("gemini 503")
+            raise RuntimeError("model 503")
 
     router = QueryRouter(llm=_BoomLLM())
     result = await router.classify("q")
@@ -464,7 +447,7 @@ def test_router_build_prompt_handles_empty_contexts():
 def test_router_get_llm_builds_from_key(monkeypatch):
     from app.services.query_router import QueryRouter
 
-    _install_fake_genai(monkeypatch, lambda model: SimpleNamespace(model=model))
+    _install_fake_generator(monkeypatch, "query_router", lambda model: SimpleNamespace(model=model))
     router = QueryRouter()  # no llm injected → built lazily
     router._llm_key = "fake-key"
     router._llm_built = False
@@ -485,9 +468,9 @@ def test_router_get_llm_handles_build_failure(monkeypatch):
     from app.services.query_router import QueryRouter
 
     def _boom(model):
-        raise RuntimeError("missing GOOGLE_API_KEY")
+        raise RuntimeError("missing OPENAI_API_KEY")
 
-    _install_fake_genai(monkeypatch, _boom)
+    _install_fake_generator(monkeypatch, "query_router", _boom)
     router = QueryRouter()
     router._llm_key = "fake-key"
     router._llm_built = False
@@ -559,7 +542,7 @@ def test_conversation_builds_rewriter_from_key(monkeypatch):
 
     from app.services.conversation import ConversationService
 
-    _install_fake_genai(monkeypatch, lambda model: SimpleNamespace(model=model))
+    _install_fake_generator(monkeypatch, "conversation", lambda model: SimpleNamespace(model=model))
     conv = ConversationService(redis_client=fakeredis.FakeRedis(decode_responses=True))
     conv._llm_key = "fake-key"
     conv._rewriter_built = False
@@ -573,9 +556,9 @@ def test_conversation_rewriter_build_failure_degrades(monkeypatch):
     from app.services.conversation import ConversationService
 
     def _boom(model):
-        raise RuntimeError("no GOOGLE_API_KEY")
+        raise RuntimeError("no OPENAI_API_KEY")
 
-    _install_fake_genai(monkeypatch, _boom)
+    _install_fake_generator(monkeypatch, "conversation", _boom)
     conv = ConversationService(redis_client=fakeredis.FakeRedis(decode_responses=True))
     conv._llm_key = "fake-key"
     conv._rewriter_built = False
@@ -622,7 +605,7 @@ def test_an_openai_model_gets_the_note_after_the_shared_prompt():
     assert _system_text("gpt-6-luna") == f"{TEMPLATES['HOW_TO']}\n\n{OPENAI_ANSWER_NOTE}"
 
 
-def test_gemini_keeps_the_shared_prompt_unchanged():
+def test_another_companys_model_keeps_the_shared_prompt_unchanged():
     from app.prompts import TEMPLATES
 
-    assert _system_text("gemini-3.8-flash") == TEMPLATES["HOW_TO"]
+    assert _system_text("claude-haiku-5-5") == TEMPLATES["HOW_TO"]

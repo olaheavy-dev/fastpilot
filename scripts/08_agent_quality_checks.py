@@ -9,7 +9,7 @@ of them (or the task concept) — i.e. the citation points at a chunk about the 
 
 AC3.9 (Fix-with-AI): three seeded broken snippets — a syntax error, a missing import, and
 a failing assertion — each get ONE fix round through the same /fix path (AGENT_FIX_PROMPT
--> Gemini -> extract_code), then run in the sandbox. >=2/3 must come back clean (exit 0).
+-> the model -> extract_code), then run in the sandbox. >=2/3 must come back clean (exit 0).
 (The /fix rate-limit coupling is covered separately in tests/test_agent_endpoints.py.)
 
 Needs live creds. Writes evaluations/eval_results/agent_quality.json; exits non-zero if

@@ -82,4 +82,5 @@ _TODO: threshold calibration (Phase 4), Redis Cloud choice rationale, storyline 
 
 ## A second model company (28 Dec 2026)
 - **Tested** Gemini 3.8 Flash, `gpt-6-luna` and `gpt-6.1-terra` on 12 questions, 3 asks each. Quality was level; Luna's answers were less complete (0.549 against 0.616) until a short note asked for fuller ones (0.615).
-- **Chosen:** `gpt-6-luna` with the note: 6.4 s against 15.8 s, and $1.30 against $23.50 per 1,000 answers. Gemini is now the backup, from another company, and takes over after any failure before the first word (#161).
+- **Chosen:** `gpt-6-luna` with the note: 6.4 s against 15.8 s, and $1.30 against $23.50 per 1,000 answers. Gemini became the backup, from another company, and takes over after any failure before the first word (#161).
+- **Then Gemini went completely** (same day, not yet live): `claude-haiku-5-5` becomes the backup and the judge, and the monthly refresh moves to the same models as the live site. Tested first: 22 of 24 planted errors flagged, and 12 of 12 backup answers. A real call also found what faked tests could not: the approved package fails with the newest Anthropic SDK, so that SDK is held at 1.x.

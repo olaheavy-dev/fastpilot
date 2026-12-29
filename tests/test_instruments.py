@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import types
 from types import SimpleNamespace
 
 import pytest
 
+from app import llm
 from app.config import get_settings
 from evaluations.instruments import decomposed_judge as dj
 from evaluations.instruments import eval_common as ec
 from evaluations.instruments import semantic_metrics as sm
+from tests.conftest import api_error, count_requests
 
 
 @pytest.fixture(autouse=True)
@@ -23,13 +26,15 @@ def _no_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _scripted_call(responses: list):
     prompts: list[str] = []
+    schemas: list[dict] = []
     queue = list(responses)
 
-    def call(prompt: str):
+    def call(prompt: str, schema: dict):
         prompts.append(prompt)
+        schemas.append(schema)
         return queue.pop(0)
 
-    call.prompts = prompts  # type: ignore[attr-defined]
+    call.prompts, call.schemas = prompts, schemas  # type: ignore[attr-defined]
     return call
 
 
@@ -37,23 +42,23 @@ V3_RESPONSES = [
     {"claims": ["a", "b", "c", "d"]},
     {
         "verifications": [
-            {"verdict": "supported"},
-            {"verdict": "Supported"},
-            {"verdict": "supported"},
-            {"verdict": "unsupported"},
+            {"claim_num": 1, "verdict": "supported"},
+            {"claim_num": 2, "verdict": "Supported"},
+            {"claim_num": 3, "verdict": "supported"},
+            {"claim_num": 4, "verdict": "unsupported"},
         ]
     },
     {"criteria": ["x", "y"]},
-    {"checks": [{"satisfied": True}, {"satisfied": False}]},
+    {"checks": [{"criterion_num": 1, "satisfied": True}, {"criterion_num": 2, "satisfied": False}]},
 ]
 
 
 # --- the judge model is a setting -------------------------------------------
 def test_judge_model_comes_from_settings(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert get_settings().judge_model == "gemini-3.8-flash"
-    monkeypatch.setattr(get_settings(), "judge_model", "gemini-test-judge")
+    assert get_settings().judge_model == "claude-haiku-5-5"
+    monkeypatch.setattr(get_settings(), "judge_model", "claude-test-judge")
     out = dj.judge_answer("v3", "q", "ans", "ref", ["ctx"], call=_scripted_call(list(V3_RESPONSES)))
-    assert out["judge_model"] == "gemini-test-judge"
+    assert out["judge_model"] == "claude-test-judge"
 
 
 def test_explicit_judge_model_wins_and_is_recorded_everywhere() -> None:
@@ -66,13 +71,13 @@ def test_explicit_judge_model_wins_and_is_recorded_everywhere() -> None:
 def test_default_call_uses_the_judge_model(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[str] = []
 
-    def fake_gemini(prompt: str, model: str, **_):
+    def fake_judge(prompt: str, model: str, schema: dict, **_):
         seen.append(model)
         return {"faithfulness": 4, "completeness": 4}
 
-    monkeypatch.setattr(ec, "call_gemini_json", fake_gemini)
-    dj.judge_answer("v1", "q", "a", "r", ["c"], judge_model="gemini-x")
-    assert seen == ["gemini-x"]
+    monkeypatch.setattr(ec, "call_judge_json", fake_judge)
+    dj.judge_answer("v1", "q", "a", "r", ["c"], judge_model="claude-x")
+    assert seen == ["claude-x"]
 
 
 # --- decomposed judge --------------------------------------------------------
@@ -127,7 +132,7 @@ def test_judge_retrieval_average_precision_and_recall() -> None:
                 ]
             },
             {"criteria": ["p", "q"]},
-            {"attributions": [{"attributed": True}, {"attributed": False}]},
+            {"attributions": [{"claim_num": 1, "attributed": True}, {"claim_num": 2, "attributed": False}]},
         ]
     )
     out = dj.judge_retrieval("q", "r", ["a", "b", "c"], call=call, judge_model="m")
@@ -330,80 +335,118 @@ def test_voyage_client_gives_up_after_its_attempts(monkeypatch: pytest.MonkeyPat
     assert len(calls) == ec.VOYAGE_ATTEMPTS
 
 
-# --- Gemini call: retry, backoff, repair (fake generator, no network) --------
+# --- the judge call: schema, retry, backoff (fake generator, no network) -----
+SCHEMA = dj.SCHEMAS["claims"]
+
+
 def _install_fake_generator(monkeypatch: pytest.MonkeyPatch, outcomes: list) -> list:
+    """Replies are strings, exceptions, or a ready reply object."""
     made: list[dict] = []
 
-    class FakeGenerator:
-        def __init__(self, model: str, generation_kwargs: dict, **extra):
-            made.append({"model": model, "kwargs": generation_kwargs, "extra": extra})
+    def generator(model: str, **options):
+        made.append({"model": model, **options})
 
-        def run(self, messages):
+        def run(messages):
             outcome = outcomes.pop(0)
             if isinstance(outcome, Exception):
                 raise outcome
-            return {"replies": [SimpleNamespace(text=outcome)]}
+            return {"replies": [SimpleNamespace(text=outcome, meta={}) if isinstance(outcome, str) else outcome]}
 
-    mod = types.ModuleType("haystack_integrations.components.generators.google_genai")
-    mod.GoogleGenAIChatGenerator = FakeGenerator  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "haystack_integrations.components.generators.google_genai", mod)
+        return SimpleNamespace(run=run)
+
+    monkeypatch.setattr(llm, "make_chat_generator", generator)
     return made
 
 
-def test_call_gemini_json_returns_parsed_json_and_passes_the_model(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    slept: list[float] = []
+    monkeypatch.setattr(ec.time, "sleep", slept.append)
+    return slept
+
+
+def test_the_judge_is_asked_with_the_schema_it_was_tested_with(monkeypatch: pytest.MonkeyPatch) -> None:
     made = _install_fake_generator(monkeypatch, ['{"ok": true}'])
-    assert ec.call_gemini_json("p", "gemini-z") == {"ok": True}
-    assert made[0]["model"] == "gemini-z" and made[0]["kwargs"]["temperature"] == 0.1
+    assert ec.call_judge_json("p", "claude-z", SCHEMA) == {"ok": True}
+    output = {"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}}
+    # 180 seconds: a stalled request is asked again
+    assert made == [{"model": "claude-z", "timeout": 180.0, "generation_kwargs": {"output_config": output}}]
 
 
-def test_call_gemini_json_thinking_budget(monkeypatch: pytest.MonkeyPatch) -> None:
-    made = _install_fake_generator(monkeypatch, ['{"ok": 1}'])
-    ec.call_gemini_json("p", "m", use_thinking=True)
-    assert made[0]["kwargs"]["thinking_config"] == {"thinking_budget": 10000}
+def test_every_prompt_goes_out_with_the_schema_of_the_key_it_asks_for() -> None:
+    """The prompt's last "Return JSON" line and the schema name the same key, for every judge function."""
+    recall = {"attributions": [{"claim_num": 1, "attributed": True}]}
+    call = _scripted_call([*V3_RESPONSES, {"contexts": []}, {"criteria": ["x"]}, recall])
+    dj.judge_answer("v3", "q", "ans", "ref", ["c1"], call=call, judge_model="m")
+    dj.judge_retrieval("q", "r", ["c"], call=call, judge_model="m")
+    asked = [re.findall(r'Return JSON: \{"(\w+)"', prompt)[-1] for prompt in call.prompts]
+    assert asked == ["claims", "verifications", "criteria", "checks", "contexts", "criteria", "attributions"]
+    assert [list(schema["properties"]) for schema in call.schemas] == [[key] for key in asked]
 
 
-def test_call_gemini_json_retries_bad_json_then_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_every_object_in_a_schema_is_closed() -> None:
+    """Structured outputs refuse an object that allows extra properties."""
+
+    def objects(node):
+        if isinstance(node, dict):
+            if node.get("type") == "object":
+                yield node
+            for value in node.values():
+                yield from objects(value)
+
+    for schema in dj.SCHEMAS.values():
+        for found in objects(schema):
+            assert found["additionalProperties"] is False and found["required"] == list(found["properties"])
+
+
+def test_a_judge_of_another_company_is_refused_before_any_request() -> None:
+    with pytest.raises(ValueError, match="Claude"):
+        ec.call_judge_json("p", "gpt-6-luna", SCHEMA, on_attempt=lambda: pytest.fail("charged"))
+
+
+def test_the_judge_retries_bad_json_then_errors(monkeypatch: pytest.MonkeyPatch, waits: list[float]) -> None:
     _install_fake_generator(monkeypatch, ["not json", '{"ok": 1}'])
-    assert ec.call_gemini_json("p", "m") == {"ok": 1}
+    assert ec.call_judge_json("p", "claude-m", SCHEMA) == {"ok": 1} and waits == [2]
     _install_fake_generator(monkeypatch, ["not json", "still not"])
     with pytest.raises(json.JSONDecodeError):
-        ec.call_gemini_json("p", "m", max_retries=2)
+        ec.call_judge_json("p", "claude-m", SCHEMA, max_retries=2)
 
 
-def test_call_gemini_json_backs_off_on_rate_limit_and_retries_other_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    waits: list[float] = []
-    monkeypatch.setattr(ec.time, "sleep", waits.append)
-    _install_fake_generator(monkeypatch, [RuntimeError("429 retry in 3.0s"), RuntimeError("boom"), '{"ok": 1}'])
-    assert ec.call_gemini_json("p", "m") == {"ok": 1}
-    assert waits == [5.0, 5]
-    _install_fake_generator(monkeypatch, [RuntimeError("RESOURCE_EXHAUSTED"), '{"ok": 1}'])
-    waits.clear()
-    ec.call_gemini_json("p", "m")
-    assert waits == [30]
+@pytest.mark.parametrize(
+    "reply", ["", SimpleNamespace(text='{"claims": [', meta={"finish_reason": "content_filter"})]
+)
+def test_an_empty_or_declined_judgement_is_asked_again(monkeypatch: pytest.MonkeyPatch, waits, reply) -> None:
+    _install_fake_generator(monkeypatch, [reply, '{"ok": 1}'])
+    assert ec.call_judge_json("p", "claude-m", SCHEMA) == {"ok": 1} and waits == [5]
+
+
+def test_the_judge_waits_longer_for_a_limit_or_an_overload(monkeypatch: pytest.MonkeyPatch, waits) -> None:
+    outcomes = [api_error(429, "claude"), api_error(529, "claude"), RuntimeError("boom"), '{"ok": 1}']
+    _install_fake_generator(monkeypatch, outcomes)
+    assert ec.call_judge_json("p", "claude-m", SCHEMA) == {"ok": 1}
+    assert waits == [30, 30, 5]
     _install_fake_generator(monkeypatch, [RuntimeError("down"), RuntimeError("down")])
     with pytest.raises(RuntimeError, match="down"):
-        ec.call_gemini_json("p", "m", max_retries=2)
+        ec.call_judge_json("p", "claude-m", SCHEMA, max_retries=2)
 
 
 @pytest.mark.live
 def test_live_judge_answers_with_the_configured_model() -> None:
-    ec.load_environment(require=["GOOGLE_API_KEY"])
+    ec.load_environment(require=["ANTHROPIC_API_KEY"])
     out = dj.judge_answer("v1", "What is FastAPI?", "A web framework.", "A Python framework.", ["FastAPI is one."])
     assert out["judge_model"] == get_settings().judge_model
 
 
-def test_call_gemini_json_reports_every_attempt_before_it_is_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_judge_reports_every_attempt_before_it_is_sent(monkeypatch: pytest.MonkeyPatch, waits) -> None:
     """Codex round 3, PR #105: a retry is a request too; ``on_attempt`` runs before each one."""
-    monkeypatch.setattr(ec.time, "sleep", lambda s: None)
     _install_fake_generator(monkeypatch, ["not json", RuntimeError("boom"), '{"ok": 1}'])
     attempts: list[int] = []
-    assert ec.call_gemini_json("p", "m", on_attempt=lambda: attempts.append(1)) == {"ok": 1}
+    assert ec.call_judge_json("p", "claude-m", SCHEMA, on_attempt=lambda: attempts.append(1)) == {"ok": 1}
     assert len(attempts) == 3
 
 
-def test_an_on_attempt_error_stops_before_the_request_and_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_on_attempt_error_stops_before_the_request_and_is_not_retried(monkeypatch, waits) -> None:
     """A budget stop raised by ``on_attempt`` passes straight through: no request, no retry."""
-    monkeypatch.setattr(ec.time, "sleep", lambda s: None)
     outcomes = ["not json", '{"ok": 1}']
     _install_fake_generator(monkeypatch, outcomes)
     calls: list[int] = []
@@ -417,22 +460,83 @@ def test_an_on_attempt_error_stops_before_the_request_and_is_not_retried(monkeyp
             raise Stop
 
     with pytest.raises(Stop):
-        ec.call_gemini_json("p", "m", on_attempt=on_attempt)
+        ec.call_judge_json("p", "claude-m", SCHEMA, on_attempt=on_attempt)
     assert outcomes == ['{"ok": 1}']  # the second request was never sent
 
 
-def test_call_gemini_json_turns_sdk_retries_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Each attempt here must be exactly one request (the budget is charged per attempt), whatever the SDK's default."""
-    made = _install_fake_generator(monkeypatch, ['{"ok": 1}'])
-    ec.call_gemini_json("p", "m")
-    assert made[0]["extra"] == {"max_retries": 1, "timeout": 180.0}  # seconds; a stalled request is asked again
+def test_each_judge_attempt_is_one_request(monkeypatch: pytest.MonkeyPatch, waits) -> None:
+    """The real generator and SDK against a server that always answers 503: the budget is charged per attempt."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    sent, attempts = count_requests(monkeypatch, status=503), []
+    with pytest.raises(Exception):  # noqa: B017 (whatever the SDK raises for a 503)
+        ec.call_judge_json("p", "claude-m", SCHEMA, on_attempt=lambda: attempts.append(1))
+    assert len(sent) == len(attempts) == 4
+    body = json.loads(sent[0].content)
+    assert body["output_config"]["format"]["schema"] == SCHEMA and body["max_tokens"] == 16_000
+    assert not {"temperature", "top_p", "top_k"} & set(body)
 
 
 def test_judge_retry_prints_the_type_only(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture) -> None:
     """The refresh runs in a public log: a provider's message may quote what was sent to it."""
     monkeypatch.setattr(ec.time, "sleep", lambda seconds: None)
     _install_fake_generator(monkeypatch, [ConnectionError("MARKER-LEAK text"), '{"ok": 1}'])
-    assert ec.call_gemini_json("p", "m") == {"ok": 1}
+    assert ec.call_judge_json("p", "claude-m", SCHEMA) == {"ok": 1}
     out = capsys.readouterr()
     assert "error (ConnectionError), retry 1/4" in out.out
     assert "MARKER-LEAK" not in out.out + out.err
+
+
+# --- one verdict per claim -----------------------------------------------------------------------------------
+
+
+def _verdicts(*rows):
+    return {"verifications": [{"claim_num": n, "verdict": v, "quote": ""} for n, v in rows]}
+
+
+def _faithfulness(*replies):
+    call = _scripted_call([{"claims": ["a", "b"]}, *replies, {"criteria": []}])
+    out = dj.judge_answer("v3", "q", "ans", "ref", ["c"], call=call, judge_model="m")
+    return out["faithfulness"], len(call.prompts)
+
+
+GOOD = _verdicts((1, "supported"), (2, "unsupported"))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        _verdicts((1, "supported"), (1, "supported"), (1, "supported"), (1, "supported")),
+        _verdicts((1, "supported")),
+        _verdicts((1, "supported"), (2, "supported"), (3, "supported")),
+        _verdicts((0, "supported"), (1, "supported")),
+    ],
+    ids=["repeated", "missing", "one too many", "counted from 0"],
+)
+def test_verdicts_that_do_not_match_the_claims_are_asked_for_again(bad) -> None:
+    assert _faithfulness(bad, GOOD) == (0.5, 4)
+
+
+def test_verdicts_that_never_match_can_only_lower_the_score() -> None:
+    """A claim counts when it has a verdict and every verdict for it says supported; never more than once."""
+    repeated = _verdicts((1, "supported"), (1, "supported"), (1, "supported"), (5, "supported"))
+    assert _faithfulness(repeated, repeated)[0] == 0.5
+    split = _verdicts((1, "supported"), (1, "unsupported"), (2, "supported"))
+    assert _faithfulness(split, split)[0] == 0.5
+
+
+def test_no_reply_can_score_outside_0_to_1() -> None:
+    import random
+
+    rng = random.Random(1)
+    for _ in range(300):
+        rows = [(rng.randint(-1, 4), rng.choice(["supported", "unsupported"])) for _ in range(rng.randint(0, 6))]
+        assert 0.0 <= _faithfulness(_verdicts(*rows), _verdicts(*rows))[0] <= 1.0
+
+
+def test_criteria_and_recall_count_each_number_once() -> None:
+    checks = {"checks": [{"criterion_num": 1, "satisfied": True}] * 3}
+    call = _scripted_call([{"claims": []}, {"criteria": ["a", "b"]}, checks, checks])
+    assert dj.judge_answer("v3", "q", "ans", "ref", ["c"], call=call, judge_model="m")["completeness"] == 0.5
+    found = {"attributions": [{"claim_num": 1, "attributed": True, "context_rank": 1}] * 3}
+    call = _scripted_call([{"contexts": []}, {"criteria": ["a", "b"]}, found, found])
+    assert dj.judge_retrieval("q", "r", ["c"], call=call, judge_model="m")["contextual_recall"] == 0.5

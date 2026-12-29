@@ -37,8 +37,8 @@
 - **Observability** — Opik tracing, prompt versioning/registry, feedback scores, online-eval rule.
 - **Live site** — [fastpilot.olaheavy.dev](https://fastpilot.olaheavy.dev) on the founder's VPS since 24 Nov 2026,
   with Chat, Agent and Playground public and self-hosted Qdrant and Redis (infra Phase 22c).
-- **Two model companies** — OpenAI `gpt-6-luna` answers, Gemini is the backup for any failure before the first
-  token (28 Dec 2026, #161). ([[component-architecture]])
+- **Two model companies** — OpenAI `gpt-6-luna` answers, Claude (`claude-haiku-5-5`) is the backup for any failure before the first
+  token (28 Dec 2026, #161; the backup was Gemini at first). ([[component-architecture]])
 - **Clear failure messages** — a failed answer says so, in Chat, Agent and Playground (#160, #162, #164).
 
 ### Corpus refresh and live checks

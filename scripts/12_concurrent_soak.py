@@ -59,7 +59,7 @@ async def _user_session(client, uid: int) -> list[dict]:
     out = []
     for q in _user_queries(uid):
         # cache OFF so every call hits the full generate path — this is a *generation* load
-        # test (concurrent Gemini calls exercise the 429→fallback ladder), not a cache demo.
+        # test (concurrent model calls exercise the 429→fallback ladder), not a cache demo.
         r = await client.post("/query", json={"query": q, "session_id": sid, "use_cache": False})
         meta = r.json().get("metadata", {}) if r.status_code < 500 else {}
         out.append({"uid": uid, "status": r.status_code, "refused": bool(meta.get("refused")),

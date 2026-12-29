@@ -28,7 +28,7 @@ ids, counts and reason codes only, never corpus text.
 | 1 | `check-changes` | Asks whether anything changed enough to build: 5 or more docs pages (compared by the hash of the converted Markdown), a new template release, 20 or more new recent thread ids, or 90 days since the last corpus. Nothing changed means `no-change` and the run ends green. A docs page that fails (any answer but 200, 404 or 410) is an error (`probe-error`), never a removed page. It also pins the baseline (see below). | counts, trigger names, pinned baseline (tag, seq, snapshot hash) |
 | 2 | `fetch` | Downloads the three public sources into `<work-dir>/fetched/`. Threads are chosen by `corpus.selection` (maintainer-answered only, scored; threads the golden set cites are always kept). When a recent thread is also an all-time pick, the next recent thread takes its place; older threads (`fill`) are used only when the window has no more. Only a docs page that answers 404 or 410 is left out as gone. A page that still answers 5xx or 429, or cannot be reached (a connection dropped mid-page included), after three tries stops the crawl at once; any other error (403 and other 4xx, not retried) is counted and the crawl goes on. Either fails the stage with `docs-unavailable` (a count of pages, no paths), so an outage or a blocked crawler never reads as removed pages. | counts, ids, GitHub call count, `pinned_problems` |
 | 3 | `validate` | Refuses a fetch that answered but is wrong (a 404 page for every URL, an empty GitHub page): counts within tolerance, English pages only, must-exist pages present. | failed checks by name and numbers |
-| 4 | `build` | First tries the keys and files that later stages need ([Preflight](#preflight-one-tiny-request-before-any-spend)). Then converts, redacts emails and key-like strings in threads, categorises every document (rules first, Gemini for the rest), checks the category bounds, writes `documents.jsonl`. Each valid model answer is saved at once in `<work_dir>/cache/categories.jsonl` (kept across failed or stopped builds, so a retry does not pay again). If the model says `general`, it is asked once more for the most specific category; if it says `general` again, the document stays `general` and the 6% gate decides. Saved answers carry a fingerprint of the categoriser model and prompt, so a change of either means they are not used. `reasked_general` and `stayed_general` count only documents asked in this attempt (answers from the cache or the previous corpus are not re-asked). A failed build keeps `build/documents.failed.jsonl` for diagnosis (index never reads it), and the `general-share` failure lists the `file_path`s filed as general. | counts, category counts, `category_rebaseline`, `reasked_general`, `stayed_general`, `template_ref`, `recent_ids` |
+| 4 | `build` | First tries the keys and files that later stages need ([Preflight](#preflight-one-tiny-request-before-any-spend)). Then converts, redacts emails and key-like strings in threads, categorises every document (rules first, `gpt-6-luna` for the rest), checks the category bounds, writes `documents.jsonl`. Each valid model answer is saved at once in `<work_dir>/cache/categories.jsonl` (kept across failed or stopped builds, so a retry does not pay again). If the model says `general`, it is asked once more for the most specific category; if it says `general` again, the document stays `general` and the 6% gate decides. Saved answers carry a fingerprint of the categoriser model and prompt, so a change of either means they are not used. `reasked_general` and `stayed_general` count only documents asked in this attempt (answers from the cache or the previous corpus are not re-asked). A failed build keeps `build/documents.failed.jsonl` for diagnosis (index never reads it), and the `general-share` failure lists the `file_path`s filed as general. | counts, category counts, `category_rebaseline`, `reasked_general`, `stayed_general`, `template_ref`, `recent_ids` |
 | 5 | `index` | Embeds the documents (Voyage dense, BM25 sparse) into a Qdrant collection and takes a snapshot with its SHA-256. Checks the chunk count (at most 6,000 and within 25% of the last corpus) and the snapshot size (at most 200 MB). The Voyage tokens are counted batch by batch as Voyage answers (the index refuses to start if the Voyage embedder has no client to count on), so a failure on a later Voyage batch, in FastEmbed or in Qdrant still records every billed batch in the failed manifest and a retry starts from them. Fails early with reason `qdrant-key-missing` when `CORPUS_QDRANT_API_KEY` is empty, before any Voyage tokens are spent (the backend refuses to query Qdrant without a key; Part 3 starts the job's Qdrant with a per-job random key). | counts, index settings fingerprint, `settings_migration` |
 | 6 | `golden-health` | Decides which golden questions are still valid: a source removed makes a question stale; a changed source is compared with the passages the answer was written from (see [Golden questions](#golden-questions-when-is-an-answer-stale)). At least 10 of 12 must stay valid. | valid ids, stale ids with reason codes |
 | 7 | `evaluate` | Starts the published backend and runner images, asks the valid questions and the Agent tasks through HTTP, and records per-question scores. Rescores the previous snapshot when needed, including on a dip against the previous report's scores (reason `dip`, from 8 Dec 2026, #109), and does a side-by-side rerun when the dip stays. Also runs the freshness probes (report only). Fails with reason `qdrant-key-missing` before any container starts when the key is empty. | scores, baseline scores, rescore reasons, rerun, probes |
@@ -56,8 +56,10 @@ Each stored reference answer was written from passages, kept with it in the priv
 source changes, golden-health compares those passages with the source's new text:
 
 1. Every passage still stands word for word (spacing aside): valid, no model call.
-2. A passage changed: Gemini gets the answer, the changed passages and the whole new page. It says NO only if the
+2. A passage changed: the judge model (`claude-haiku-5-5`) gets the answer, the changed passages and the whole new page. It says NO only if the
    update contradicts the answer or removes something it relies on. A renamed function, setting or file counts.
+   A reply that is neither YES nor NO (declined, cut off or empty) says nothing about the answer: it is asked again,
+   and after three such replies the stage fails with `error`.
 3. A changed source with no text, or no stored passage: stale, no model call.
 
 A question that was already stale is compared on all its sources, because the one that made it stale may not
@@ -65,7 +67,9 @@ have changed since.
 
 Known limits: step 1 does not notice a warning added elsewhere on a page whose passage is unchanged, nor a
 change of indentation alone, and the
-model can miss a rename (in the trial it missed 1 of 10, a variable in an example).
+model can miss a rename. In a trial on 28 Dec 2026 `claude-haiku-5-5` missed 8 of 19 (a script picked the names, and some
+hardly matter to the answer), and called 3 of 24 answers stale although their page had not changed. Gemini, the judge until
+then, missed 1 of 10 and called none of 12 stale in its own trial. So read each stale-question issue before you accept it.
 
 Until 24 Dec 2026 the check asked "is the answer still correct and supported by these sources?" and sent only the
 first 12,000 characters of each. That rejected 9 of 12 answers against May's **own unchanged** text, so it
@@ -86,7 +90,8 @@ counted too and a limit stops the run before the request that would pass it. The
 golden-health judge send one request per call (SDK retries off; after a 408, 429, 5xx or a dropped connection
 `with_retries` asks again after 5, 20 and 60 seconds, each ask charged; a request
 may take 60 seconds, 180 for the evaluation judge and golden-health's, whose prompts hold whole pages); the evaluation judge charges each attempt of
-its JSON retry loop (SDK retries off there too). The backend's own Gemini calls happen inside its container, so
+its JSON retry loop (SDK retries off there too). The judge must give one verdict per numbered claim or criterion; a
+reply that repeats or skips a number is asked for once more, and after that an item without a clear yes does not count. The backend's own model calls happen inside its container, so
 they are estimates: 2 calls per ask and 5 per Agent task (dollars: "What a refresh costs", below). Every stage
 records its spend so far in its manifest, a failed one too, so a later `--stage` run in another
 process (or a retry) carries the total forward and the budget holds across pieces.
@@ -104,8 +109,8 @@ Three files under `.github/workflows/`. Two run by themselves: `corpus-status.ym
 `corpus-refresh.yml` monthly (`17 4 2 * *`: the 2nd at 04:17 UTC, first on 2 Jan 2027). `tests/test_workflows.py` requires
 exactly these two lines. All three can be started by hand from the repository's **Actions** page (**Run workflow**).
 
-**Around the 2nd:** beforehand, check that the prepaid Gemini credit covers a refresh ("What a refresh costs", below) and the live site:
-[Google keeps one balance per billing account](https://aistudio.google.com/docs/billing), shared by all its projects. GitHub can delay or drop a scheduled run without telling anyone
+**Around the 2nd:** beforehand, check that OpenAI and Anthropic both have credit for a refresh ("What a refresh costs", below) and for
+the live site: the refresh uses the live site's keys, so it shares their credit and their monthly limits. GitHub can delay or drop a scheduled run without telling anyone
 ([docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
 The daily check opens an issue the next day if no run has started (#157); then start one by hand. If it published a version, the server installs that by itself within a day, with no
 approval step; "Corpus rollback" undoes it.
@@ -119,7 +124,7 @@ and its folder has a permanent lock in R2 (nothing in it can be deleted or overw
 |---|---|---|
 | Prepare | Pulls this commit's backend and runner images, starts a throwaway Qdrant (1 GB, random key) | none |
 | Golden file | `python -m corpus.golden_file`: downloads the private golden file and checks it against the public one | R2 read keys |
-| Build and evaluate | `--until decide`, then writes `decision` | R2 read keys, Gemini, Voyage, workflow token |
+| Build and evaluate | `--until decide`, then writes `decision` | R2 read keys, OpenAI, Anthropic, Voyage, workflow token |
 | Publish | Only when `decision` is `publish`: `--stage publish --publish` | R2 write keys, workflow token |
 | Report a failure | Only after a failure or a cancel: `--report-failure` | R2 write keys, workflow token |
 
@@ -138,10 +143,11 @@ stops there with reason `preflight` and names every problem in the failure issue
 
 | Reason code | What it means | What to do |
 |---|---|---|
-| `gemini-key-bad` | The Gemini key is missing, badly pasted (a space or a line break in it) or refused | Set `GOOGLE_API_KEY` again in the `corpus-refresh` environment |
-| `gemini-credit-or-limit` | The prepaid credit is used up (402), or a limit still refused after four tries (429): the monthly spend cap or a rate limit | Check both on the AI Studio spend page |
-| `gemini-check-failed` | Any other Gemini failure, such as an outage or a model that no longer exists | Run again later; if it repeats, check the model names in `app/config.py` |
-| `voyage-key-bad` | The same as for Gemini | Set `VOYAGE_API_KEY` again |
+| `model-name-unknown` | A model name in the settings is not a `gpt-…` or `claude-…` name, or the judge is not a Claude model | Correct the model names (`app/config.py`, or `LLM_MODEL` in a local `.env`) |
+| `openai-key-bad`, `claude-key-bad` | The key is missing, badly pasted (a space or a line break in it) or refused (401, 403) | Set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` again in the `corpus-refresh` environment |
+| `openai-credit-or-limit`, `claude-credit-or-limit` | No credit, a spend limit reached, or a rate limit still refused after four tries (402, 429; for Claude also 400, its answer when a limit you set is reached) | Check the credit and the limits: OpenAI's Limits page, or Billing and Limits in the Claude Console |
+| `openai-check-failed`, `claude-check-failed` | Any other failure, such as an outage or a model that no longer exists | Run again later; if it repeats, check the model names in `app/config.py` |
+| `voyage-key-bad` | The key is missing, badly pasted or refused | Set `VOYAGE_API_KEY` again |
 | `voyage-limit` | Voyage still answered 429 after six tries | Check the Voyage account's billing and limits |
 | `voyage-check-failed` | Any other Voyage failure | Run again later; if it repeats, check the key, the account and the model names |
 | `bm25-files-failed` | The BM25 word-search files could not be downloaded from Hugging Face | Run again later |
@@ -240,7 +246,8 @@ re-baselines the shares.
 
 | Name | Used by |
 |---|---|
-| `GOOGLE_API_KEY` | Gemini calls. Use the key of the `fastpilot-refresh` Google project, not the production key. |
+| `OPENAI_API_KEY` | `gpt-6-luna`: the answers and the categories. The live site's key (founder, 28 Dec 2026: "Same key as the live site"). |
+| `ANTHROPIC_API_KEY` | `claude-haiku-5-5`: the evaluation judge, golden-health and the backup model. Also the live site's key. |
 | `VOYAGE_API_KEY` | Embedding, reranking and the freshness probes. |
 | `GITHUB_TOKEN` | fetch (reading `fastapi/fastapi`), and the issues the refresh opens. |
 | `R2_ENDPOINT`, `R2_READ_ACCESS_KEY_ID`, `R2_READ_SECRET_ACCESS_KEY` | Reading `index.json` and snapshots. |
@@ -258,15 +265,15 @@ re-baselines the shares.
   - `baseline-moved`: publish found a newer `published` version than the pinned one.
   - `already-published`: the newest entry already has this run's snapshot hash (a rerun after the index write).
   - `settings-migration`: a query-compatibility field differs from the baseline (see below).
-  - `budget`: a spend limit was crossed (Gemini calls, Gemini dollars or Voyage tokens; the limits are in `corpus/config.py`).
+  - `budget`: a spend limit was crossed (model calls, model dollars or Voyage tokens; the limits are in `corpus/config.py`).
   - `bootstrap-decision`: publish found a golden-health or decide manifest made with `--bootstrap-baseline` (local only, never published).
   - `docs-unavailable`: fetch could not load some docs pages: an answer other than 200, 404 or 410 (server errors, rate limits and network errors after three tries). The manifest counts them in `docs_pages_unavailable`. Run again later.
   - `evaluation contaminated`: an answer or Agent task hit a rate limit, used the fallback model, had no contexts, came from the wrong collection, or its request failed (a 5xx or a dropped connection; the Agent from 8 Dec 2026, #114), and a second ask did the same.
-  - `error` in build, golden-health or evaluate, or `evaluation-contaminated`: first check the prepaid credit and the `fastpilot-refresh` monthly cap in AI Studio. When either runs out **during** a run, it stops with one of these and does not name the cause.
+  - `error` in build, golden-health or evaluate, or `evaluation-contaminated`: first check the credit and the monthly limit at OpenAI and at Anthropic. When either runs out **during** a run, it stops with one of these and does not name the cause.
   - `preflight`: a key, the credit or a file failed before any real spend. The codes beside it name what: [Preflight](#preflight-one-tiny-request-before-any-spend).
 - **Create-only version files, conditional index writes.** publish claims `corpus/<tag>/`, writes each file create-only, and reads each back to compare its SHA-256. A file that exists fails the run and nothing is deleted. `index.json` is written last, conditional on the ETag read before (`If-Match`); a conflict fails the run and nothing is retried. After the index write nothing can fail the run: errors become warning codes.
 - **No corpus text in public places.** Issues, the console and the run summary get ids, counts and reason codes from fixed templates. An exception shows only its type. A test runs every stage on fixtures carrying a marker string and checks it never appears.
-- **Secrets by allowlist.** The backend containers get an explicit list of variables (Gemini, Voyage, Qdrant, fixed evaluation switches), never a copy of this process. The code runner container has no network and no secret. R2 write keys are read only by publish (`--bootstrap --publish` too), rollback and failure report.
+- **Secrets by allowlist.** The backend containers get an explicit list of variables (OpenAI, Anthropic, Voyage, Qdrant, fixed evaluation switches), never a copy of this process. The code runner container has no network and no secret. R2 write keys are read only by publish (`--bootstrap --publish` too), rollback and failure report.
 - **Qdrant target guard.** The index stage drops and rebuilds its target collection, so it accepts only `localhost`, `127.0.0.1`, `::1` or a plain Docker service name. Any other host needs `CORPUS_ALLOW_REMOTE_QDRANT=1`. Never point it at production.
 
 ## The settings fingerprint split
@@ -316,7 +323,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
 4. **Check the server picked it up.** `/health` is internal (only the frontend is public), so read it on the server; the updater's status is also public at `/app/static/corpus/status.json`. `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The updater installs a published version within a day, if its checks pass; the "Corpus status" workflow opens an issue if it does not.
 5. **Rollback if something looks wrong.** A bad published version: run the "Corpus rollback" workflow with its tag (Actions page). By hand: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set. It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
-6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 16.00 USD of Gemini (5.00 until 26 Dec 2026; "What a refresh costs", below). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, Gemini dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage and Gemini bills. The dollars in the notice are measured averages from a small sample times the number of calls, so the real bill can be higher or lower; Google's billing page has the real cost. The `fastpilot-refresh` monthly cap in AI Studio is 25 USD (founder, set 26 Dec 2026).
+6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 3.00 USD of model calls (5.00 until 26 Dec 2026, then 16.00 until 29 Dec 2026; "What a refresh costs", below). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, their dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage, OpenAI and Anthropic bills. The dollars in the notice are measured averages from a small sample times the number of calls, so the real bill can be higher or lower; the companies' usage pages have the real cost.
 7. **Check that the schedules are still on** (`corpus-refresh.yml` and `corpus-status.yml`; `uptime.yml` and `answer-check.yml` too). GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity.
 
 ## Measured run (Task 2.6 Step 5)
@@ -333,10 +340,37 @@ attempts; each stop found a real gap, now fixed:
 | 5 | index, `budget` | a retry counts the earlier pass's tokens | token limit allows one retry |
 | 5 (again) | decide, `gate` (`floor-faithfulness`) | faithfulness 0.869 against 0.90 | floor 0.80 (founder), #109 |
 
-**What a refresh costs (Gemini, measured 26 Dec 2026).** Google's billed tokens for real calls on this code and the
+**What a refresh costs (since 28 Dec 2026: `gpt-6-luna` and `claude-haiku-5-5`).** Measured from billed tokens, thinking
+included and nothing cached. Both cost $0.10 input and $0.50 output per million tokens; OpenAI adds a quarter to input it
+writes to its cache, and Claude charges five times as much for a prompt above 100,000 tokens
+([OpenAI prices](https://developers.openai.com/api/docs/pricing), [Claude prices](https://platform.claude.com/docs/en/about-claude/pricing)).
+
+| Item | Measured | Charged |
+|---|---|---|
+| One answer (2 calls, `gpt-6-luna`) | $0.0013 (36 answers) | $0.0013 |
+| One judge request (`claude-haiku-5-5`) | $0.0008 (288 requests), $0.00095 (48) | $0.001 |
+| One Agent task (`gpt-6-luna`) | $0.0023 (10 tasks, 3.2 calls each) | $0.0035 (5 calls) |
+| One categoriser call (`gpt-6-luna`) | $0.00018 (494 calls) | $0.0002 |
+| golden-health, per 1,000 characters | $0.00004; $0.00008 for the longest page | $0.0001 |
+| **Normal refresh (2 scorings)** | | **about $0.50** |
+| **Planned worst case** (4 scorings, 150 judge retries, 5-call Agent tasks) | | **$1.25** |
+
+The limit is **$3** (`max_spend_usd`; founder, 29 Dec 2026: "$3 per refresh (Recommended)", over $5 and keeping $16). The
+refresh shares the live site's OpenAI key, which is to have a $10 monthly limit, so a bad run must leave most of that. It
+was $16 at Gemini's prices. `tests/corpus/test_manifest.py` fails if the planned worst case stops
+fitting. That case leaves out answers or Agent tasks asked twice, and golden-health or categoriser retries. When a price or a
+model changes, measure again and change the constants (`USD_PER_ANSWER`, `USD_PER_JUDGE_CALL`, `USD_PER_AGENT_TASK`,
+`USD_PER_CATEGORISER_CALL`, `USD_PER_CHAR`, and `_estimate_cost` in `app/main.py`).
+
+**A new categoriser** (28 Dec 2026): `gpt-6-luna` filed December's 454 model-filed documents again. 365 got the same category.
+`general` would be 6.1% of the corpus (4.0% in December, cap 6%), and `core_concepts` would shrink from 39 to 19. Unchanged
+documents keep their old category, so a normal month moves only new and changed ones. A run that files everything again could
+stop at the 6% cap or the category-shift check. `claude-haiku-5-5` agreed on 344 and filed 4.6% as `general`.
+
+**The same with Gemini (until 28 Dec 2026; measured 26 Dec).** Google's billed tokens for real calls on this code and the
 December index, the model's thinking included: 4 golden questions, 3 Agent tasks, 12 categoriser calls and 2 golden-health
-checks ($0.23 in all). A small sample, so expect some variation. `gemini-3.8-flash` doubles on 1 Jan 2027
-([prices](https://aistudio.google.com/docs/pricing)); the code charges the 2027 price.
+checks ($0.23 in all). A small sample. `gemini-3.8-flash` doubles on 1 Jan 2027
+([prices](https://aistudio.google.com/docs/pricing)); the code charged the 2027 price.
 
 | Item | Charged before | Measured, 2026 price | Measured, 2027 price | Charged now |
 |---|---|---|---|---|
@@ -347,12 +381,6 @@ checks ($0.23 in all). A small sample, so expect some variation. `gemini-3.8-fla
 | golden-health, per 1,000 characters | $0.0005 | $0.00027 | $0.00053 | $0.00055 |
 | **Normal refresh (2 scorings)** | $2.05 | about $3.30 | **about $6.40** | about $7 |
 | **Planned worst case** (4 scorings, 150 judge retries, 5-call Agent tasks) | about $4.40 | about $7.70 | about $15.30 | $15.26 |
-
-The limit is $16 (`max_spend_usd`), and `tests/corpus/test_manifest.py` fails if the planned worst case stops fitting.
-That case leaves out answers or Agent tasks asked twice, and golden-health or categoriser retries; the $16 and 1,700-call
-limits stop a run that goes beyond it. When Google
-changes a price or the model changes, measure again and change the constants (`USD_PER_ANSWER`, `USD_PER_JUDGE_CALL`,
-`USD_PER_AGENT_TASK`, `USD_PER_CATEGORISER_CALL`, `USD_PER_CHAR`, and `_estimate_cost` in `app/main.py`).
 
 **Measured (cold run):**
 
@@ -367,7 +395,7 @@ changes a price or the model changes, measure again and change the constants (`U
 | Categories | `general` 25 of 523 (4.8%): 12 docs project pages (newsletter, release notes, contributing and similar), 6 issues, 5 discussions, 2 template skill files |
 
 **Limits set from it** (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"): `max_model_calls` 1,000
-(worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00 (16.00 since 26 Dec 2026),
+(worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00 (16.00 from 26 Dec 2026, 3.00 since 29 Dec 2026),
 workflow timeout 120 minutes for Part 3 (240 since 9 Dec 2026, #118: see "Scoring several asks at once" below).
 
 **Changed 8 Dec 2026 (#109):** with 3 asks per question a scoring is about 3 × 72 RAG calls + 50 Agent calls = 266,
@@ -398,6 +426,23 @@ It scored both corpora, because the chunker and the golden set had changed since
 difference is within the measured noise; coverage rose by 0.009, a little more than the 0.003 range of 8 Dec. This is
 one run, so read it as "no worse", not "better". The $2.05 was the job's own estimate, too low: see "What a refresh costs".
 Free disk space was not recorded.
+
+### Rehearsal without Gemini (28 Dec 2026, on the founder's Mac)
+
+`--force --until decide` from the branch `feat/drop-gemini` (commit `e412593`), against the published `corpus-2026-12-24`.
+It passed and published nothing. `gpt-6-luna` answered and filed documents; `claude-haiku-5-5` judged.
+
+| What | Figure | Limit |
+|---|---|---|
+| Wall time | 23.8 min; scoring 16 min | 240 min on GitHub |
+| Model calls | 573, $0.46 (the job's own estimate) | 1,700 calls, $16.00 then ($3.00 since 29 Dec) |
+| Voyage | 1,951,870 tokens | 4,500,000 |
+| Corpus | 525 documents, 3,169 chunks; 23 (4.4%) filed as `general` | `general` 6% |
+| Scores, new / December's corpus | faithfulness 0.946 / 0.923, coverage 0.944 / 0.944, Agent 0.900 / 0.900 | floors 0.80, 0.90, 0.80 |
+
+Both corpora were scored, because the judge and the answering model had changed. Read it as "no worse", not "better": it is
+one run, and the scores cannot be compared with those Gemini gave. The one failed Agent task is `form_data`, as on 5 and
+7 Dec. **Not tested by it:** golden-health asked the model nothing, because every passage still stood word for word (#182).
 
 ### Score noise measured (8 Dec 2026, #109)
 

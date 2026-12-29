@@ -74,7 +74,7 @@ logger = logging.getLogger("app.main")
 # Helpers
 # ---------------------------------------------------------------------------
 # Dollars per model call: the average of a short classify call and a long answer call. Luna measured 28 Dec 2026
-# (nothing cached); every other model gets Gemini 3.8 Flash's figure (26 Dec 2026, at the price from 1 Jan 2027),
+# (nothing cached); every other model gets a high figure (Gemini 3.8 Flash at its price from 1 Jan 2027),
 # so a model nobody has measured is over-counted, not under-counted.
 _USD_PER_LLM_CALL = {"gpt-6-luna": 0.00064}
 _USD_PER_LLM_CALL_DEFAULT = 0.011
@@ -697,7 +697,7 @@ def create_app() -> FastAPI:
                 yield _sse("done", {"error": True, "session_id": session_id})
             finally:
                 # If the client disconnected mid-stream, stop the background generator
-                # so it doesn't keep calling Gemini into an orphaned queue.
+                # so it doesn't keep calling the model into an orphaned queue.
                 if producer is not None and not producer.done():
                     producer.cancel()
 

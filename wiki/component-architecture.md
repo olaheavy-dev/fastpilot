@@ -39,9 +39,9 @@ flowchart LR
 - Reuses the cache lookup's dense embedding so retrieval never re-embeds the same query.
 - `generate_stream()` returns an `asyncio.Queue` of tokens for SSE; a background producer
   task is cancelled if the client disconnects.
-- **`app/llm.py`** picks the company from the model's name: `gpt-…` is OpenAI, everything else Google. It also names the key each one needs, so `LLM_MODEL` alone switches company. The live site uses `gpt-6-luna` (since 28 Dec 2026); the code default is `gemini-3.8-flash`.
-- Falls back to `gemini-3.5-flash-lite` on **any** failure of the main model before the first token (`fallback_used`, and a warning in the log): after one retry on a 503, otherwise at once (used-up credit, a limit, an outage, a 30-second timeout, a wrong key, an empty reply). After the first token an error is shown instead. Without the backup's key it starts with a warning and has no backup.
-- OpenAI models get `OPENAI_ANSWER_NOTE` after the shared prompt (fuller answers, second-hand sources named). It is not in Opik, so the refresh, whose main model is Gemini, keeps the prompts it was measured with. The backup model gets the note too, because it receives the same messages.
+- **`app/llm.py`** picks the company from the model's name: `gpt-…` is OpenAI, `claude-…` is Anthropic; any other name is refused, and the app starts without that model and says why in the log. It also names the key each one needs. Default and live: `gpt-6-luna` (since 28 Dec 2026).
+- Falls back to `claude-haiku-5-5` (Gemini until 28 Dec 2026) on **any** failure of the main model before the first token (`fallback_used`, and a warning in the log): after one retry on a 503, otherwise at once (used-up credit, a limit, an outage, a 30-second timeout, a wrong key, an empty or declined reply). After the first token an error is shown instead. Without the backup's key it starts with a warning and has no backup.
+- OpenAI models get `OPENAI_ANSWER_NOTE` after the shared prompt (fuller answers, second-hand sources named). It is not in Opik, and the refresh now scores with it, because its main model is the live one. The backup model gets the note too, because it receives the same messages.
 - `is_healthy()` gates `/health` and the `/fix` endpoint.
 
 > **Why this design (evidence, not a default).** T1b was picked by a 4-way pairwise bake-off:
@@ -93,7 +93,7 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 | `sources/github.py` | Fetches the GitHub issues and discussions as one Markdown file per thread. |
 | `build.py` | `load_documents`: the three processed folders become Haystack documents with harmonised metadata (`file_path`, `content_sha256`, ...). |
 | `chunkers/ast_code_chunker.py` | The code-aware chunker: code split along its syntax tree (tree-sitter), Markdown at headings. This is chunker version 2 (a plan value; the `CHUNKER_VERSION` constant arrives in Part 2, in `app/components/vector_names.py`). |
-| `categorise.py` | Gives each document a topic category: reliable rules first, Gemini (`categoriser_model`) for the rest, cached by content hash. |
+| `categorise.py` | Gives each document a topic category: reliable rules first, `gpt-6-luna` (`categoriser_model`) for the rest, cached by content hash. |
 | `index.py` | The hybrid pipeline: chunk, embed (Voyage dense + BM25 sparse), write to Qdrant. Refuses an empty document list; replaces the collection only when writing starts (a failed embedding run leaves the old one); sets the named vectors `text-dense` (cosine) and `text-sparse` (with the IDF modifier `Qdrant/bm25` expects) itself. Written clean on 5 Dec 2026 (see `docs/production-decisions.md`). |
 | `refresh.py`, `stages/` | The refresh command and its nine stages (check-changes, fetch, validate, build, index, golden-health, evaluate, decide, publish), plus rollback and failure report. In the workflow it writes `decision` to `$GITHUB_OUTPUT`. |
 | `golden_file.py` | Downloads the private golden file for the workflow and checks it against the public one. |
@@ -106,9 +106,9 @@ Fetches the sources, builds the documents and writes the hybrid index. Run by ha
 ### Evaluations — `evaluations/`
 | Module | Role |
 |---|---|
-| `instruments/decomposed_judge.py` | The judge: claims are extracted and checked against the contexts one by one. Its model is `judge_model`. |
+| `instruments/decomposed_judge.py` | The judge: claims are extracted and checked against the contexts one by one. Its model is `judge_model`, a Claude model (`claude-haiku-5-5`). |
 | `instruments/semantic_metrics.py` | Deterministic retrieval metrics from Voyage rerank-2.5 (relevance, precision, recall); no LLM. |
-| `instruments/eval_common.py` | Shared helpers: environment set-up, record readers, a JSON-mode Gemini call with retry. |
+| `instruments/eval_common.py` | Shared helpers: environment set-up, record readers, the judge's Claude call (JSON schema output) with retry. |
 | `golden.py` | Reads the golden set. The public `golden_dataset.json` holds only ids, questions and sources; the reference answers and the passages they were written from are private (`FASTPILOT_GOLDEN_FULL`). |
 | `parity.py` | Compares a score with the recorded baseline, only when the same judge scored both. |
 | `run_rag.py`, `run_agent.py` | The RAG and Agent runners: they call a running backend over HTTP (`/query`, `/agent/stream`) and return per-question scores. `scripts/05` and `scripts/06` are thin wrappers; the refresh's evaluate stage uses the same code. `run_rag.run(workers=)` scores several asks at once (the refresh uses 4, #118). |

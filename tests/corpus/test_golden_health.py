@@ -418,8 +418,7 @@ def test_an_unchanged_source_is_not_compared(cfg):
 def test_the_verdict_is_read_from_the_reply(cfg):
     golden, texts = private_golden({THREAD: [OLD]}), {THREAD: "Use MySQL."}
     assert judged(cfg, golden, texts, [THREAD], reply=" yes.\n")[0] is True
-    for reply in ("NO", "", "I cannot tell"):
-        assert judged(cfg, golden, texts, [THREAD], reply=reply)[0] is False
+    assert judged(cfg, golden, texts, [THREAD], reply="No.")[0] is False
 
 
 def test_a_source_with_no_text_or_no_passage_is_not_valid_and_asks_nothing(cfg):
@@ -451,22 +450,21 @@ def test_a_judge_call_that_raises_is_still_charged(cfg):
     """Codex round 2, PR #105: the request was sent and may have been billed, so it is in the spend."""
 
     def broken(prompt: str) -> str:
-        raise RuntimeError("gemini down")
+        raise RuntimeError("model down")
 
     budget = Budget(cfg)
     judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "text", broken, budget)
-    with pytest.raises(RuntimeError, match="gemini down"):
+    with pytest.raises(RuntimeError, match="model down"):
         judge("Q1", [THREAD])
     assert budget.spent()["model_calls"] == 1
 
 
 def test_the_judge_asks_again_after_a_short_provider_error_and_charges_both(cfg, monkeypatch):
-    from google.genai import errors
-
     from corpus import categorise
+    from tests.conftest import api_error
 
     monkeypatch.setattr(categorise.time, "sleep", lambda seconds: None)
-    replies: list = [errors.APIError(503, {"error": {}}), "YES"]
+    replies: list = [api_error(503), "YES"]
 
     def model(prompt):
         reply = replies.pop(0)
@@ -484,13 +482,63 @@ def test_a_long_prompt_is_charged_in_dollars(cfg):
     budget = Budget(cfg)
     judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "x " * 100_000, lambda p: "YES", budget)
     judge("Q1", [THREAD])
-    assert 0.09 < budget.spent()["usd"] < 0.12  # 200,000 characters, about 67,000 tokens, at the 2027 price
+    assert 0.015 < budget.spent()["usd"] < 0.025  # 200,000 characters, about 67,000 tokens
 
 
 def test_the_live_judge_gives_a_long_prompt_time(cfg, monkeypatch):
     from corpus import categorise
 
     seen = {}
-    monkeypatch.setattr(categorise, "gemini_call", lambda model, **kw: seen.update(kw) or (lambda p: "YES"))
+    monkeypatch.setattr(categorise, "model_call", lambda model, **kw: seen.update(kw) or (lambda p: "YES"))
     golden_health.live_judge(cfg, make_golden(1), Budget(cfg))
-    assert seen["timeout_ms"] == 180_000
+    assert seen["timeout"] == 180.0
+
+
+@pytest.mark.parametrize("bad", ["", "I can't help with that.", "YESTERDAY it changed", "NOTHING changed"])
+def test_a_reply_that_is_no_verdict_is_asked_again_and_charged(cfg, bad):
+    """A declined or empty reply says nothing about the answer: it must not mark a good question stale."""
+    replies, budget = [bad, "**Yes**"], Budget(cfg)
+    golden = private_golden({THREAD: [OLD]})
+    judge = golden_health.make_judge(golden, lambda p: "text", lambda p: replies.pop(0), budget)
+    assert judge("Q1", [THREAD]) is True
+    assert budget.spent()["model_calls"] == 2
+
+
+def test_no_verdict_three_times_stops_the_run(cfg):
+    budget = Budget(cfg)
+    judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "text", lambda p: "", budget)
+    with pytest.raises(RuntimeError, match="Q1.*YES or NO"):
+        judge("Q1", [THREAD])
+    assert budget.spent()["model_calls"] == 3
+
+
+def test_a_prompt_past_100k_tokens_is_charged_at_the_higher_price(cfg):
+    budget = Budget(cfg)
+    judge = golden_health.make_judge(private_golden({THREAD: [OLD]}), lambda p: "x " * 300_000, lambda p: "YES", budget)
+    judge("Q1", [THREAD])
+    assert budget.spent()["usd"] > 0.10  # 600,000 characters, about 200,000 tokens at $0.50 per million
+
+
+@pytest.mark.parametrize(
+    ("text", "stop_reason", "expected"),
+    [
+        ("YES", "end_turn", "YES"),
+        ("YES", "refusal", ""),
+        ("", "refusal", ""),
+        ("", "max_tokens", ""),
+        ("YE", "max_tokens", ""),
+    ],
+)
+def test_the_model_call_returns_no_text_for_a_reply_that_is_no_answer(monkeypatch, text, stop_reason, expected):
+    import httpx2
+
+    from corpus.categorise import model_call
+
+    content = [{"type": "text", "text": text}] if text else []
+    body = {"id": "m", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "content": content,
+            "stop_reason": stop_reason, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a-key")
+    monkeypatch.setattr(
+        httpx2.HTTPTransport, "handle_request", lambda self, request: httpx2.Response(200, json=body, request=request)
+    )
+    assert model_call("claude-haiku-5-5")("prompt") == expected

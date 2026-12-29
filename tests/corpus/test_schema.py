@@ -123,9 +123,9 @@ def test_next_tag_skips_a_folder_not_in_the_index():
 
 def _scores(per_question: dict[str, dict]) -> Scores:
     return Scores(
-        model="gemini-3.8-flash",
-        fallback_model="gemini-3.5-flash-lite",
-        judge_model="gemini-3.8-flash",
+        model="gpt-6-luna",
+        fallback_model="claude-haiku-5-5",
+        judge_model="claude-haiku-5-5",
         voyage_embed_model="voyage-4-lite",
         rerank_model="rerank-2.5",
         backend_image="ghcr.io/olaheavy-dev/fastpilot-backend:sha-1234567",

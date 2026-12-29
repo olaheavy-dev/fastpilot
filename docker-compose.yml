@@ -63,7 +63,7 @@ services:
     ports:
       - "8000:8000"
     env_file:
-      # Shared dev keys: Qdrant / Google / Voyage / Redis Cloud / Opik.
+      # Shared dev keys: Qdrant / OpenAI / Anthropic / Voyage / Redis Cloud / Opik.
       # required:false so credential-free workflows (e.g. `--profile test up redis-test`)
       # still resolve on a fresh clone where .env doesn't exist yet.
       - path: ../.env

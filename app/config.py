@@ -24,7 +24,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _APP_DIR = Path(__file__).resolve().parent
 _REPO_ROOT = _APP_DIR.parent
 
-# The repo-root .env carries the dev keys (Qdrant/Google/Voyage…). Optional —
+# The repo-root .env carries the dev keys (Qdrant/OpenAI/Anthropic/Voyage…). Optional —
 # a missing file is ignored and os.environ wins (Railway sets vars directly).
 _ENV_FILES = (_REPO_ROOT / ".env",)
 
@@ -45,20 +45,21 @@ class Settings(BaseSettings):
     # Written by the server's index updater (read-only bind mount); /health reports the tag and time from it.
     corpus_status_path: str = "/run/fastpilot/corpus/status.json"
 
-    # --- LLM: the model's name picks the company (app/llm.py): gpt-… is OpenAI, the rest Google Gemini (D5/D8) ---
-    google_api_key: str = ""
+    # --- LLM: the model's name picks the company (app/llm.py): gpt-… is OpenAI, claude-… Anthropic (D5/D8) ---
     openai_api_key: str = ""
-    # Founder, 24 Nov 2026: "3.8 Flash, 3.5 Lite fallback (Recommended)". 2.5 Flash is gone for new projects
-    # (rerouted 1 Dec 2026). A different fallback model keeps answer generation going when one model is
-    # overloaded; the router and the query rewriter use the main model only and degrade instead (#31).
-    llm_model: str = "gemini-3.8-flash"
-    llm_fallback_model: str = "gemini-3.5-flash-lite"
+    anthropic_api_key: str = ""
+    # Founder, 28 Dec 2026: "Luna, with fuller answers" and "Claude as the backup". Two companies on purpose: one
+    # company's empty credit or outage does not stop the answers. The router and the query rewriter use the main
+    # model only and degrade instead (#31).
+    llm_model: str = "gpt-6-luna"
+    llm_fallback_model: str = "claude-haiku-5-5"
     # The corpus refresh asks this model to file each GitHub thread under one category (founder, 5 Dec 2026:
     # "AI categorises threads"). A small model is enough for a one-word answer.
-    categoriser_model: str = "gemini-3.5-flash-lite"
+    categoriser_model: str = "gpt-6-luna"
     # The model that judges answers in the evaluation (faithfulness, completeness). It is a setting so a
-    # score always records which judge produced it (`JUDGE_MODEL`).
-    judge_model: str = "gemini-3.8-flash"
+    # score always records which judge produced it (`JUDGE_MODEL`). Founder, 28 Dec 2026: "use claude as judge",
+    # so the judge is not the company that writes the answers. It must be a Claude model (eval_common).
+    judge_model: str = "claude-haiku-5-5"
 
     # --- Retrieval models (D1) ---
     voyage_api_key: str = ""
@@ -136,7 +137,7 @@ def get_settings() -> Settings:
 
     Also loads the ``.env`` files into ``os.environ`` (without overriding values
     already set — Railway wins). Pydantic reading ``env_file`` does *not* populate
-    ``os.environ``, but the Haystack components (Voyage/FastEmbed/Google generators,
+    ``os.environ``, but the Haystack components (Voyage/FastEmbed/OpenAI/Anthropic generators,
     ``voyageai.Client()``) read their keys straight from ``os.environ`` — so we
     mirror the keys there, exactly as the week-3/week-4 cloud scripts do.
     """

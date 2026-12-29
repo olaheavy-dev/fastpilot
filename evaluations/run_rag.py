@@ -3,7 +3,7 @@
 Each valid golden question is asked with the cache off. An answer that does not count (``rate_limited``,
 ``refused`` or ``fallback_used`` true in its metadata, or no contexts) is asked once more; if it happens again
 the run fails with ``EvaluationContaminated`` and the answer is never scored. Scoring uses the same
-instruments as the Week-4 baseline: the v3 decomposed Gemini judge (faithfulness, completeness) and the
+instruments as the Week-4 baseline: the v3 decomposed judge (faithfulness, completeness) and the
 deterministic Voyage rerank metric (coverage), so a number here is comparable with the old ones.
 
 ``RagResult.collection`` is the collection every answer's metadata reported (``CollectionMismatch`` when they
@@ -28,13 +28,14 @@ from evaluations import golden as golden_module
 from evaluations.golden import Golden
 
 THRESHOLD = 0.5  # Voyage rerank relevance threshold (the same as the semantic metrics)
-# Gemini calls behind one answer (classify and generate). These run inside the backend container, so their
+# Model calls behind one answer (classify and generate). These run inside the backend container, so their
 # retries cannot be seen from here: both figures are charged per ask.
 ANSWER_CALLS = 2
-# Measured 26 Dec 2026 (Google's billed tokens, thinking included: 4 golden questions), at the price from 1 Jan 2027:
-# gemini-3.8-flash $1.50 input, $7.50 output per million tokens. Measure again when the model or its price changes.
-USD_PER_ANSWER = 0.022
-USD_PER_JUDGE_CALL = 0.012  # per judge request; a retry is another request
+# Measured 28 Dec 2026 from the tokens billed, with nothing cached: gpt-6-luna, 36 golden answers ($0.125 input with the
+# cache write, $0.50 output per million tokens); claude-haiku-5-5 as judge, 288 and 48 requests ($0.10 and $0.50 up to
+# 100,000 input tokens), $0.0008 and $0.00095 each. Measure again when a model or its price changes.
+USD_PER_ANSWER = 0.0013
+USD_PER_JUDGE_CALL = 0.001  # per judge request; a retry is another request
 QUERY_TIMEOUT_SECONDS = 180
 
 Post = Callable[[str, dict], dict]
@@ -89,12 +90,12 @@ def does_not_count(body: dict[str, Any]) -> bool:
 
 
 def _default_judge(judge_model: str, on_attempt: Callable[[], None]) -> Judge:
-    """The v3 judge; ``on_attempt`` runs before every Gemini request it sends, retries included."""
+    """The v3 judge; ``on_attempt`` runs before every judge request it sends, retries included."""
     from evaluations.instruments import eval_common as ec
     from evaluations.instruments.decomposed_judge import judge_answer
 
-    def call(prompt: str) -> Any:
-        return ec.call_gemini_json(prompt, judge_model, on_attempt=on_attempt)
+    def call(prompt: str, schema: dict[str, Any]) -> Any:
+        return ec.call_judge_json(prompt, judge_model, schema, on_attempt=on_attempt)
 
     def judge(question: str, answer: str, reference: str, contexts: list[str]) -> dict:
         return judge_answer("v3", question, answer, reference, contexts, call=call, judge_model=judge_model)
@@ -143,7 +144,7 @@ def run(
     references = golden_module.reference_answers(golden)  # fails clearly without the private full file
     questions = golden_module.by_id(golden)
     def charge_judge_attempt() -> None:
-        # one Gemini request, charged before it is sent (a retry too): the call limit holds at the request level
+        # one judge request, charged before it is sent (a retry too): the call limit holds at the request level
         budget.charge(model_calls=1, usd=USD_PER_JUDGE_CALL)
 
     judge = judge or _default_judge(judge_model, charge_judge_attempt)  # an injected judge charges for itself

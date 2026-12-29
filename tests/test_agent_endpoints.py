@@ -206,7 +206,7 @@ async def test_agent_stream_outer_exception_emits_error():
     pipe = FakePipeline()
 
     async def _boom(query, contexts, messages):
-        raise RuntimeError("gemini down mid-plan")
+        raise RuntimeError("model down mid-plan")
 
     pipe.generate = _boom  # the orchestrator's first _complete() call explodes
     async with build(pipeline=pipe) as client:

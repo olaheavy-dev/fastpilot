@@ -1,6 +1,6 @@
 """Query router — classification + type-specific prompt building.
 
-``classify`` makes one Gemini call to bucket the query into FACTUAL / HOW_TO /
+``classify`` makes one model call to bucket the query into FACTUAL / HOW_TO /
 TROUBLESHOOTING / CODE_GENERATION (FastAPI-domain few-shots live in the prompt).
 ``build_prompt`` formats contexts as ``[n] (source: path, type)`` for inline
 citations and fetches the latest template from Opik (hot-swap), linking the prompt

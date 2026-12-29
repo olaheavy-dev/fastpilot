@@ -17,9 +17,10 @@ from corpus.categorise import (
     categorise,
     categorise_documents,
     categorise_with_model,
-    gemini_call,
+    model_call,
     rule_index,
 )
+from tests.conftest import api_error, count_requests
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MAY_MAP = json.loads((FIXTURES / "category_map_may.json").read_text(encoding="utf-8"))["files"]
@@ -297,17 +298,18 @@ def test_a_thread_given_content_instead_of_body_is_refused():
 
 def _live_key() -> str:
     from app.config import get_settings
+    from app.llm import key_for
 
-    return get_settings().google_api_key
+    return key_for(get_settings().categoriser_model, get_settings())
 
 
 @pytest.mark.live
-def test_gemini_call_names_a_category():
+def test_model_call_names_a_category():
     if not _live_key():
-        pytest.skip("needs GOOGLE_API_KEY")
+        pytest.skip("needs the categoriser model's key")
     from app.config import get_settings
 
-    call = gemini_call(get_settings().categoriser_model)
+    call = model_call(get_settings().categoriser_model)
     answer = categorise_with_model(
         "thread",
         "Synthetic: how do I run background tasks?",
@@ -324,7 +326,7 @@ def test_model_path_matches_may_live():
 
     Needs, locally (never committed): ``FASTPILOT_MAY_CORPUS_DIR``, May's processed folder (the one holding
     ``documents.jsonl`` beside ``fastapi-docs/``, ``fastapi-template/`` and ``github/``, the same folder the
-    golden tests use); ``FASTPILOT_MAY_CATEGORY_MAP``, May's ``category_map.json``; and a Google key.
+    golden tests use); ``FASTPILOT_MAY_CATEGORY_MAP``, May's ``category_map.json``; and the model's key.
     """
     corpus_dir = os.environ.get("FASTPILOT_MAY_CORPUS_DIR")
     map_path = os.environ.get("FASTPILOT_MAY_CATEGORY_MAP")
@@ -333,7 +335,7 @@ def test_model_path_matches_may_live():
     documents = Path(corpus_dir).expanduser() / "documents.jsonl"
     map_file = Path(map_path).expanduser()
     if not (documents.exists() and map_file.exists() and _live_key()):
-        pytest.skip("needs documents.jsonl in FASTPILOT_MAY_CORPUS_DIR, the category map and GOOGLE_API_KEY")
+        pytest.skip("needs documents.jsonl in FASTPILOT_MAY_CORPUS_DIR, the category map and the model's key")
     from app.config import get_settings
 
     may = json.loads(map_file.read_text(encoding="utf-8"))["files"]
@@ -346,7 +348,7 @@ def test_model_path_matches_may_live():
         doc["content_sha256"] = hashlib.sha256(row["content"].encode()).hexdigest()
         docs.append(doc)
         expected[doc["content_sha256"]] = (meta["source"], may[file_path]["category"])
-    result = categorise_documents(docs, call=gemini_call(get_settings().categoriser_model), cache={})
+    result = categorise_documents(docs, call=model_call(get_settings().categoriser_model), cache={})
     tally: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     for key, category in result.categories.items():
         source, want = expected[key]
@@ -403,37 +405,42 @@ def test_every_valid_answer_is_handed_to_on_answer_as_it_arrives():
     assert saved == [(sha("a"), "routing"), (sha("b"), "database")]
 
 
-def test_the_gemini_call_sends_one_request_per_call(monkeypatch):
-    """Codex round 3, PR #105: the build and golden-health charge per call, so the SDK must not retry inside one."""
-    from types import SimpleNamespace
-
-    from google import genai
-    from google.genai import types
-
-    made: list[dict] = []
-
-    class Client:
-        def __init__(self, **kwargs):
-            made.append(kwargs)
-            self.models = SimpleNamespace(generate_content=lambda **kw: SimpleNamespace(text="routing"))
-
-    monkeypatch.setattr(genai, "Client", Client)
+@pytest.mark.parametrize("model", ["gpt-6-luna", "claude-haiku-5-5"])
+def test_a_model_call_sends_one_request_per_call(monkeypatch, model):
+    """Codex round 3, PR #105: the build and golden-health charge per call, so the SDK must not retry inside one.
+    The real generator and SDK, a server that always answers 503: one call, one request."""
+    from app.llm import key_name, status_code
     from corpus import categorise
 
-    call = categorise.gemini_call("m", api_key="k")
-    assert call("prompt") == "routing"
-    options = made[0]["http_options"]
-    assert isinstance(options, types.HttpOptions) and options.retry_options.attempts == 1
-    assert options.timeout == 60_000  # milliseconds; without it a stalled request never reaches the retry
+    monkeypatch.setenv(key_name(model), "k")
+    call = categorise.model_call(model)
+    requests = count_requests(monkeypatch, status=503)
+    with pytest.raises(Exception) as caught:
+        call("prompt")
+    assert status_code(caught.value) == 503 and len(requests) == 1
+
+
+def test_a_model_call_returns_the_text_and_bounds_the_wait(monkeypatch):
+    from types import SimpleNamespace
+
+    from app import llm
+    from corpus import categorise
+
+    made: list[dict] = []
+    replies = ["routing", None]
+
+    def generator(model, **options):
+        made.append({"model": model, **options})
+        run = lambda messages: {"replies": [SimpleNamespace(text=replies.pop(0))]}  # noqa: E731
+        return SimpleNamespace(run=run)
+
+    monkeypatch.setattr(llm, "make_chat_generator", generator)
+    call = categorise.model_call("m")
+    assert [call("prompt"), call("prompt")] == ["routing", ""]  # a declined answer is no answer, not a crash
+    assert made == [{"model": "m", "timeout": 60.0}]  # without it a stalled request never reaches the retry
 
 
 # --- a short provider error is asked again ------------------------------------------------------------
-
-
-def api_error(code: int) -> Exception:
-    from google.genai import errors
-
-    return errors.APIError(code, {"error": {"message": "MARKER", "status": "X"}})
 
 
 class FlakyModel:
@@ -459,27 +466,33 @@ def waits(monkeypatch):
 
 
 @pytest.mark.parametrize("code", [408, 429, 500, 502, 503, 504, 529])
-def test_a_short_provider_error_is_asked_again_and_counted(waits, code):
-    model = FlakyModel(api_error(code))
+@pytest.mark.parametrize("company", ["openai", "claude"])
+def test_a_short_provider_error_is_asked_again_and_counted(waits, code, company):
+    model = FlakyModel(api_error(code, company))
     result = categorise_documents([thread("a")], call=model, cache={})
     assert result.categories == {sha("a"): "routing"}
     assert result.calls == model.asked == 2 and len(waits) == 1
 
 
 def test_a_dropped_connection_is_asked_again(waits):
+    import anthropic
     import httpx
+    import httpx2
+    import openai
 
-    model = FlakyModel(httpx.RemoteProtocolError("gone"), httpx.ReadTimeout("slow"))
+    gone = openai.APIConnectionError(request=httpx.Request("POST", "https://x"))
+    slow = anthropic.APITimeoutError(request=httpx2.Request("POST", "https://x"))
+    model = FlakyModel(gone, slow)
     assert categorise_documents([thread("a")], call=model, cache={}).calls == 3
 
 
 def test_a_lasting_provider_error_fails_after_the_last_wait(waits):
-    from google.genai import errors
+    import openai
 
     from corpus import categorise
 
     model = FlakyModel(*[api_error(503) for _ in range(20)])
-    with pytest.raises(errors.APIError):
+    with pytest.raises(openai.APIStatusError):
         categorise_documents([thread("a")], call=model, cache={})
     assert waits == list(categorise.RETRY_WAITS) and model.asked == len(waits) + 1
 

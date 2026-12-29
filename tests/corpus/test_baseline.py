@@ -161,7 +161,7 @@ def pinned_old(cfg, monkeypatch):
 def test_validate_build_and_index_adapters_load_the_pinned_version(cfg, pinned_old, monkeypatch):
     import corpus.categorise as categorise
 
-    monkeypatch.setattr(categorise, "gemini_call", lambda model: (lambda prompt: "routing"))
+    monkeypatch.setattr(categorise, "model_call", lambda model: (lambda prompt: "routing"))
     monkeypatch.setattr(preflight, "problems", lambda budget: [])
     for module, key in ((validate, "validate"), (build_stage, "build"), (index_stage, "index")):
         seen: dict = {}

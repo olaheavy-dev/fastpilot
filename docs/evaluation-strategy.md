@@ -149,7 +149,10 @@ models, so December's scores cannot be compared with June's 0.992.
   the old and new versions side by side, and allows a margin of 0.03.
 - **So the model was not chosen on quality.** 0.900 against 0.885 is inside that noise. `gpt-6-luna` was chosen because it
   is about 2.5 times faster and 18 times cheaper at the same quality (`docs/production-decisions.md`).
-- **Possible bias:** the judge is a Gemini model and also scored Gemini's own answers.
+- **Possible bias:** the judge was a Gemini model and also scored Gemini's own answers.
+- **The judge is `claude-haiku-5-5` since 28 December 2026**, so later scores cannot be compared with this table. On the same
+  36 answers it gave 0.914 on faithfulness (Gemini 0.900) and 0.495 on completeness (Gemini 0.615), and flagged 22 of 24
+  planted errors (Gemini 24). It now judges another company's answers. Evidence: `judge_comparison.json`.
 - **Evidence:** `production_parity.json` (5 Dec) and `model_comparison.json` (28 Dec, all four runs).
 
 **Agent-mode evaluation (June; the committed `agent_eval.json` now holds the 5 Dec run, 0.7 to 0.9; later runs are in

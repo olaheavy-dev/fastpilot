@@ -60,11 +60,11 @@ The page opens even when every answer fails. That happened on 26 Dec 2026: the G
 | `limited` | The visitor limit is used up: other people on the same GitHub address asked 15 questions that day | left as it is |
 
 - **When:** daily at 09:10 UTC (`10 9 * * *`), half an hour after "Corpus status". The first run from GitHub, by hand on 26 Dec 2026, said `ok`, so Cloudflare let that run through; a later block would show as a `page` issue. "Who gets the failure emails" above counts for this file too.
-- **By hand:** `gh workflow run answer-check.yml -R olaheavy-dev/fastpilot`, for example after buying OpenAI or Gemini credit, or after a deploy.
+- **By hand:** `gh workflow run answer-check.yml -R olaheavy-dev/fastpilot`, for example after buying OpenAI or Anthropic credit, or after a deploy.
 - **The label must exist** (`live-site`, created by hand on 26 Dec 2026). The check finds its issue by it, so do not delete or rename it.
 - **`limited` on several days in a row needs a look:** if the visitor addresses stop arriving (`FRONTEND_PROXY_KEY`), everybody shares one limit, and this check would say only `limited`.
 - **A finding leaves the run green**, because the issue is the alarm. The run fails only when it could not check.
-- **Cost:** one answer a day: with Gemini about $0.022 each from January 2027 (about $0.70 a month), with `gpt-6-luna` about $0.0013 (about $0.04 a month), from that company's monthly limit; a second question only on a bad day. The question is recorded in Opik like any other.
+- **Cost:** one answer a day: about $0.0013 with `gpt-6-luna` (about $0.04 a month), from OpenAI's monthly limit; a second question only on a bad day. The question is recorded in Opik like any other.
 - **It cannot see which model answered:** when the main model is down and the backup answers, the check says `ok`. The backend log says "the backup model answered".
 - **When the page changes:** the script finds things by their text and by Streamlit's test ids. `tests/test_answer_check.py` fails when a text changes; a changed test id, or a fault in the script's own reading of the page, shows only in the browser tests (`-m visual`; CI does not run them) or as a `page` or `no-answer` issue.
 - **Why from GitHub:** founder, 26 Dec 2026: "A. Real question, daily (Recommended)", then "From GitHub, in a browser (Recommended)" over asking on the server, because it also tests the page and Cloudflare and changes nothing on the server.

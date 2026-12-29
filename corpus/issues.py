@@ -47,8 +47,10 @@ KNOWN_REASONS = frozenset(
         "version exists", "upload-mismatch", "index-conflict", "snapshot-changed", "store-error", "missing-input",
         "bad-tag", "unknown-tag", "not-published", "only-published-version", "baseline-gone", "baseline-moved",
         "already-published", "qdrant-key-missing", "docs-unavailable", "bootstrap-decision",
-        "prepare-failed", "golden-file-failed", "preflight", "gemini-key-bad", "gemini-credit-or-limit",
-        "gemini-check-failed", "voyage-key-bad", "voyage-limit", "voyage-check-failed", "bm25-files-failed",
+        "prepare-failed", "golden-file-failed", "preflight", "model-name-unknown",
+        "openai-key-bad", "openai-credit-or-limit", "openai-check-failed",
+        "claude-key-bad", "claude-credit-or-limit", "claude-check-failed",
+        "voyage-key-bad", "voyage-limit", "voyage-check-failed", "bm25-files-failed",
     }
 )  # fmt: skip
 STALE_REASONS = frozenset(
@@ -427,8 +429,8 @@ def missing_refresh_body(due: datetime) -> str:
             f'"Corpus refresh" was due on {due:%d %B %Y at %H:%M} UTC, and no run has started since. GitHub can drop a '
             "scheduled run without telling anyone.",
             "",
-            "Check the Gemini credit, then start it by hand: Actions, Corpus refresh, Run workflow. If it shows as "
-            "disabled there, switch it on first: GitHub turns schedules off after 60 days without activity.",
+            "Check the OpenAI and Claude credit, then start it by hand: Actions, Corpus refresh, Run workflow. If it "
+            "shows as disabled there, switch it on first: GitHub turns schedules off after 60 days without activity.",
             "",
             "Runbook: `wiki/corpus-refresh.md`. The daily check closes this issue when a run has started.",
         ]
