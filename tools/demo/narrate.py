@@ -81,6 +81,20 @@ def scenes(script: Path) -> dict[str, Scene]:
     return found
 
 
+def paragraphs(text: str) -> list[str]:
+    return [p.strip() for p in text.split("\n\n") if p.strip()]
+
+
+def sentence_times(lengths: list[float], texts: list[str], pause: float = PAUSE_SECONDS) -> list[dict[str, Any]]:
+    """When each paragraph is spoken, in seconds from the scene's start (the film's captions use it)."""
+    times: list[dict[str, Any]] = []
+    start = 0.0
+    for text, length in zip(texts, lengths, strict=True):
+        times.append({"text": text, "from": round(start, 2), "to": round(start + length, 2)})
+        start += length + pause
+    return times
+
+
 def load_model() -> Any:
     import torch
     from chatterbox.tts import ChatterboxTTS
@@ -95,20 +109,25 @@ def load_model() -> Any:
         torch.load = original
 
 
-def render(model: Any, text: str, voice: Path | None, out: Path, exaggeration: float, cfg: float) -> float:
+def render(
+    model: Any, text: str, voice: Path | None, out: Path, exaggeration: float, cfg: float
+) -> tuple[float, list[float]]:
+    """Writes the WAV. Returns its length and the length of each paragraph, in seconds."""
     import torch
     import torchaudio
 
     pause = torch.zeros(1, int(model.sr * PAUSE_SECONDS))
     parts: list[Any] = []
-    for paragraph in [p.strip() for p in text.split("\n\n") if p.strip()]:
+    lengths: list[float] = []
+    for paragraph in paragraphs(text):
         # No voice: Chatterbox reads in its built-in voice.
         prompt = {"audio_prompt_path": str(voice)} if voice else {}
         wav = model.generate(paragraph, exaggeration=exaggeration, cfg_weight=cfg, **prompt)
         parts += [pause, wav.cpu()] if parts else [wav.cpu()]
+        lengths.append(float(wav.shape[1] / model.sr))
     audio = torch.cat(parts, dim=1)
     torchaudio.save(str(out), audio, model.sr)
-    return float(audio.shape[1] / model.sr)
+    return float(audio.shape[1] / model.sr), lengths
 
 
 def main() -> None:
@@ -134,9 +153,13 @@ def main() -> None:
     lengths = json.loads(lengths_file.read_text()) if lengths_file.exists() else {}
     model = load_model()
     for name, scene in todo.items():
-        seconds = render(model, scene.text, args.voice, args.out / f"{name}.wav", args.exaggeration,
-                         args.cfg)  # fmt: skip
-        lengths[name] = {"seconds": round(seconds, 2), "text_sha": text_hash(scene.text)}
+        seconds, spoken = render(model, scene.text, args.voice, args.out / f"{name}.wav", args.exaggeration,
+                                 args.cfg)  # fmt: skip
+        lengths[name] = {
+            "seconds": round(seconds, 2),
+            "text_sha": text_hash(scene.text),
+            "sentences": sentence_times(spoken, paragraphs(scene.text)),
+        }
         lengths_file.write_text(json.dumps(lengths, indent=2, sort_keys=True) + "\n")
         print(f"{name}: {seconds:.1f}s", flush=True)
 
