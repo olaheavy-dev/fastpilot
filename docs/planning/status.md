@@ -118,7 +118,7 @@ flowchart LR
 - [x] AI Studio, Spend page: set the `fastpilot-refresh` monthly cap to $25 (26 Dec 2026).
 - [ ] **Make a new Anthropic key** in the Claude Console for the live site and the refresh, update your keys file, and revoke the old one, before any key goes to GitHub or the server.
 - [ ] Before 2 Jan: replace the exposed Anthropic key (new key in the GitHub Environment `corpus-refresh` and in your keys file, then disable the old one), check that Anthropic has prepaid credit, and set a monthly limit there. Both keys were added to GitHub on 28 Dec.
-- [ ] Decide whether to lower the $16 limit per refresh: the planned worst case is now $1.25.
+- [x] Limit per refresh: $3 (29 Dec: "$3 per refresh (Recommended)"; it was $16).
 - [x] Agent: the first scheduled runs of "Corpus status" and "Answer check" happened on 27 Dec (15:37 and 16:03 UTC, hours late), both `ok`, both from your account.
 - [ ] On 3 Jan 2027, after 08:40 UTC: if the issue "The monthly corpus refresh did not start" is open, start "Corpus refresh" by hand (Actions page).
 - [x] (25 Dec) After the updater's installer has run, before its first run: put the server's read-only R2 token, from your password manager, in `/home/apps/fastpilot-prod/r2-read.env` on the server (mode 600; the command is in infra's `wiki/fastpilot-production.md`, "The index updater", step 2).

@@ -323,7 +323,7 @@ and the live backend could not query the new one. Steps that follow from the cod
 3. **Stale-question issues.** Each stale golden question has its own issue titled "Golden question `<id>` is stale", with a reason. Decide: fix the question in a reviewed golden-set pull request, or accept the exclusion. Nothing closes these issues automatically yet (follow-up).
 4. **Check the server picked it up.** `/health` is internal (only the frontend is public), so read it on the server; the updater's status is also public at `/app/static/corpus/status.json`. `GET /health` shows `corpus.tag` (null if the updater's status file is missing), `corpus.points` and `corpus.checked_at`. The updater installs a published version within a day, if its checks pass; the "Corpus status" workflow opens an issue if it does not.
 5. **Rollback if something looks wrong.** A bad published version: run the "Corpus rollback" workflow with its tag (Actions page). By hand: `uv run --frozen python -m corpus.refresh --rollback <tag>` with the R2 write keys set. It marks the version `rolled-back`; the server falls back to the previous `published` one on its next check, or at once if you run the updater by hand. Retention keeps the 3 newest `published` versions and the bootstrap, drops `rolled-back` versions after 90 days, unlisted folders after 7 days and failed-run manifests after 30 days.
-6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 16.00 USD of model calls (5.00 until 26 Dec 2026; "What a refresh costs", below). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, their dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage, OpenAI and Anthropic bills. The dollars in the notice are measured averages from a small sample times the number of calls, so the real bill can be higher or lower; the companies' usage pages have the real cost.
+6. **Check cost against the caps.** The limits are 1,700 model calls (1,000 until 8 Dec 2026, #109), 4,500,000 Voyage tokens and 3.00 USD of model calls (5.00 until 26 Dec 2026, then 16.00 until 29 Dec 2026; "What a refresh costs", below). Basis: the measured cold run made 483 categoriser calls (453 + 30 re-asks); a scoring takes about 266 with 3 asks per question (122 with one), so the worst case is 483 + 4 x 266 = 1,547; one index pass is 1,926,351 Voyage tokens, and a retry counts the earlier pass, so two passes are about 3.85M. Part 3 sets the workflow timeout to **240 minutes** (changed 9 Dec 2026, #118; it was 120 before 3 asks per question). One ask at a time, a scoring took 57 to 64 minutes (8 Dec), so the worst case of 4 scorings was about 245 to 275 against GitHub's 360-minute limit; the RAG part now scores 4 asks at once (`rag_workers`; founder, 9 Dec 2026: "(c) Parallel judge calls" because "Faster scoring generally", then "B: several asks at once (Recommended)") and took 12.6 minutes (50.3 before), so the worst case is about 90 to 118 minutes and the timeout is 2× that. Per run: model calls, their dollars and Voyage tokens are in the notice and `report.json`. Compare them with the limits in `corpus/config.py`. A run that nears a limit is a reason to raise it on purpose (a recorded decision), not to ignore it. Also watch the Voyage, OpenAI and Anthropic bills. The dollars in the notice are measured averages from a small sample times the number of calls, so the real bill can be higher or lower; the companies' usage pages have the real cost.
 7. **Check that the schedules are still on** (`corpus-refresh.yml` and `corpus-status.yml`; `uptime.yml` and `answer-check.yml` too). GitHub turns off scheduled workflows in a public repository after 60 days with no repository activity.
 
 ## Measured run (Task 2.6 Step 5)
@@ -355,8 +355,9 @@ writes to its cache, and Claude charges five times as much for a prompt above 10
 | **Normal refresh (2 scorings)** | | **about $0.50** |
 | **Planned worst case** (4 scorings, 150 judge retries, 5-call Agent tasks) | | **$1.25** |
 
-The limit is still $16 (`max_spend_usd`), chosen for Gemini's prices, so the limit of 1,700 calls now stops a runaway run
-first. A lower dollar limit is the founder's decision. `tests/corpus/test_manifest.py` fails if the planned worst case stops
+The limit is **$3** (`max_spend_usd`; founder, 29 Dec 2026: "$3 per refresh (Recommended)", over $5 and keeping $16). The
+refresh shares the live site's OpenAI key, which is to have a $10 monthly limit, so a bad run must leave most of that. It
+was $16 at Gemini's prices. `tests/corpus/test_manifest.py` fails if the planned worst case stops
 fitting. That case leaves out answers or Agent tasks asked twice, and golden-health or categoriser retries. When a price or a
 model changes, measure again and change the constants (`USD_PER_ANSWER`, `USD_PER_JUDGE_CALL`, `USD_PER_AGENT_TASK`,
 `USD_PER_CATEGORISER_CALL`, `USD_PER_CHAR`, and `_estimate_cost` in `app/main.py`).
@@ -394,7 +395,7 @@ checks ($0.23 in all). A small sample. `gemini-3.8-flash` doubles on 1 Jan 2027
 | Categories | `general` 25 of 523 (4.8%): 12 docs project pages (newsletter, release notes, contributing and similar), 6 issues, 5 discussions, 2 template skill files |
 
 **Limits set from it** (founder, 7 Dec 2026: "Worst case + one retry (Recommended)"): `max_model_calls` 1,000
-(worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00 (16.00 since 26 Dec 2026),
+(worst case 483 + 4 × 122 = 971), `max_embed_tokens` 4,500,000 (two index passes = 3.85M), `max_spend_usd` 5.00 (16.00 from 26 Dec 2026, 3.00 since 29 Dec 2026),
 workflow timeout 120 minutes for Part 3 (240 since 9 Dec 2026, #118: see "Scoring several asks at once" below).
 
 **Changed 8 Dec 2026 (#109):** with 3 asks per question a scoring is about 3 × 72 RAG calls + 50 Agent calls = 266,
@@ -434,7 +435,7 @@ It passed and published nothing. `gpt-6-luna` answered and filed documents; `cla
 | What | Figure | Limit |
 |---|---|---|
 | Wall time | 23.8 min; scoring 16 min | 240 min on GitHub |
-| Model calls | 573, $0.46 (the job's own estimate) | 1,700 calls, $16.00 |
+| Model calls | 573, $0.46 (the job's own estimate) | 1,700 calls, $16.00 then ($3.00 since 29 Dec) |
 | Voyage | 1,951,870 tokens | 4,500,000 |
 | Corpus | 525 documents, 3,169 chunks; 23 (4.4%) filed as `general` | `general` 6% |
 | Scores, new / December's corpus | faithfulness 0.946 / 0.923, coverage 0.944 / 0.944, Agent 0.900 / 0.900 | floors 0.80, 0.90, 0.80 |

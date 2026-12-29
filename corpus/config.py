@@ -60,10 +60,9 @@ class RefreshConfig:
     # Four scorings $0.90, 150 judge retries $0.15, 483 categoriser calls $0.10, golden-health $0.10 (1,000,000
     # characters) = $1.25. Not in it: answers or Agent tasks asked twice, and golden-health or categoriser retries.
     # A normal refresh (two scorings) costs about $0.50.
-    # The limit is still the founder's choice from the Gemini prices (26 Dec 2026: "$16 (Recommended)", worst case
-    # $15.26 then). It is now far above the need; max_model_calls stops a runaway run first. Lowering it is the
-    # founder's decision.
-    max_spend_usd: float = 16.00  # all model calls
+    # The limit is the founder's choice (29 Dec 2026: "$3 per refresh (Recommended)"): the refresh shares the live
+    # site's OpenAI key and its $10 a month, so a bad run must leave most of that. It was $16 at Gemini's prices.
+    max_spend_usd: float = 3.00  # all model calls
     # One index pass is 1,926,351 Voyage tokens. An index retry counts the earlier pass (R8 carry-forward), so
     # two passes are about 3.85M.
     max_embed_tokens: int = 4_500_000  # Voyage
