@@ -110,7 +110,7 @@ Three files under `.github/workflows/`. Two run by themselves: `corpus-status.ym
 exactly these two lines. All three can be started by hand from the repository's **Actions** page (**Run workflow**).
 
 **Around the 2nd:** beforehand, check that OpenAI and Anthropic both have credit for a refresh ("What a refresh costs", below) and for
-the live site: the refresh uses the live site's keys, so it shares their credit and their monthly limits. GitHub can delay or drop a scheduled run without telling anyone
+the live site: the refresh uses the live site's keys, so it shares their credit, and any monthly limit set at Anthropic (OpenAI has none). GitHub can delay or drop a scheduled run without telling anyone
 ([docs](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)).
 The daily check opens an issue the next day if no run has started (#157); then start one by hand. If it published a version, the server installs that by itself within a day, with no
 approval step; "Corpus rollback" undoes it.
@@ -269,7 +269,7 @@ re-baselines the shares.
   - `bootstrap-decision`: publish found a golden-health or decide manifest made with `--bootstrap-baseline` (local only, never published).
   - `docs-unavailable`: fetch could not load some docs pages: an answer other than 200, 404 or 410 (server errors, rate limits and network errors after three tries). The manifest counts them in `docs_pages_unavailable`. Run again later.
   - `evaluation contaminated`: an answer or Agent task hit a rate limit, used the fallback model, had no contexts, came from the wrong collection, or its request failed (a 5xx or a dropped connection; the Agent from 8 Dec 2026, #114), and a second ask did the same.
-  - `error` in build, golden-health or evaluate, or `evaluation-contaminated`: first check the credit and the monthly limit at OpenAI and at Anthropic. When either runs out **during** a run, it stops with one of these and does not name the cause.
+  - `error` in build, golden-health or evaluate, or `evaluation-contaminated`: first check the credit at OpenAI and at Anthropic, and any monthly limit at Anthropic. When either runs out **during** a run, it stops with one of these and does not name the cause.
   - `preflight`: a key, the credit or a file failed before any real spend. The codes beside it name what: [Preflight](#preflight-one-tiny-request-before-any-spend).
 - **Create-only version files, conditional index writes.** publish claims `corpus/<tag>/`, writes each file create-only, and reads each back to compare its SHA-256. A file that exists fails the run and nothing is deleted. `index.json` is written last, conditional on the ETag read before (`If-Match`); a conflict fails the run and nothing is retried. After the index write nothing can fail the run: errors become warning codes.
 - **No corpus text in public places.** Issues, the console and the run summary get ids, counts and reason codes from fixed templates. An exception shows only its type. A test runs every stage on fixtures carrying a marker string and checks it never appears.
@@ -356,8 +356,8 @@ writes to its cache, and Claude charges five times as much for a prompt above 10
 | **Planned worst case** (4 scorings, 150 judge retries, 5-call Agent tasks) | | **$1.25** |
 
 The limit is **$3** (`max_spend_usd`; founder, 29 Dec 2026: "$3 per refresh (Recommended)", over $5 and keeping $16). The
-refresh shares the live site's OpenAI key, which is to have a $10 monthly limit, so a bad run must leave most of that. It
-was $16 at Gemini's prices. `tests/corpus/test_manifest.py` fails if the planned worst case stops
+refresh shares the live site's OpenAI key, which has no monthly limit (founder, 28 Dec), so a bad run spends the live site's
+credit, up to about $3. It was $16 at Gemini's prices. `tests/corpus/test_manifest.py` fails if the planned worst case stops
 fitting. That case leaves out answers or Agent tasks asked twice, and golden-health or categoriser retries. When a price or a
 model changes, measure again and change the constants (`USD_PER_ANSWER`, `USD_PER_JUDGE_CALL`, `USD_PER_AGENT_TASK`,
 `USD_PER_CATEGORISER_CALL`, `USD_PER_CHAR`, and `_estimate_cost` in `app/main.py`).
