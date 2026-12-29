@@ -4,7 +4,7 @@
 #
 # Runs on the 2nd of each month at 04:17 UTC (GitHub may drop scheduled runs at busy times, such as minute 0).
 # GitHub mails failures to whoever last changed the cron line: keep that the founder's account.
-# Its spend limits: RefreshConfig in corpus/config.py, and the monthly limits set at OpenAI and Anthropic.
+# Its spend limits: RefreshConfig in corpus/config.py, the prepaid credit at OpenAI and Anthropic, and any monthly limit at Anthropic.
 # This log is public: nothing here may print corpus text, a key or raw error text.
 name: Corpus refresh
 

@@ -35,7 +35,7 @@ _TEXT = {
         "answers fail",
         'The page opened, and the answer was "FastPilot can\'t answer right now".',
         "The main model and its backup both failed. Check first that OpenAI and the backup's company still have credit "
-        "and that neither monthly limit is reached. The backup is Claude (Anthropic); in images up to sha-399510e it "
+        "and that no monthly limit is reached. The backup is Claude (Anthropic); in images up to sha-399510e it "
         "is Gemini (Google). Then read the backend's log on the server.",
     ),
     "no-answer": (

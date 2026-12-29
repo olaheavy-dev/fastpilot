@@ -34,7 +34,7 @@ the [scoping essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/sco
 | Backend | **FastAPI** | App-factory pattern; SSE streaming; graceful degradation. |
 | Vector DB | **Qdrant** (self-hosted on the VPS since Nov 2026; Qdrant Cloud before) | Hybrid (dense + sparse/BM25) retrieval with native prefetch. |
 | Embeddings + rerank | **Voyage AI** | `voyage-4-lite` (2048-d dense) + `rerank-2.5`. |
-| Generation | **OpenAI**, with **Anthropic Claude** as backup | `gpt-6-luna` answers (live since 28 Dec 2026, #161); the backup is `claude-haiku-5-5`, which is also the evaluation judge. The monthly refresh uses the same models. Gemini was removed on 28 Dec 2026. |
+| Generation | **OpenAI**, with **Anthropic Claude** as backup | `gpt-6-luna` answers (live since 28 Dec 2026, #161); the backup is `claude-haiku-5-5`, which is also the evaluation judge. The monthly refresh uses the same models. Gemini was removed from `main` on 29 Dec 2026 (#183); the live site keeps it as the backup until the next deploy. |
 | Memory + cache | **Redis 8** (self-hosted on the VPS since Nov 2026; Redis Cloud before) | Conversation sliding window + HNSW semantic cache (RediSearch). |
 | Observability | **Opik / Comet** | Tracing, prompt versioning, feedback scores, online-eval rule. |
 | Packaging / deploy | **uv · Docker** | Three services (backend, frontend, runner); the original Railway deploy is offline; production runs on the VPS at fastpilot.olaheavy.dev (since 24 Nov 2026). See `DEPLOY.md`. |
