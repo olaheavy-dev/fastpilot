@@ -1,4 +1,4 @@
-"""Written by FastPilot's Agent on the live site, 29 Dec 2026, for the film (tools/demo/film_take.py). Only a blank line was removed."""
+"""Written by FastPilot's Agent on the live site, 29 Dec 2026, for the film. Only a blank line was removed."""
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
