@@ -5,6 +5,13 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-29 — The 3D film is built
+
+- **Built:** the script, voice and recordings (`tools/demo/film.md`, `film_take.py`), and in personal-website the eight 3D scenes, captions, music and effects. 58 seconds. Founder chose the music, "2: Easy Lemon" (CC BY 4.0, credit needed).
+- **Waits for:** the founder's yes to the finished film, then personal-website's merge. How to make it again: `docs/demo-video.md`.
+
+---
+
 ## 2026-12-29 — Design for a 3D animated film
 
 - **Founder:** a 70 second 3D film for the website and README replaces the short website cut. Story approved: knowledge is scattered, FastPilot joins it. Design: `docs/superpowers/specs/2026-12-29-fastpilot-film-design.md`; choices: `docs/production-decisions.md`.

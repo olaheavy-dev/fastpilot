@@ -96,3 +96,21 @@ ffmpeg -ss 24 -t 8 -i docs/assets/demo/fastpilot-demo.mp4 \
 ```
 
 The simpler filter (`fps=12,scale=960:-1:flags=lanczos`) also works, but makes a larger GIF. The README shows the GIF and links the viewer notes (it replaced the old Loom links on 28 Nov 2026). The scene times in the notes come from part B's `sceneTimeline` and match the `.vtt`.
+
+## The 3D film (29 Dec 2026)
+
+A second, shorter video: a 58 second 3D film for the website and the README ([design](superpowers/specs/2026-12-29-fastpilot-film-design.md)). It is made in the same two parts. Its words are in `tools/demo/film.md`.
+
+```bash
+tools/demo/.venv/bin/python -m tools.demo.narrate --script tools/demo/film.md --out tools/demo/out/film/audio
+tools/demo/.venv/bin/python -m tools.demo.film_take check     # the live answer still joins the same three sources
+tools/demo/.venv/bin/python -m tools.demo.film_take record    # the Agent's run and the Playground recording
+# film.json, for part B. It also runs the Agent's code without one line, for the film's failed run:
+tools/demo/.venv/bin/python -m tools.demo.film_take write --line "nonlocal received_bytes"
+```
+
+Part B is in personal-website's `tools/explainers/README.md` ("The FastPilot film"). Three things differ from the demo:
+
+- **No AI label.** The founder chose this for the film only. The demo keeps its label.
+- **A music credit is required** wherever the film is shown: Music: "Easy Lemon" by Kevin MacLeod (incompetech.com), CC BY 4.0, shortened and mixed with speech.
+- **The Agent's failed run is made for the film.** The error is real: it comes from running the Agent's own code in the sandbox with one line taken out. The Agent's real run passed the first time.
