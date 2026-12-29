@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from tools.demo.manifest import build_manifest
-from tools.demo.narrate import Scene, scenes, text_hash
+from tools.demo.narrate import Scene, scenes, sentence_times, text_hash
 from tools.demo.walkthrough import (
     ACTIONS,
     ANSWER_DONE,
@@ -439,3 +439,27 @@ def test_the_page_paints_before_the_first_scene_mark(tmp_path):
     assert log.read_text() == ""  # no scene has started yet
     marker.mark("01-open")
     assert log.read_text().endswith("scene 01-open\n")
+
+
+# --- The 3D film (tools/demo/film.md) ----------------------------------------------------------
+
+
+def test_sentence_times_leave_the_pause_between():
+    got = sentence_times([2.0, 1.5], ["One.", "Two."], pause=0.45)
+    assert got == [{"text": "One.", "from": 0.0, "to": 2.0}, {"text": "Two.", "from": 2.45, "to": 3.95}]
+
+
+def test_film_script_has_eight_scenes_and_names_no_model():
+    film = scenes(Path("tools/demo/film.md"))
+    assert list(film) == [
+        "01-question",
+        "02-places",
+        "03-library",
+        "04-answer",
+        "05-agent",
+        "06-sealed",
+        "07-playground",
+        "08-close",
+    ]
+    words = " ".join(s.text for s in film.values()).lower()
+    assert not re.search(r"gemini|claude|gpt|openai|exact words|1 passed", words)
