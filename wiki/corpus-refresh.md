@@ -356,8 +356,8 @@ writes to its cache, and Claude charges five times as much for a prompt above 10
 | **Planned worst case** (4 scorings, 150 judge retries, 5-call Agent tasks) | | **$1.25** |
 
 The limit is **$3** (`max_spend_usd`; founder, 29 Dec 2026: "$3 per refresh (Recommended)", over $5 and keeping $16). The
-refresh shares the live site's OpenAI key, which is to have a $10 monthly limit, so a bad run must leave most of that. It
-was $16 at Gemini's prices. `tests/corpus/test_manifest.py` fails if the planned worst case stops
+refresh shares the live site's OpenAI key, which has no monthly limit (founder, 28 Dec), so a bad run would use up the site's
+credit. It was $16 at Gemini's prices. `tests/corpus/test_manifest.py` fails if the planned worst case stops
 fitting. That case leaves out answers or Agent tasks asked twice, and golden-health or categoriser retries. When a price or a
 model changes, measure again and change the constants (`USD_PER_ANSWER`, `USD_PER_JUDGE_CALL`, `USD_PER_AGENT_TASK`,
 `USD_PER_CATEGORISER_CALL`, `USD_PER_CHAR`, and `_estimate_cost` in `app/main.py`).

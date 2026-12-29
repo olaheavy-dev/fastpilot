@@ -5,6 +5,13 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-29 — Gemini removal merged; no monthly OpenAI limit
+
+- **Merged:** #183. The 2 Jan refresh uses OpenAI and Claude; the live site changes only at the next deploy.
+- **Founder, 28 Dec (from infra's log):** "No need for a limit on fast app", so the $10 monthly limit on the OpenAI project is no longer planned. Corrected: [[corpus-refresh]], the comment in `corpus/config.py`, `deploy/backend.env.example`, the decisions and the status file.
+
+---
+
 ## 2026-12-28 — Gemini removed; Claude is the backup and the judge (branch `feat/drop-gemini`)
 
 - **Founder:** "i think we should phase out gemini and move to open ai we still have four days befroe the first job runs"; "Claude as the backup"; "use claude as judge"; "Yes, if a rehearsal passes (Recommended)".
