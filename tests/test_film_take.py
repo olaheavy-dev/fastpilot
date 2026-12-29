@@ -77,3 +77,7 @@ def test_film_json_refuses_a_line_that_changed_since_it_was_read(tmp_path):
     path.write_text(json.dumps(durations))
     with pytest.raises(SystemExit, match="02-places"):
         build_film(FILM, path, {}, Attempt("b", 1, "E"), {}, "now")
+
+
+def test_a_cached_answer_is_not_a_check():
+    assert missing_parts("⚡ cache hit\n" + ANSWER) == ["a fresh answer (this one came from the cache)"]

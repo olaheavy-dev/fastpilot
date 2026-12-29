@@ -40,7 +40,8 @@ SCRIPT = HERE / "film.md"
 QUESTION = "How do I handle large file uploads in FastAPI without running out of memory?"
 AGENT_TASK = (
     "Demo: an upload endpoint that counts the bytes as they arrive and returns 413 over a limit, "
-    "with a test that calls it"
+    "with a test that calls it. Build the test's uploads and expected results from the limit, "
+    "so the test still passes when I change the limit"
 )
 # The film's scenes 2 and 4 need every one of these in the live answer or its sources.
 PARTS = ("Request Files", "Request Body Limits", "Discussion #8209", "UploadFile", "max_body_size", "copyfileobj")
@@ -54,7 +55,9 @@ class Attempt(NamedTuple):
 
 
 def missing_parts(answer: str) -> list[str]:
-    """The parts of the film's answer that this live answer no longer has."""
+    """The parts of the film's answer that this live answer no longer has. A cached answer proves nothing new."""
+    if "cache hit" in answer:
+        return ["a fresh answer (this one came from the cache)"]
     return [part for part in PARTS if part not in answer]
 
 
@@ -101,6 +104,8 @@ def build_film(
 
 
 def check(page: Any) -> str:  # pragma: no cover - the live site
+    page.locator("label").filter(has_text="Semantic Cache").first.click()  # on by default: ask for a new answer
+    page.wait_for_timeout(800)
     box = page.get_by_placeholder(re.compile("Ask about FastAPI"))
     box.fill(QUESTION)
     box.press("Enter")

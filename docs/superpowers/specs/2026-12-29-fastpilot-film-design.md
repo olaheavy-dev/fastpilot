@@ -63,10 +63,11 @@ Checked on 29 Dec 2026.
 |---|---|
 | The answer is in three places | [Request Files](https://fastapi.tiangolo.com/tutorial/request-files/) covers `UploadFile`; [Request Body Limits](https://fastapi.tiangolo.com/advanced/request-body-limits/) covers `max_body_size`; the accepted answer in [discussion 8209](https://github.com/fastapi/fastapi/discussions/8209), by FastAPI's author, covers `shutil.copyfileobj` |
 | Saving in pieces is not in the docs | FastAPI's source at 86ea601: no English docs page or example has `copyfileobj`, `aiofiles`, a sized `read()` or `request.stream()` (release notes aside) |
-| One answer joins them | The live site, asked "How do I handle large file uploads in FastAPI without running out of memory?": ten passages (two docs, eight GitHub); the answer cites [1], [2] and [5] for the three parts. Saved in `tools/demo/film/live-answer.md` |
+| One answer joins them | The live site, asked "How do I handle large file uploads in FastAPI without running out of memory?": ten passages (two docs, eight GitHub); the answer cites [1], [2] and [5] for the three parts. Saved in `tools/demo/film/live-answer.md`. Asked again the same day with the cache off: new wording, same three parts, same numbers |
 | Two ways to search | Dense vectors (meaning) and BM25 (keyword), `app/services/rag_pipeline.py`. Say "keyword", never "exact words": BM25 also matches word stems |
 | Agent steps | Plan, retrieve, write, run, fix (at most two fixes), `app/augmentations/agent_orchestrator.py`. Success is `exit 0`. There is no pytest and no "1 passed" |
-| The example runs | `tools/demo/film/upload_example.py`, run through `SubprocessExecutor`: 500 KB returns 200, just over 1 MB returns 413, `exit 0` |
+| The example runs | `tools/demo/film/upload_example.py`, the Agent's own code from the live site: an upload at the 64 byte limit returns 200, one byte more returns 413, `exit 0`. In the Playground, a limit of 10 bytes gives the same with 10 |
+| The error is real | The Agent's first try worked, so one line (`nonlocal received_bytes`) was removed and the copy run: `UnboundLocalError`, `exit 1` |
 | Sealed in | `network_mode: none`, read-only, no keys (`deploy/docker-compose.prod.yml`); processes killed and files removed after each run (`runner/`) |
 
 **Limits the film must respect**
@@ -81,7 +82,7 @@ Checked on 29 Dec 2026.
 The builder check asked how scenes 5 to 7 stay true. Claude's calls, for the founder to check:
 
 1. **Ask the live site again before the voice is recorded.** The saved, dated answer is enough evidence. The corpus refresh on 2 Jan may change the sources, so check once more before the final render. If the three parts no longer come from two docs pages and GitHub, stop and bring the script back to the founder: scene 2's line depends on it too.
-2. **Record one real Agent run** on the live site, asking for an example that stops an upload over a limit. Its code replaces the stand-in, and appears in scenes 5, 6 and 7, so "that code" and "sends it" are true.
+2. **Record one real Agent run** on the live site, asking for an example that stops an upload over a limit. Its code appears in scenes 5, 6 and 7, so "that code" and "sends it" are true.
 3. **The error in scene 5 is a real one.** If the Agent's first try fails, use that. If not, break one line of its code, run it, and show the error it really gives. The voice says "if something breaks", so no label is needed.
 4. **Scene 7 is one recording:** Send to Playground, change the limit, press Run, and see the new result.
 
