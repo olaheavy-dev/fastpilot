@@ -47,6 +47,8 @@ AGENT_TASK = (
 PARTS = ("Request Files", "Request Body Limits", "Discussion #8209", "UploadFile", "max_body_size", "copyfileobj")
 # The film shows these three sources with these numbers.
 CITED = {1: "Request Files", 2: "Request Body Limits", 5: "Discussion #8209"}
+# The word in the answer's own text that marks each claim. Its paragraph must cite that number.
+CLAIMS = {1: "UploadFile", 2: "limit", 5: "copyfileobj"}
 _LIMIT = re.compile(r"^(\w*(?:LIMIT|MAX)\w*(?:\s*:\s*\w+)?\s*=\s*)([\d_]+(?:\s*\*\s*[\d_]+)*)(.*)$", re.M)
 
 
@@ -66,7 +68,13 @@ def missing_parts(answer: str) -> list[str]:
         for n, title in CITED.items()
         if title not in lost and not re.search(rf"^\[{n}\] .*{re.escape(title)}", answer, re.M)
     ]
-    return lost + moved
+    prose = answer.split("\nSources (")[0].splitlines()
+    uncited = [
+        f"{word} citing [{n}]"
+        for n, word in CLAIMS.items()
+        if word not in lost and not any(word in line and f"[{n}]" in line for line in prose)
+    ]
+    return lost + moved + uncited
 
 
 def real_error(first_try: Attempt | None, code: str, line: str, broken: str) -> Attempt:

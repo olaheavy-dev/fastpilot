@@ -101,12 +101,14 @@ The simpler filter (`fps=12,scale=960:-1:flags=lanczos`) also works, but makes a
 
 A second, shorter video: a 58 second 3D film for the website and the README ([design](superpowers/specs/2026-12-29-fastpilot-film-design.md)). It is made in the same two parts. Its words are in `tools/demo/film.md`.
 
+`narrate` runs in the demo environment above. `film_take` runs in the **app's** environment, because it runs the Agent's FastAPI code: `uv sync --extra dev --extra visual`, then `.venv/bin/python -m playwright install chromium` once.
+
 ```bash
 tools/demo/.venv/bin/python -m tools.demo.narrate --script tools/demo/film.md --out tools/demo/out/film/audio
-tools/demo/.venv/bin/python -m tools.demo.film_take check     # the live answer still joins the same three sources
-tools/demo/.venv/bin/python -m tools.demo.film_take record    # the Agent's run and the Playground recording
+.venv/bin/python -m tools.demo.film_take check     # the live answer still joins the same three sources
+.venv/bin/python -m tools.demo.film_take record    # the Agent's run and the Playground recording
 # film.json, for part B. It also runs the Agent's code without one line, for the film's failed run:
-tools/demo/.venv/bin/python -m tools.demo.film_take write --line "nonlocal received_bytes"
+.venv/bin/python -m tools.demo.film_take write --line "nonlocal received_bytes"
 ```
 
 Part B is in personal-website's `tools/explainers/README.md` ("The FastPilot film"). Three things differ from the demo:

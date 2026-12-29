@@ -23,8 +23,14 @@ def test_a_lost_source_is_named():
 
 
 def test_a_source_with_another_number_is_named():
-    moved = ANSWER.replace("[5]", "[99]").replace("[3]", "[5]").replace("[99]", "[3]")
-    assert missing_parts(moved) == ["Discussion #8209 as source [5]"]
+    prose, sources = ANSWER.split("Sources (10)")
+    sources = sources.replace("[5]", "[99]").replace("[3]", "[5]").replace("[99]", "[3]")
+    assert missing_parts(prose + "Sources (10)" + sources) == ["Discussion #8209 as source [5]"]
+
+
+def test_a_claim_that_cites_another_source_is_named():
+    prose, sources = ANSWER.split("Sources (10)")
+    assert missing_parts(prose.replace("[5]", "[4]") + "Sources (10)" + sources) == ["copyfileobj citing [5]"]
 
 
 def test_a_failed_first_try_is_used_as_it_is():
