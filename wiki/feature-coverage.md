@@ -13,7 +13,7 @@
 
 ### Retrieval + generation
 - **Hybrid chunking** — AST (tree-sitter) for code, markdown-aware recursive for prose (chunker version 2 from 5 Dec 2026: 3,296 chunks on the May corpus, against 4,241 with the old one; production has 3,121 since 25 Dec 2026);
-  BGE→Voyage-4-lite migration removed 27.9% silent truncation.
+  the new chunker and the BGE→Voyage-4-lite move took silent truncation from 27.9% to none (BGE would still have cut 9.3% of the new chunks).
   ([full essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/chunking-strategy.md))
 - **T1b pipeline** — dense + BM25 → RRF → Voyage rerank-2.5 → top 10; won 30/36 pairwise, rerank +21.
   ([full essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/retrieval-strategy.md))

@@ -118,8 +118,9 @@ Each decision is **evidence-backed**, not a default — full reasoning in the li
 
 - **Chunking** — hybrid chunker: **AST (tree-sitter)** for code, markdown-aware recursive for prose,
   routed by language. Code is split at syntax boundaries (a definition over the size limit is split
-  inside, its header kept with the first part), and every chunk keeps the exact source text. Migrating
-  **BGE → Voyage-4-lite (2048-d)** eliminated **27.9% silent chunk truncation**.
+  inside, its header kept with the first part), and every chunk keeps the exact source text. The new chunker
+  and the move from **BGE to Voyage-4-lite (2048-d)** took **silent chunk truncation from 27.9% to
+  none**; on the new chunks BGE would still have cut 9.3%.
   → [`docs/chunking-strategy.md`](docs/chunking-strategy.md)
 - **Retrieval (T1b)** — hybrid **dense + BM25 → RRF → Voyage rerank-2.5 → top 10**. T1b won
   **30/36 pairwise** comparisons; reranking alone was worth **+21 points**. A two-stage LLM-routing

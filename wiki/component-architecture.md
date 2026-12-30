@@ -48,8 +48,9 @@ flowchart LR
 > it won **30 / 36** comparisons, **reranking alone was worth +21 points**, and a two-stage
 > LLM-routing variant (T3) — competitive on retrieval but **~34 s/query** — was measured and
 > *skipped*. The index it retrieves over is built by a hybrid **AST (code) + markdown-recursive
-> (prose)** chunker; migrating **BGE → Voyage-4-lite (2048-d)** removed **27.9% silent chunk
-> truncation**. Full essays:
+> (prose)** chunker; with the move from
+> **BGE to Voyage-4-lite (2048-d)** it took **silent chunk truncation from 27.9% to none** (BGE
+> would still have cut 9.3% of the new chunks). Full essays:
 > [retrieval-strategy](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/retrieval-strategy.md) ·
 > [chunking-strategy](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/chunking-strategy.md).
 

@@ -7,8 +7,9 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ## 2026-12-30 — The load test's claim is corrected
 
-- **Was wrong:** the README said "24 live generations at once". `scripts/12_concurrent_soak.py` runs 8 simulated sessions together, and each asks its 3 questions one after the other. So 24 was the total, and at most 8 chat answers ran at once, beside 2 agent runs. The result (0 × 5xx) stands.
+- **Was wrong:** the README said "24 live generations at once". `scripts/12_concurrent_soak.py` runs 8 simulated sessions together, and each asks its 3 questions one after the other. So 24 was the total number of questions (23 answered, 1 refused by the input guard), and at most 8 ran at once, beside 2 agent runs. The result (0 × 5xx) stands.
 - **Found by** the fresh review of the website's FastPilot page, which cites this README (founder: "Yes, small docs PR (Recommended)"). Corrected in the README, `docs/iteration-log.md` and [[feature-coverage]].
+- **Also made fair:** three places gave the embedding model all the credit for ending the 27.9% truncation. The chunker changed too: on the new chunks BGE would still have cut 9.3% (`docs/chunking-strategy.md`). Corrected in the README, [[feature-coverage]] and [[component-architecture]].
 
 ---
 
