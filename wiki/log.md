@@ -8,7 +8,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 ## 2026-12-30 — Memory read, key replaced, and the website's page is built
 
 - **Memory (#133):** the 30 Dec reading is in `docs/planning/status.md`.
-- **Anthropic key:** the founder replaced the exposed key on 28 Dec. The status file still listed it as to do; corrected.
+- **Anthropic key:** the founder says the exposed key was replaced on 28 Dec. GitHub's dates cannot confirm it, so one check in the Claude Console stays on the list.
 - **Website:** the FastPilot page and its scroll story are merged in personal-website (#204, #206), hidden until the film has a described version.
 - **Alert 146** (`pyarrow`, through Streamlit) waits until the 2 Jan refresh has finished.
 
