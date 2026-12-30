@@ -2,7 +2,7 @@
 
 **Date:** 29 Dec 2026. **Size:** a project. **Issues:** personal-website#161 (stage 2), #135. **Storyboard:** [eight scenes, drawn](https://claude.ai/artifact/4spAHm78pwyj1WX4hgS4m2) (private to the founder).
 
-**As built (29 Dec):** 58 seconds, not 70. The scenes are in personal-website's `tools/explainers/src/film/`, not `src/flight/`. The music is "Easy Lemon". How to make it again: [`docs/demo-video.md`](../../demo-video.md).
+**As built (29 Dec):** 58 seconds, not 70. The scenes are in personal-website's `tools/explainers/src/film/`, not `src/flight/`. The music is "Easy Lemon". How to make it again: [`docs/demo-video.md`](../../demo-video.md). The README shows it in a player since 30 Dec, before the website's page.
 
 ## Why
 

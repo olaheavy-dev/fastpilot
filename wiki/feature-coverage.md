@@ -53,6 +53,7 @@
 - **Dockerized** three-service topology (backend, frontend, runner), with images published for every merge and pinned
   by commit in production; Railway deploy config kept as history (`DEPLOY.md`).
 - **Demo video** — 2 min 16 s, narrated, with captions (28 Nov 2026, #20): `docs/assets/demo/`.
+- **3D film** — 58 seconds, animated, with captions (29 Dec 2026): `docs/assets/film/`.
 - **Eval harness + evidence**: instruments and golden set in `evaluations/`, scripts in `scripts/05`–`12`; reference answers are private.
 - **Dogfood logging** + harvested log (`evaluations/dogfood_log.md`).
 
