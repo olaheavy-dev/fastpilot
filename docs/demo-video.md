@@ -127,15 +127,22 @@ Git ignores `tools/demo/out/`, so a finished film is on one computer until you b
 |---|---|
 | The narration, the Playground recording, the live answer, the Agent's run, the screenshots | No. The voice has no fixed seed, and the others come from one live session |
 | `film.json` | Mostly: `film_take write` builds it from the files above |
-| The finished film | Nearly the same picture, not the same file. It needs all the files above |
+| The finished film | Nearly the same picture, not the same file. It needs `film.json`, `audio/`, `playground.webm` and the music |
 
-To restore it into an **empty** `tools/demo/out/film/`:
+To restore it. The commands stop if the folder already exists, so they cannot replace a newer recording:
 
 ```bash
-mkdir -p tools/demo/out/film/final && cd tools/demo/out/film/final
-gh release download film-v1 -R olaheavy-dev/fastpilot
-shasum -a 256 -c SHA256SUMS.txt && unzip -q fastpilot-film-sources.zip
-mv fastpilot-film-sources/* .. && rm -r fastpilot-film-sources fastpilot-film-sources.zip SHA256SUMS.txt
+( set -e
+  test ! -e tools/demo/out/film || { echo "tools/demo/out/film exists: move it away first"; exit 1; }
+  mkdir -p tools/demo/out/film/final && cd tools/demo/out/film/final
+  gh release download film-v1 -R olaheavy-dev/fastpilot
+  shasum -a 256 -c SHA256SUMS.txt && unzip -q fastpilot-film-sources.zip
+  mv fastpilot-film-sources/* .. && rm -r fastpilot-film-sources fastpilot-film-sources.zip SHA256SUMS.txt
+  cd .. && shasum -a 256 -c SHA256SUMS.txt )
 ```
+
+A restored folder has two files more than the original: `music-easy-lemon.mp3` and `SHA256SUMS.txt`, the fingerprints of the source files.
+
+**The music:** personal-website's `prepare-film` always downloads the track from incompetech.com. If that address stops working, use the copy in the backup: `ffmpeg -i music-easy-lemon.mp3 -t 75 -af "loudnorm=I=-14:TP=-1.5" -ar 48000 -b:a 192k <explainers>/public/film/music.mp3`.
 
 For a new version of the film, make a new release (`film-v2`). Do not replace the files in an old one.

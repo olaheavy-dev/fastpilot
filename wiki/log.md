@@ -8,7 +8,7 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 ## 2026-12-29 — The film is backed up
 
 - **Why:** Git ignores `tools/demo/out/`, so the finished film and its narration were on one Mac only (founder: "I want to be sure we don't lose it").
-- **Done:** public release [`film-v1`](https://github.com/olaheavy-dev/fastpilot/releases/tag/film-v1) with the film, a zip of the source files and the music, and fingerprints. A fresh download was compared with the folder: the same. How to restore it: `docs/demo-video.md`.
+- **Done:** public release [`film-v1`](https://github.com/olaheavy-dev/fastpilot/releases/tag/film-v1) with the film, a zip of the source files and the music, and fingerprints. A fresh download was compared with the folder: the same, plus the music file and the list of fingerprints. How to restore it: `docs/demo-video.md`.
 - **Changed:** the rule "never commit narration files" now names this one exception (a release, built-in voice).
 
 ---
