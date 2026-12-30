@@ -71,7 +71,7 @@ deterministic coverage + a human probe) — is described in the
 | Agent grounding (cited chunks mention the API) | **93%** (25/27) | `agent_quality.json` |
 | Fix-with-AI on broken snippets | **3/3** | `agent_quality.json` |
 | Soak (20-call mixed session) | **0 × 5xx** | `soak_session.json` |
-| Concurrent load (8 sessions + 2 agents, 24 live gens) | **0 × 5xx**, metrics reconcile | `concurrent_soak.json` |
+| Concurrent load (8 simulated sessions at once, 3 questions each, + 2 agents) | **0 × 5xx**, metrics reconcile | `concurrent_soak.json` |
 
 Gemini wrote the answers in this table. The live site has used `gpt-6-luna` since 28 Dec 2026: in a side-by-side test it
 scored 0.900 on faithfulness against Gemini's 0.885, too close to call on 12 questions, at 6.4 s against 15.8 s.

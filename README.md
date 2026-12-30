@@ -144,7 +144,7 @@ All measured **live through the production pipeline** (`POST /query`); evidence 
 | Agent grounding (cited chunks mention the API) | **93%** (25/27) |
 | Fix-with-AI on broken snippets | **3/3** |
 | Soak (20-call mixed session) | **0 × 5xx** |
-| Concurrent load (8 sessions + 2 agents, 24 live generations at once) | **0 × 5xx** |
+| Concurrent load (8 simulated sessions at once, 3 questions each, + 2 agents) | **0 × 5xx** |
 
 The faithfulness, coverage and Agent rows are from 5 December 2026; the other rows are from June. Gemini wrote
 all of those answers. **The live site has answered with OpenAI `gpt-6-luna` since 28 December 2026**, chosen

@@ -5,6 +5,13 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-30 — The load test's claim is corrected
+
+- **Was wrong:** the README said "24 live generations at once". `scripts/12_concurrent_soak.py` runs 8 simulated sessions together, and each asks its 3 questions one after the other. So 24 was the total, and at most 8 chat answers ran at once, beside 2 agent runs. The result (0 × 5xx) stands.
+- **Found by** the fresh review of the website's FastPilot page, which cites this README (founder: "Yes, small docs PR (Recommended)"). Corrected in the README, `docs/iteration-log.md` and [[feature-coverage]].
+
+---
+
 ## 2026-12-30 — The film is in the README
 
 - **Done:** the README shows the film in a player, with the music credit. Viewer notes: `docs/assets/film/`. The demo GIF stays below it until the 90 second walkthrough replaces it.
