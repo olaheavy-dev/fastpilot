@@ -9,7 +9,7 @@ The method comes from Foresight's demo (its `docs/demo-video.md`), which made a 
 
 ## The rules
 
-- **Never commit a voice recording (if you made one for `--voice`) or the narration's WAV files.** A short sample is enough for anyone to clone the voice. `tools/demo/voice/`, `tools/demo/out/` and every `.wav` under `tools/demo/` are git-ignored. Only the finished, labelled MP4 is committed (step 5). **One exception, outside Git's history:** the 3D film's narration is in a public GitHub Release ("Back up the film", below), because it uses Chatterbox's built-in voice, not a person's. Never upload a recording or a clone of a real voice.
+- **Never commit a voice recording (if you made one for `--voice`) or the narration's WAV files.** A short sample is enough for anyone to clone the voice. `tools/demo/voice/`, `tools/demo/out/` and every `.wav` under `tools/demo/` are git-ignored. Only the finished, labelled demo is committed (step 5). **One exception, outside Git's history:** the 3D film's narration is in a public GitHub Release ("Back up the film", below), because it uses Chatterbox's built-in voice, not a person's. Never upload a recording or a clone of a real voice.
 - **The final video says the narration is AI-generated, on screen in its first and last 5 seconds** (the founder's choice, 28 Nov 2026, "Show only at start and end": a label on every frame covered the text area). The video's viewer notes (`docs/assets/demo/README.md`) and any description of it say so too. `manifest.json` carries `"narration": "ai-generated"`, and part B draws the label.
 - **Every number in the narration has a source.** `script.md` cites it in a `<!-- source: … -->` comment, which is never read aloud.
 - **Agent runs are limited to 5 per visitor a day** (reset at midnight UTC), and each take uses one. If the Agent scene stops with "You've used today's 5 Agent runs" in its failure screenshot, record after midnight UTC.
@@ -117,6 +117,21 @@ Part B is in personal-website's `tools/explainers/README.md` ("The FastPilot fil
 - **A music credit is required** wherever the film is shown: Music: "Easy Lemon" by Kevin MacLeod (incompetech.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened and mixed with speech. Keep the link: the licence asks for it.
 - **The Agent's failed run is made for the film.** The error is real: it comes from running the Agent's own code with one line taken out, on the Mac, through the app's development code runner (`SubprocessExecutor`), not the live site's sealed one. The Agent's real run passed the first time.
 
+### Where the film is shown
+
+The README and the viewer notes (`docs/assets/film/README.md`) show the film in a player, with the music credit. The website's FastPilot page comes later (personal-website#161).
+
+**GitHub does not play a video file stored in a repository** (checked signed out, 30 Dec 2026: "we can't show files that are this big"), and a release link only downloads it. It plays one uploaded through its own editor ([limits and formats](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/attaching-files)): drop the file into a comment box, copy the `github.com/user-attachments/assets/…` address, and put it on its own line in the Markdown.
+
+The uploaded copy is 1080p and 9.6 MB, because the upload tool the agent used takes at most 10 MB. It was made from the finished film in two passes:
+
+```bash
+I=tools/demo/out/film/final/fastpilot-film.mp4; mkdir -p tools/demo/out/readme
+ffmpeg -y -i $I -c:v libx264 -preset medium -b:v 1140k -pass 1 -passlogfile /tmp/film -an -f null /dev/null
+ffmpeg -y -i $I -c:v libx264 -preset slow -b:v 1140k -pass 2 -passlogfile /tmp/film -pix_fmt yuv420p -c:a copy \
+  -movflags +faststart tools/demo/out/readme/fastpilot-film.mp4
+```
+
 ### Back up the film
 
 Git ignores `tools/demo/out/`, so a finished film is on one computer until you back it up. Do it on the day the film is approved, and before you remove a worktree or record again: `narrate`, `film_take check`, `film_take record` and `film_take write` replace files in `tools/demo/out/film/`.
@@ -145,4 +160,4 @@ A restored folder has two files more than the original: `music-easy-lemon.mp3` a
 
 **The music:** personal-website's `prepare-film` always downloads the track from incompetech.com. If that address stops working, use the copy in the backup: `ffmpeg -i music-easy-lemon.mp3 -t 75 -af "loudnorm=I=-14:TP=-1.5" -ar 48000 -b:a 192k <explainers>/public/film/music.mp3`.
 
-For a new version of the film, make a new release (`film-v2`). Do not replace the files in an old one. (Done once, on 30 Dec 2026, a few hours after the first upload, to remove those paths.) Before an upload, search the files for `/Users/`.
+For a new version of the film, make a new release (`film-v2`) and upload a new copy for the README. Do not replace the files in an old one. (Done once, on 30 Dec 2026, a few hours after the first upload, to remove those paths.) Before an upload, search the files for `/Users/`.

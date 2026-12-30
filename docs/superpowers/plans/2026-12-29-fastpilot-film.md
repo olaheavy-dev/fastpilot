@@ -196,4 +196,4 @@ Each scene is `src/film/scenes/<Name>.tsx`, exporting `function <Name>({ t, leng
 - [ ] **Step 4:** Ask a fresh reviewer to check the film against the spec's evidence table and both branches' code. Fix the findings.
 - [ ] **Step 5: Founder gate.** Send the film. Go on after a yes.
 - [ ] **Step 6:** Run `make check` in both repositories. Update both status files, `wiki/log.md` and `docs/demo-video.md`. Open the two pull requests. The founder merges personal-website's, because it adds packages, and its three open security alerts must be fixed first.
-- [ ] **Step 7:** The FastPilot page's pull request (separate work) adds the finished files. The README's still and link follow once the film has an address.
+- [ ] **Step 7:** The FastPilot page's pull request (separate work) adds the finished files. The README's still and link follow once the film has an address. *(As built, 30 Dec 2026: the README came first, with a player instead of a still; `docs/demo-video.md`, "Where the film is shown".)*

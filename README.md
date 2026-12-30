@@ -12,7 +12,11 @@ A production **RAG** system that closes the loop from reading to running:
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 ![Coverage gate](https://img.shields.io/badge/coverage-≥90%25-brightgreen)
 
-**[Video walkthrough](docs/assets/demo/README.md)** · **[Docs & architecture](https://github.com/olaheavy-dev/fastpilot/wiki)**
+**[Film (58 seconds)](docs/assets/film/README.md)** · **[Video walkthrough](docs/assets/demo/README.md)** · **[Docs & architecture](https://github.com/olaheavy-dev/fastpilot/wiki)**
+
+https://github.com/user-attachments/assets/340415ec-937e-4b5e-8876-82984bde6555
+
+<sub>Music: "Easy Lemon" by Kevin MacLeod (<a href="https://incompetech.com/music/royalty-free/">incompetech.com</a>), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, shortened and mixed with speech.</sub>
 
 <a href="docs/assets/demo/README.md"><img src="docs/assets/demo/fastpilot-demo.gif" alt="FastPilot demo: an answer streaming in Chat, with sources" width="780"></a>
 

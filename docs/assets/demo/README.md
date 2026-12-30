@@ -6,7 +6,7 @@ The full demo of FastPilot, 2 minutes 16 seconds, with spoken narration. Part of
 
 ## How to watch
 
-- **Video:** [`fastpilot-demo.mp4`](fastpilot-demo.mp4). GitHub plays it in the page when you open the file (about 15 MB). It has sound.
+- **Video:** [download `fastpilot-demo.mp4`](https://github.com/olaheavy-dev/fastpilot/raw/main/docs/assets/demo/fastpilot-demo.mp4) (about 15 MB), then open it. GitHub cannot play it in the page. It has sound.
 - **Captions:** [`fastpilot-demo.vtt`](fastpilot-demo.vtt) holds the words of the narration with times (WebVTT, a plain-text caption format). The video has no captions burned in, so they never cover the app. Open the file to read them, or load it as a subtitle track in a video player such as VLC.
 - **The GIF above** is 8 seconds from the Chat scene (the answer streaming in), for the README. It has no sound.
 

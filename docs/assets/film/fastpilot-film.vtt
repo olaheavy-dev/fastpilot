@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:00.350 --> 00:00:02.161
+Your app needs to accept
+
+00:00:02.161 --> 00:00:03.550
+large file uploads.
+
+00:00:04.000 --> 00:00:04.960
+Simple question.
+
+00:00:05.410 --> 00:00:06.290
+Scattered answer.
+
+00:00:07.450 --> 00:00:08.782
+One docs page shows how
+
+00:00:08.782 --> 00:00:09.930
+to receive the file.
+
+00:00:10.380 --> 00:00:12.340
+Another shows how to limit its size.
+
+00:00:12.790 --> 00:00:14.470
+And saving it piece by piece?
+
+00:00:14.920 --> 00:00:16.680
+That's in a GitHub discussion.
+
+00:00:17.850 --> 00:00:19.623
+FastPilot puts the docs, example
+
+00:00:19.623 --> 00:00:21.059
+code and GitHub threads into
+
+00:00:21.059 --> 00:00:22.874
+one library, and searches it two
+
+00:00:22.874 --> 00:00:24.690
+ways: by meaning and by keyword.
+
+00:00:25.850 --> 00:00:27.334
+Ask once, and one answer
+
+00:00:27.334 --> 00:00:28.730
+brings the pieces together.
+
+00:00:29.180 --> 00:00:30.481
+The sources sit underneath,
+
+00:00:30.481 --> 00:00:31.420
+so you can check it.
+
+00:00:32.583 --> 00:00:33.803
+Agent mode writes an
+
+00:00:33.803 --> 00:00:35.023
+example and runs it.
+
+00:00:35.473 --> 00:00:37.143
+If something breaks, it reads
+
+00:00:37.143 --> 00:00:38.513
+the error and tries again.
+
+00:00:39.683 --> 00:00:41.017
+That code runs sealed in:
+
+00:00:41.017 --> 00:00:42.580
+no network, no keys, and a
+
+00:00:42.580 --> 00:00:43.723
+clean-up after every run.
+
+00:00:44.883 --> 00:00:46.643
+One click sends it to the Playground.
+
+00:00:47.093 --> 00:00:48.268
+Change it, run it,
+
+00:00:48.268 --> 00:00:49.253
+and see what happens.
+
+00:00:51.883 --> 00:00:52.803
+FastPilot.
+
+00:00:53.253 --> 00:00:55.253
+Learn FastAPI, fast.

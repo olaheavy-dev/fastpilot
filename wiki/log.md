@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-30 — The film is in the README
+
+- **Done:** the README shows the film in a player, with the music credit. Viewer notes: `docs/assets/film/`. The demo GIF stays below it until the 90 second walkthrough replaces it.
+- **Why the README first** (founder: "README first, then page (Recommended)"): the website's FastPilot page is not built, and `olaheavy.dev` is not public yet.
+- **Found by the fresh review:** GitHub does not play a video file stored in the repository, so the old demo's link does not play. The film is uploaded through GitHub's editor instead, and the demo's notes now say to download it. How: `docs/demo-video.md`, "Where the film is shown". Page: [[feature-coverage]].
+
+---
+
 ## 2026-12-29 — The film is backed up
 
 - **Why:** Git ignores `tools/demo/out/`, so the finished film and its narration were on one Mac only (founder: "I want to be sure we don't lose it").
