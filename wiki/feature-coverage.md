@@ -13,7 +13,7 @@
 
 ### Retrieval + generation
 - **Hybrid chunking** — AST (tree-sitter) for code, markdown-aware recursive for prose (chunker version 2 from 5 Dec 2026: 3,296 chunks on the May corpus, against 4,241 with the old one; production has 3,121 since 25 Dec 2026);
-  BGE→Voyage-4-lite migration removed 27.9% silent truncation.
+  the new chunker and the BGE→Voyage-4-lite move took silent truncation from 27.9% to none (BGE would still have cut 9.3% of the new chunks).
   ([full essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/chunking-strategy.md))
 - **T1b pipeline** — dense + BM25 → RRF → Voyage rerank-2.5 → top 10; won 30/36 pairwise, rerank +21.
   ([full essay](https://github.com/olaheavy-dev/fastpilot/blob/main/docs/retrieval-strategy.md))
@@ -71,7 +71,7 @@ deterministic coverage + a human probe) — is described in the
 | Agent grounding (cited chunks mention the API) | **93%** (25/27) | `agent_quality.json` |
 | Fix-with-AI on broken snippets | **3/3** | `agent_quality.json` |
 | Soak (20-call mixed session) | **0 × 5xx** | `soak_session.json` |
-| Concurrent load (8 sessions + 2 agents, 24 live gens) | **0 × 5xx**, metrics reconcile | `concurrent_soak.json` |
+| Concurrent load (8 simulated sessions at once, 3 questions each, + 2 agents) | **0 × 5xx**, metrics reconcile | `concurrent_soak.json` |
 
 Gemini wrote the answers in this table. The live site has used `gpt-6-luna` since 28 Dec 2026: in a side-by-side test it
 scored 0.900 on faithfulness against Gemini's 0.885, too close to call on 12 questions, at 6.4 s against 15.8 s.

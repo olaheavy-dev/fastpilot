@@ -118,8 +118,9 @@ Each decision is **evidence-backed**, not a default — full reasoning in the li
 
 - **Chunking** — hybrid chunker: **AST (tree-sitter)** for code, markdown-aware recursive for prose,
   routed by language. Code is split at syntax boundaries (a definition over the size limit is split
-  inside, its header kept with the first part), and every chunk keeps the exact source text. Migrating
-  **BGE → Voyage-4-lite (2048-d)** eliminated **27.9% silent chunk truncation**.
+  inside, its header kept with the first part), and every chunk keeps the exact source text. The new chunker
+  and the move from **BGE to Voyage-4-lite (2048-d)** took **silent chunk truncation from 27.9% to
+  none**; on the new chunks BGE would still have cut 9.3%.
   → [`docs/chunking-strategy.md`](docs/chunking-strategy.md)
 - **Retrieval (T1b)** — hybrid **dense + BM25 → RRF → Voyage rerank-2.5 → top 10**. T1b won
   **30/36 pairwise** comparisons; reranking alone was worth **+21 points**. A two-stage LLM-routing
@@ -144,7 +145,7 @@ All measured **live through the production pipeline** (`POST /query`); evidence 
 | Agent grounding (cited chunks mention the API) | **93%** (25/27) |
 | Fix-with-AI on broken snippets | **3/3** |
 | Soak (20-call mixed session) | **0 × 5xx** |
-| Concurrent load (8 sessions + 2 agents, 24 live generations at once) | **0 × 5xx** |
+| Concurrent load (8 simulated sessions at once, 3 questions each, + 2 agents) | **0 × 5xx** |
 
 The faithfulness, coverage and Agent rows are from 5 December 2026; the other rows are from June. Gemini wrote
 all of those answers. **The live site has answered with OpenAI `gpt-6-luna` since 28 December 2026**, chosen
