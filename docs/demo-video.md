@@ -141,8 +141,8 @@ To restore it. The commands stop if the folder already exists, so they cannot re
   cd .. && shasum -a 256 -c SHA256SUMS.txt )
 ```
 
-A restored folder has two files more than the original: `music-easy-lemon.mp3` and `SHA256SUMS.txt`, the fingerprints of the source files.
+A restored folder has two files more than the original: `music-easy-lemon.mp3` and `SHA256SUMS.txt`, the fingerprints of the source files. Its `film.json` differs from the one on the Mac in one way: the folder paths in the failed run's error trace are shortened. The film shows only the last line of that trace, so the picture is the same.
 
 **The music:** personal-website's `prepare-film` always downloads the track from incompetech.com. If that address stops working, use the copy in the backup: `ffmpeg -i music-easy-lemon.mp3 -t 75 -af "loudnorm=I=-14:TP=-1.5" -ar 48000 -b:a 192k <explainers>/public/film/music.mp3`.
 
-For a new version of the film, make a new release (`film-v2`). Do not replace the files in an old one.
+For a new version of the film, make a new release (`film-v2`). Do not replace the files in an old one. (Done once, on 30 Dec 2026, a few hours after the first upload, to remove those paths.) Before an upload, search the files for `/Users/`.
