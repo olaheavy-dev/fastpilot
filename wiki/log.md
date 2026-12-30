@@ -5,6 +5,14 @@ rule 4). Keep entries short: what changed, why, and which wiki pages were touche
 
 ---
 
+## 2026-12-29 — The film is backed up
+
+- **Why:** Git ignores `tools/demo/out/`, so the finished film and its narration were on one Mac only (founder: "I want to be sure we don't lose it").
+- **Done:** public release [`film-v1`](https://github.com/olaheavy-dev/fastpilot/releases/tag/film-v1) with the film, a zip of the source files and the music, and fingerprints. A fresh download was compared with the folder: the same. How to restore it: `docs/demo-video.md`.
+- **Changed:** the rule "never commit narration files" now names this one exception (a release, built-in voice).
+
+---
+
 ## 2026-12-29 — "Fix with AI" works on the first press
 
 - **Found** while trying the walkthrough video's example on the live site: after an edit and a failed run, the first press of "Fix with AI" showed nothing; the second worked. Run pressed straight after typing could lose its output for the same reason.
