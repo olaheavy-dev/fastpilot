@@ -9,7 +9,7 @@ The method comes from Foresight's demo (its `docs/demo-video.md`), which made a 
 
 ## The rules
 
-- **Never commit a voice recording (if you made one for `--voice`) or the narration's WAV files.** A short sample is enough for anyone to clone the voice. `tools/demo/voice/`, `tools/demo/out/` and every `.wav` under `tools/demo/` are git-ignored. Only the finished, labelled MP4 is committed (step 5).
+- **Never commit a voice recording (if you made one for `--voice`) or the narration's WAV files.** A short sample is enough for anyone to clone the voice. `tools/demo/voice/`, `tools/demo/out/` and every `.wav` under `tools/demo/` are git-ignored. Only the finished, labelled MP4 is committed (step 5). **One exception, outside Git's history:** the 3D film's narration is in a public GitHub Release ("Back up the film", below), because it uses Chatterbox's built-in voice, not a person's. Never upload a recording or a clone of a real voice.
 - **The final video says the narration is AI-generated, on screen in its first and last 5 seconds** (the founder's choice, 28 Nov 2026, "Show only at start and end": a label on every frame covered the text area). The video's viewer notes (`docs/assets/demo/README.md`) and any description of it say so too. `manifest.json` carries `"narration": "ai-generated"`, and part B draws the label.
 - **Every number in the narration has a source.** `script.md` cites it in a `<!-- source: … -->` comment, which is never read aloud.
 - **Agent runs are limited to 5 per visitor a day** (reset at midnight UTC), and each take uses one. If the Agent scene stops with "You've used today's 5 Agent runs" in its failure screenshot, record after midnight UTC.
@@ -116,3 +116,33 @@ Part B is in personal-website's `tools/explainers/README.md` ("The FastPilot fil
 - **No AI label.** The founder chose this for the film only. The demo keeps its label.
 - **A music credit is required** wherever the film is shown: Music: "Easy Lemon" by Kevin MacLeod (incompetech.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), shortened and mixed with speech. Keep the link: the licence asks for it.
 - **The Agent's failed run is made for the film.** The error is real: it comes from running the Agent's own code with one line taken out, on the Mac, through the app's development code runner (`SubprocessExecutor`), not the live site's sealed one. The Agent's real run passed the first time.
+
+### Back up the film
+
+Git ignores `tools/demo/out/`, so a finished film is on one computer until you back it up. Do it on the day the film is approved, and before you remove a worktree or record again: `narrate`, `film_take check`, `film_take record` and `film_take write` replace files in `tools/demo/out/film/`.
+
+**The backup is the release [`film-v1`](https://github.com/olaheavy-dev/fastpilot/releases/tag/film-v1)** (public, 39.6 MB, 29 Dec 2026): the MP4, WebM, captions and poster, a zip of the source files with the music, and `SHA256SUMS.txt`.
+
+| Files | Can they be made again? |
+|---|---|
+| The narration, the Playground recording, the live answer, the Agent's run, the screenshots | No. The voice has no fixed seed, and the others come from one live session |
+| `film.json` | Mostly: `film_take write` builds it from the files above |
+| The finished film | Nearly the same picture, not the same file. It needs `film.json`, `audio/`, `playground.webm` and the music |
+
+To restore it. The commands stop if the folder already exists, so they cannot replace a newer recording:
+
+```bash
+( set -e
+  test ! -e tools/demo/out/film || { echo "tools/demo/out/film exists: move it away first"; exit 1; }
+  mkdir -p tools/demo/out/film/final && cd tools/demo/out/film/final
+  gh release download film-v1 -R olaheavy-dev/fastpilot
+  shasum -a 256 -c SHA256SUMS.txt && unzip -q fastpilot-film-sources.zip
+  mv fastpilot-film-sources/* .. && rm -r fastpilot-film-sources fastpilot-film-sources.zip SHA256SUMS.txt
+  cd .. && shasum -a 256 -c SHA256SUMS.txt )
+```
+
+A restored folder has two files more than the original: `music-easy-lemon.mp3` and `SHA256SUMS.txt`, the fingerprints of the source files. Its `film.json` differs from the one on the Mac in one way: the folder paths in the failed run's error trace are shortened. The film shows only the last line of that trace, so the picture is the same.
+
+**The music:** personal-website's `prepare-film` always downloads the track from incompetech.com. If that address stops working, use the copy in the backup: `ffmpeg -i music-easy-lemon.mp3 -t 75 -af "loudnorm=I=-14:TP=-1.5" -ar 48000 -b:a 192k <explainers>/public/film/music.mp3`.
+
+For a new version of the film, make a new release (`film-v2`). Do not replace the files in an old one. (Done once, on 30 Dec 2026, a few hours after the first upload, to remove those paths.) Before an upload, search the files for `/Users/`.
